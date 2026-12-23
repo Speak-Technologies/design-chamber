@@ -8,7 +8,8 @@
 // when something the agent did not set narrows the page.
 //
 // A filter that asks the source (T18) changes nothing by itself: the chip says "not applied" and Apply and refresh sends
-// its value to the source. The value stays on the chip only while the source holds the rows it brought.
+// its value to the source. Otherwise the chip says what the rows on the page were loaded with (`loadedWith`, from the signed
+// record), so the rail and the full page say the same whoever asked.
 //
 // State: the user's values are kept in the host's storage as `data-view:<surface>:<slug>` (`{ filters, ... }`: the keys
 // that are not ours are kept as they were), never in the page. Clicks on bars are for this visit only. A filter whose
@@ -26,11 +27,12 @@ import {
   ASK_NOTE,
   ASK_PENDING,
   ASK_RUNNING,
+  ASK_UNKNOWN,
   askedParam,
+  asksOther,
+  filterValueOf,
+  loadedParam,
   paramTypeOf,
-  readAsked,
-  settleAsked,
-  type Asked,
   bodyClicks,
   bodyFilters,
   chipsInUse,
@@ -61,6 +63,7 @@ import {
   type FilterOptions,
   type FilterState,
 } from '../model/data-filters-model.ts';
+import { RUN_OVER } from '../model/data-sources-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
 import { buildEditor, hasValue, openFiltersSheet, type Editor, type EditorDeps, type FiltersSheet, setMain } from './filters-sheet.ts';
 
@@ -85,7 +88,7 @@ export type Filters = {
   /** The stored filters are read: ask for the numbers after this. */
   ready: Promise<void>;
   setDefinition: (definition: unknown) => void;
-  /** Every read of the page: what was asked is dated when its rows arrive, and dropped when they are replaced. */
+  /** Every read of the page: what each source's rows were loaded with, and how the runs started here went. */
   setSource: (page: Pick<DataPageResponse, 'datasets' | 'runs'>) => void;
   /** What the last answer said: the values to pick from and the values the service refused. */
   setAnswer: (answer: Pick<DataResultsResponse, 'filterOptions' | 'rejected'>) => void;
@@ -124,8 +127,8 @@ export const mountFilters = (deps: FiltersDeps): Filters => {
   let current: { close: () => void; sync: () => void } | null = null;
   let chips: FilterChip[] = [];
   let definitionNow: unknown = null;
-  /** Filters that ask the source: what was sent, which ones the user changed since, and what went wrong. */
-  let asked: Record<string, Asked> = {};
+  /** Filters that ask the source: the ones the user changed, and the run each sent value went with while it goes. */
+  const sent = new Map<string, { run: string; value: string }>();
   const picked = new Set<string>();
   const pending = new Set<string>();
   let pageNow: Pick<DataPageResponse, 'datasets' | 'runs'> | null = null;
@@ -145,31 +148,33 @@ export const mountFilters = (deps: FiltersDeps): Filters => {
 
   const persist = (): void => {
     const values = Object.fromEntries(Object.entries(state.values).filter(([id]) => defOf(id)?.asks == null));
-    const sent = { ...asked };
-    deps.keep((now) => ({ ...storedWithFilters(now, values), asked: sent }));
+    deps.keep((now) => storedWithFilters(now, values));
   };
-  const appliedOf = (def: FilterDef): FilterValue | null => {
-    const value = Object.hasOwn(asked, def.id) ? asked[def.id]?.value : def.default;
-    return isEmptyValue(value) ? null : (value ?? null);
-  };
-  const running = (): boolean => sending || Object.values(asked).some((one) => one.at === null);
+  const loadedOf = (def: FilterDef): ReturnType<typeof loadedParam> => loadedParam(def, pageNow?.datasets ?? []);
+  const typeOf = (def: FilterDef): string | undefined => paramTypeOf(definitionNow, def.asks?.dataset ?? '', def.asks?.param ?? '').type;
+  const otherRows = (def: FilterDef): boolean => asksOther(def, effectiveValue(def, state), loadedOf(def).value, typeOf(def));
+  const running = (): boolean => sending || sent.size > 0;
   const compute = (): void => {
-    // A chip the user didn't change shows what the rows were asked for.
     for (const def of defs) {
-      if (def.asks === null || picked.has(def.id)) continue;
-      const sent = asked[def.id];
-      state = sent === undefined ? dropValue(state, def.id) : setValue(state, def.id, sent.value);
+      if (def.asks === null) continue;
+      // A pick that ended up at what the page has is no pick any more.
+      if (picked.has(def.id) && !sent.has(def.id) && !otherRows(def)) picked.delete(def.id);
+      if (picked.has(def.id)) continue;
+      // Otherwise the chip says what the rows were loaded with, whoever asked for them and wherever.
+      const loaded = loadedOf(def).value;
+      state = loaded === undefined ? dropValue(state, def.id) : setValue(state, def.id, filterValueOf(def, loaded, effectiveValue(def, state), typeOf(def)));
     }
     chips = chipsOf({ defs, state, columns, options, rejected, today: todayLocal() });
     pending.clear();
     chips = chips.map((chip) => {
       const def = chip.kind === 'click' ? undefined : defOf(chip.id);
       if (def === undefined || def.asks === null || chip.kind === 'gone') return chip;
-      const waits = JSON.stringify(effectiveValue(def, state)) !== JSON.stringify(appliedOf(def));
-      if (waits) pending.add(def.id);
-      const busy = asked[def.id]?.at === null;
-      const mark = waits ? ' (not applied)' : busy ? ' (refreshing)' : '';
-      return { ...chip, text: `${chip.text}${mark}`, name: `${chip.name}${mark}`, note: chip.note ?? (waits ? ASK_PENDING : ASK_NOTE) };
+      const busy = sent.get(def.id)?.value === JSON.stringify(effectiveValue(def, state));
+      const waits = !busy && otherRows(def);
+      if (waits || busy) pending.add(def.id);
+      const mark = busy ? ' (refreshing)' : waits ? ' (not applied)' : '';
+      const note = waits ? ASK_PENDING : loadedOf(def).known ? ASK_NOTE : ASK_UNKNOWN;
+      return { ...chip, text: `${chip.text}${mark}`, name: `${chip.name}${mark}`, note: chip.note ?? note };
     });
   };
   const said = (): string => filtersSentence(chips.filter((chip) => !pending.has(chip.id)));
@@ -181,7 +186,7 @@ export const mountFilters = (deps: FiltersDeps): Filters => {
     render();
     current?.sync();
     const words = said();
-    deps.say(pending.size > 0 ? ASK_PENDING : words === '' ? 'No filters on.' : words);
+    deps.say(!running() && pending.size > 0 ? ASK_PENDING : words === '' ? 'No filters on.' : words);
     deps.onChange();
   };
 
@@ -249,40 +254,30 @@ export const mountFilters = (deps: FiltersDeps): Filters => {
         askError = result.message;
         continue;
       }
+      unread.add(result.run);
       for (const def of own) {
-        const before = asked[def.id];
-        const value = effectiveValue(def, state) ?? (def.kind === 'multi' ? [] : def.kind === 'date-range' ? {} : '');
         picked.add(def.id);
-        unread.add(result.run);
-        asked[def.id] = { value, run: result.run, at: null, prev: before?.at != null ? { value: before.value, at: before.at } : null };
+        sent.set(def.id, { run: result.run, value: JSON.stringify(effectiveValue(def, state)) });
       }
     }
     sending = false;
-    persist();
     draw();
     deps.say(askError ?? (running() ? 'Asking the source.' : 'Applied.'));
   };
-  /** Dates what was sent once its rows are in, and lets go of what no longer describes the rows. */
+  /** Lets go of a run that is over: the chips follow the rows again, or the pick stays for another press. */
   const settleSent = (): void => {
     const page = pageNow;
     if (page === null) return;
-    let changedAny = false;
-    for (const [id, one] of Object.entries(asked)) {
+    for (const [id, one] of sent) {
       const dataset = defOf(id)?.asks?.dataset;
-      if (dataset === undefined) continue;
       const entry = page.runs.find((run) => run.id === one.run)?.datasets.find((each) => each.id === dataset);
       if (entry !== undefined) unread.delete(one.run);
-      else if (one.at === null && unread.has(one.run)) continue;
-      const next = settleAsked(one, entry?.state, page.datasets.find((each) => each.id === dataset)?.acceptedAt ?? null);
-      if (next === one) continue;
-      changedAny = true;
-      if (one.at === null && (entry?.state === 'failed' || entry?.state === 'held')) askError = entry.message;
-      if (next === null) delete asked[id];
-      else asked[id] = next;
-      // Its rows are in: the chip follows them again.
-      if (one.at === null && entry?.state === 'done') picked.delete(id);
+      else if (unread.has(one.run)) continue;
+      if (entry !== undefined && !RUN_OVER.has(entry.state)) continue;
+      sent.delete(id);
+      if (entry?.state === 'done') picked.delete(id);
+      else if (entry?.state === 'failed' || entry?.state === 'held') askError = entry.message;
     }
-    if (changedAny) persist();
   };
 
   const applyLabel = (): string => (running() ? ASK_RUNNING : ASK_APPLY);
@@ -347,7 +342,7 @@ export const mountFilters = (deps: FiltersDeps): Filters => {
       const chip = chips.find((c) => c.id === def.id && c.kind !== 'click');
       note.hidden = chip?.note == null;
       note.textContent = chip?.note ?? '';
-      note.dataset.tone = chip?.note === ASK_NOTE ? 'info' : 'warning';
+      note.dataset.tone = chip?.note === ASK_NOTE || chip?.note === ASK_UNKNOWN ? 'info' : 'warning';
       clear.el.hidden = !hasValue(effectiveValue(def, state)) && chip?.canClear !== true;
       if (def.asks !== null) {
         send.el.hidden = !applyWaits();
@@ -448,7 +443,7 @@ export const mountFilters = (deps: FiltersDeps): Filters => {
     applyLi.hidden = !applyWaits() && askError === null;
     applyButton.el.hidden = !applyWaits();
     applyButton.set({ disabled: running(), loading: running(), label: applyLabel() });
-    const agent = defs.some((def) => def.asks !== null && (pending.has(def.id) || asked[def.id]?.at === null) && paramTypeOf(definitionNow, def.asks.dataset, def.asks.param).agent);
+    const agent = defs.some((def) => def.asks !== null && (pending.has(def.id) || sent.has(def.id)) && paramTypeOf(definitionNow, def.asks.dataset, def.asks.param).agent);
     const words = askError ?? (running() ? 'The numbers stay as they are until the new rows arrive.' : `Nothing changes until you press it.${agent ? ` ${ASK_AGENT}` : ''}`);
     if (applyNote.textContent !== words) applyNote.textContent = words;
     applyNote.dataset.tone = askError === null ? 'info' : 'error';
@@ -525,8 +520,6 @@ export const mountFilters = (deps: FiltersDeps): Filters => {
   const ready = deps.stored.then((raw) => {
     if (disposed || touched) return;
     state = { values: readStoredFilters(raw), clicks: [] };
-    asked = readAsked(raw);
-    settleSent();
     compute();
     render();
   });

@@ -71,6 +71,29 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await sleep(900);
     await press(p, '.dc-held-foot button', 'Discard');
     await checkSoon(() => p.guest('return !doc.querySelector(".dc-held-sheet:not([data-dc-ghost])")'), `${tag}: Discard closes the review`);
+
+    // The approval changes while the rows are on show: what Use does changes, so it is drawn and read again.
+    const long = (last) => `${Array.from({ length: 60 }, (_, i) => `  , sum(column_${i})`).join('\n')}\n${last}`;
+    await call(p, `sources(${JSON.stringify(STORE)}, [{ id: "costs", title: "Costs", kind: "agent", status: "held", acceptedAt: new Date().toISOString() }])`);
+    await call(p, `rewrite(${JSON.stringify(STORE)}, "costs", ${JSON.stringify(long('from orders'))})`);
+    await call(p, `held(${JSON.stringify(STORE)}, "costs", ${JSON.stringify(long('from orders'))})`);
+    await p.waitFor(`return [...doc.querySelectorAll('${card('costs')} button')].some((b) => b.textContent.trim() === 'Review rows…')`, 'the held card again');
+    await press(p, `${card('costs')} button`, 'Review rows…');
+    await p.waitFor('return !!doc.querySelector(".dc-held-sheet .dc-held-text")', 'the held review again');
+    await sleep(900);
+    const useOff = () => p.guest('return [...doc.querySelectorAll(".dc-held-sheet:not([data-dc-ghost]) .dc-held-foot button")].find((b) => b.textContent.trim() === "Use these rows")?.disabled');
+    const toEnd = () => p.guest('const b = doc.querySelector(".dc-held-sheet:not([data-dc-ghost]) .dc-sheet-body"); b.scrollTop = b.scrollHeight; return true');
+    check((await useOff()) === false, `${tag}: approved query, Use is ready`);
+    for (const [state, what] of [['declined', 'declined elsewhere'], ['pending', 'changed once more']]) {
+      await call(p, `decide(${JSON.stringify(STORE)}, "costs", "${state}")`);
+      await checkSoon(async () => /approval changed/.test(await text(p, '.dc-held-sheet .dc-sheet-body')), `${tag}: ${what}, the sheet says so`);
+      await sleep(900);
+      check(/also approves/.test(await text(p, '.dc-held-sheet .dc-approve-caution')), `${tag}: ${what}, using would now approve`);
+      check((await useOff()) === true, `${tag}: ${what}, Use waits for the text to be read again`);
+      await toEnd();
+      await checkSoon(async () => (await useOff()) === false, `${tag}: ${what}, ready once read`);
+    }
+    await p.shot(`${tag}-05b-held-approval`);
     await p.close();
 
     const f = await open(s, FILTERED, `${tag}-filters`);
@@ -110,6 +133,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await f.shot(`${tag}-08-running`);
     await call(f, `settle(${JSON.stringify(FILTERED)}, "sales", "done")`);
     await checkSoon(() => f.guest('return doc.querySelector(".dc-data-ask")?.hidden === true'), `${tag}: applied once the rows are in`);
+    const chip = () => text(f, '.dc-data-fchip[data-key="f:region"]');
+    check(/EU/.test(await chip()) && !/\(/.test(await chip()), `${tag}: the chip says what was loaded`);
 
     await f.guest('[...doc.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "More actions").click(); return true');
     await sleep(400);
@@ -117,6 +142,24 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await sleep(600);
     check(await f.guest('return /Duplicate data page/.test(doc.body.textContent) && /Keep approvals/.test(doc.body.textContent)'), `${tag}: Duplicate asks for a name and about approvals`);
     await f.shot(`${tag}-09-duplicate`);
+    await call(f, 'holdDuplicate()');
+    await press(f, '.dc-sheet-foot button', 'Duplicate');
+    await sleep(300);
+    await press(f, '.dc-sheet-foot button', 'Cancel');
+    await sleep(500);
+    await call(f, 'releaseDuplicate()');
+    await checkSoon(async () => (await f.host('JSON.stringify(window.__host.toasts.map((t) => t.message))')).includes('Made Regional sales copy.'), `${tag}: a cancelled Duplicate still says the copy was made`);
+    await sleep(600);
+    check(await f.guest('const v = doc.querySelector(".dc-data-view"); return !!v && v.dataset.phase === "ready" && /Regional sales/.test(doc.body.textContent)'), `${tag}: and stays on this page`);
+
+    // Another window, nothing stored: the applied value comes from the rows' record.
+    const other = await open({ ...s, ...(s.surface === 'page' ? { name: 'rail-480', surface: 'panel', width: 480 } : { name: 'page-1400', surface: 'page', width: 1400, height: 900, device: undefined }) }, FILTERED, `${tag}-other`);
+    await call(other, `sources(${JSON.stringify(FILTERED)}, [{ id: "sales", title: "Sales", kind: "agent", status: "fresh", acceptedAt: new Date().toISOString(), loadedWith: [{ name: "region", value: "EU", changed: true }] }])`);
+    await call(other, `asks(${JSON.stringify(FILTERED)}, "region", "sales", "region")`);
+    await checkSoon(async () => /Region[: ]*EU/.test(await text(other, '.dc-data-fchip[data-key="f:region"]')), `${tag}: the other view says Region: EU`);
+    check(await other.guest('return !doc.querySelector(".dc-data-ask") || doc.querySelector(".dc-data-ask").hidden'), `${tag}: and has nothing to apply there`);
+    await other.shot(`${tag}-10-other-view`);
+    await other.close();
     await f.close();
   }
 };

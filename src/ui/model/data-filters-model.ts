@@ -4,6 +4,8 @@
 // is read defensively; the SERVICE is what refuses a value outside a filter's rule (`checkFilterValue`), this only keeps
 // the user from sending one by mistake and says the service's refusal in plain words.
 
+import type { DatasetView } from '../../shared/api.ts';
+import type { ParamValue } from '../../shared/data/approval.ts';
 import type { FilterKind, FilterValue, TraceRef } from '../../shared/data/types.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
 import { DATA_FILTER_OPTIONS_MAX, DATA_FILTERS_MAX, DATA_ID_PATTERN, DATA_LABEL_MAX } from '../../shared/limits.ts';
@@ -562,13 +564,8 @@ export const valueFormulaOf = (definition: unknown, partId: string): string | nu
 
 // ---------------------------------------------------------------- filters that ask the source
 
-/**
- * What was sent to the source for one filter. `at` is null while its run goes, then when its rows were accepted: once
- * the source holds other rows, the value no longer describes them. `prev` comes back when the run fails.
- */
-export type Asked = { value: FilterValue; run: string; at: string | null; prev: { value: FilterValue; at: string } | null };
-
 export const ASK_NOTE = 'This filter asks the source, so a change waits for Apply and refresh.';
+export const ASK_UNKNOWN = 'This filter asks the source. It isn’t known which value these rows were loaded with.';
 export const ASK_PENDING = 'Not applied yet. Press Apply and refresh.';
 export const ASK_APPLY = 'Apply and refresh';
 export const ASK_RUNNING = 'Refreshing…';
@@ -595,23 +592,29 @@ export const paramTypeOf = (definition: unknown, dataset: string, param: string)
   return { type: typeof one?.type === 'string' ? one.type : undefined, agent: source.kind === 'agent' };
 };
 
-/** What one read of the page says about what was asked: kept, dated, or gone (its `prev` back). */
-export const settleAsked = (asked: Asked, state: string | undefined, acceptedAt: string | null): Asked | null => {
-  const back = (): Asked | null => (asked.prev === null || asked.prev.at !== acceptedAt ? null : { value: asked.prev.value, run: '', at: asked.prev.at, prev: null });
-  if (asked.at !== null) return asked.at === acceptedAt ? asked : null;
-  if (state === 'done') return acceptedAt === null ? null : { ...asked, at: acceptedAt, prev: null };
-  return state === undefined || state === 'failed' || state === 'cancelled' || state === 'held' ? back() : asked;
+/**
+ * What the rows on the page were loaded with for a filter that asks the source, from the signed record (`loadedWith`), so
+ * every window says the same. `value` undefined: the usual rows. `known` false: there are rows and it isn't recorded.
+ */
+export const loadedParam = (def: FilterDef, datasets: readonly Pick<DatasetView, 'id' | 'loadedWith' | 'acceptedAt'>[]): { known: boolean; value: ParamValue | undefined } => {
+  const found = datasets.find((one) => one.id === def.asks?.dataset);
+  const one = found?.loadedWith?.find((entry) => entry.name === def.asks?.param);
+  return { known: found === undefined || found.acceptedAt === null || found.loadedWith !== null, value: one?.changed === true ? one.value : undefined };
 };
 
-/** The stored record of what was asked (the host's storage: untrusted). */
-export const readAsked = (raw: unknown): Record<string, Asked> => {
-  const stored = isPlain(raw) && isPlain(raw.asked) ? raw.asked : {};
-  const out: Record<string, Asked> = {};
-  for (const [id, one] of Object.entries(stored).slice(0, DATA_FILTERS_MAX)) {
-    if (!DATA_ID_PATTERN.test(id) || !isPlain(one) || typeof one.run !== 'string' || (one.at !== null && typeof one.at !== 'string')) continue;
-    const value = readStoredFilters({ filters: { [id]: one.value } })[id];
-    const prev = isPlain(one.prev) && typeof one.prev.at === 'string' ? { value: readStoredFilters({ filters: { [id]: one.prev.value } })[id], at: one.prev.at } : null;
-    if (value !== undefined) out[id] = { value, run: one.run, at: one.at, prev: prev?.value === undefined ? null : { value: prev.value, at: prev.at } };
-  }
-  return out;
+/** A loaded value as the filter holds one. What is set already stays when it says the same (a range's end, say). */
+export const filterValueOf = (def: FilterDef, loaded: ParamValue, now: FilterValue | null, type: string | undefined): FilterValue => {
+  const said = askedParam(now, type);
+  if (now !== null && said.ok && said.param !== undefined && String(said.param) === String(loaded)) return now;
+  const text = String(loaded);
+  return def.kind === 'multi' ? [text] : def.kind === 'date-range' ? { from: text } : text;
+};
+
+/** Whether a filter's value asks for other rows than the ones on the page. */
+export const asksOther = (def: FilterDef, value: FilterValue | null, loaded: ParamValue | undefined, type: string | undefined): boolean => {
+  const usual = isEmptyValue(def.default) ? null : (def.default ?? null);
+  const wanted = askedParam(value, type);
+  const have = loaded === undefined ? askedParam(usual, type) : ({ ok: true, param: loaded } as const);
+  if (!wanted.ok || !have.ok) return loaded !== undefined || JSON.stringify(value) !== JSON.stringify(usual);
+  return String(wanted.param ?? '') !== String(have.param ?? '');
 };

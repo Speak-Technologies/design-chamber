@@ -65,6 +65,7 @@ export const HELD_DISCARD = 'Discard';
 export const HELD_AGAIN = 'Review again';
 export const HELD_NONE = 'There are no held rows for this source any more.';
 export const HELD_CHANGED_OPEN = 'The held rows changed while you were reviewing them. Read them again.';
+export const HELD_APPROVAL_CHANGED = 'This source’s approval changed while you were reviewing the rows. Read them again.';
 export const PAGE_QUERY_LABEL = 'The query on this page';
 export const ROWS_QUERY_LABEL = 'The query the new rows came from';
 export const DIFF_KEY = 'Lines marked − are only in the query on this page. Lines marked + are only in the rows’ query.';

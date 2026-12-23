@@ -1539,10 +1539,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
           slug,
           title: page.title,
           live: page.datasets.some((one) => one.approval === 'approved'),
-          onDone: (copy, name) => {
+          onDone: (copy, name, open) => {
             void host.toast({ kind: 'success', message: `Made ${name}.` });
-            ctx.actions.onOpen(copy);
+            if (open && !disposed) ctx.actions.onOpen(copy);
           },
+          onFailed: (message) => void host.toast({ kind: 'error', message }),
         });
       else if (id === 'reveal') void revealDesign(slug);
       else if (id === 'path') void copyPath(slug);

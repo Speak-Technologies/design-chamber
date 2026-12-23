@@ -196,6 +196,8 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
   const iso = (at = now()): string => new Date(at).toISOString();
   let runCounter = 0;
   let stagedCounter = 0;
+  /** The values a run was asked with, by run id: what its rows are then loaded with. */
+  const askedWith = new Map<string, Record<string, string | number>>();
 
   const pageOf = (slug: string | undefined): { slug: string; page: FakeLivePage } => {
     const name = slug ?? '';
@@ -216,7 +218,8 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
     if (page === undefined || entry === undefined || settled(entry.state)) return;
     entry.state = state;
     entry.message = message ?? RUN_MESSAGE[state];
-    if (state === 'done') setStatus(page, dataset, 'fresh', { acceptedAt: iso() });
+    const loadedWith = Object.entries(askedWith.get(runId) ?? {}).map(([name, value]) => ({ name, value, changed: true }));
+    if (state === 'done') setStatus(page, dataset, 'fresh', { acceptedAt: iso(), loadedWith });
     else if (state === 'failed') setStatus(page, dataset, 'failed', { reason: entry.message });
     else if (state === 'held') setStatus(page, dataset, 'held');
     else if (state === 'cancelled') setStatus(page, dataset, before.get(`${slug} ${dataset}`) ?? 'stale');
@@ -335,6 +338,8 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
       }
       const had = page.runs.length;
       skipped.push(...startRuns(slug, page, asked));
+      // Safe: the window sends strings and numbers (`RefreshBody.params`).
+      if (isRec(body.params)) for (const run of page.runs.slice(0, page.runs.length - had)) askedWith.set(run.id, body.params as Record<string, string | number>);
       if (page.runs.length > had) deps.changed(slug, 'runs');
       return { runs: page.runs, skipped };
     },

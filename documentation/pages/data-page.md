@@ -98,7 +98,8 @@ or table in any state but loading or gone. Text parts have no picture, so no lin
 shows on hover or focus. A part with nothing to offer has no ⋯ button. Copy as picture comes with the pictures work.
 Story has the same menu without the hand edits; Present hides it. The page's own ⋯ lists **Show "..."** for each hidden
 part and, on the rail and phone, **Comments**. **Duplicate…** asks for a name and, when a source is approved, whether to
-**Keep approvals** (off to start with), then opens the copy.
+**Keep approvals** (off to start with), then opens the copy. After **Cancel** while the copy is being made, the page stays
+where it is and only says the copy was made.
 
 **Copy part link** copies `dc-part:<page folder>#<part id>` and says "Part link copied. Paste it into a chat to show this
 part in a design." If the clipboard can't be reached, the notification holds the link to copy by hand. A page whose
@@ -153,8 +154,9 @@ A page declares its filters in data.json (Region, Plan, Period, Customer). Each 
 
 - **A filter that asks the source** changes nothing by itself. Its chip says "(not applied)" and **Apply and refresh**
   appears with "Nothing changes until you press it." (and, for a query through the agent, that it uses a model turn). The
-  old numbers stay until the new rows arrive. The value stays on the chip only while the source holds the rows it brought:
-  after another refresh, or a failed one, the filter goes back.
+  old numbers stay until the new rows arrive; after a refresh that fails, the pick stays "(not applied)" to try again.
+  Otherwise the chip says what the rows on the page were loaded with, from the page's signed record, so the rail and the
+  full page agree. When that isn't recorded, the chip's note says it isn't known.
 - **Story, Present and Read aloud** use the same filtered numbers. Exports still hold the whole page, and Present doesn't
   show which filters are on.
 
@@ -327,13 +329,14 @@ the agent can build charts from it." with Add file… as the one action.
 - **While it runs,** a card says where the run is. When the agent waits for a permission it says "The agent is waiting for
   your OK in chat." with **Open chat** and Stop. A run that takes long adds **Keep waiting**. A refused run offers
   **Open chat** beside Try again. If Design Chamber restarts during a run, the card and a notification say "Design Chamber
-  restarted while refreshing. Refresh again."
+  restarted while refreshing. Refresh again." A card that has its own reason (held rows, a changed or declined query)
+  keeps it.
 - **Before the first agent refresh** on a page, the card says "Refreshing asks your agent in a chat, so it uses a model
   turn." A query its project certifies says "Certified in <project folder>".
 - **Held rows.** **Review rows…** opens both queries, line by line: the one on the page (lines marked −) and the one the
   rows came from (lines marked +), with **Use these rows** and **Discard**. When using them also approves the query on the
   page, its end has to be on screen first. If the rows or the query changed meanwhile, only **Review again** and Discard
-  are left.
+  are left. If the source's approval changes while the sheet is open, it is drawn again and has to be read again.
 - **On the page,** the chip beside As of says **Refreshing** while a source refreshes and the old numbers stay, else
   **Stale**.
 

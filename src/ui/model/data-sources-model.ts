@@ -247,7 +247,7 @@ export const fromWhen = (iso: string | null, nowMs: number, timeZone?: string): 
   return (say({ year: 'numeric' }) === say({ year: 'numeric' }, nowMs) ? say({ day: 'numeric', month: 'short' }) : say(day)).replaceAll(' ', '\u00a0');
 };
 
-const RUN_OVER: ReadonlySet<RefreshRunState> = new Set(['done', 'failed', 'cancelled', 'held']);
+export const RUN_OVER: ReadonlySet<RefreshRunState> = new Set(['done', 'failed', 'cancelled', 'held']);
 /** The run a source is in now, if any, and how many of its sources are still going: Stop ends them together. */
 export const runOfSource = (runs: readonly RefreshRunView[], id: string): { run: RefreshRunView; state: RefreshRunState; going: number } | null => {
   for (const run of runs) {
@@ -337,6 +337,9 @@ const runSentence = (dataset: DatasetView, state: RefreshRunState | null): strin
 const OFFLINE_WORDS = 'You’re offline.';
 
 /** One live source's row: its kind, age and state in words, and one way forward. */
+/** Statuses that have no reason of their own to give, so a restart can be said there. */
+const LOST_SAID: ReadonlySet<DatasetStatus> = new Set(['fresh', 'stale', 'failed', 'never-loaded']);
+
 export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRowView => {
   const { page, nowMs, timeZone } = input;
   const thing = dataset.kind === 'web' ? 'address' : 'query';
@@ -350,7 +353,7 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
   const status = dataset.status;
   const offline = dataset.kind === 'web' && !input.online && input.runs && CAN_RUN.has(status);
 
-  const lost = input.lost === true && status !== 'refreshing';
+  const lost = input.lost === true && LOST_SAID.has(status);
   const say = (): string => {
     if (lost) return `${RESTARTED_LINE}${showing}`;
     if (!input.runs) return `${reason ?? 'This kind of source can’t be refreshed yet.'}${showing}`;

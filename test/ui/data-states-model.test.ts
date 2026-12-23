@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { liveApproval, liveDataset, liveRun } from '../../src/guest/fakes/data-live.ts';
-import { askedParam, readAsked, settleAsked, type Asked } from '../../src/ui/model/data-filters-model.ts';
+import { askedParam, asksOther, filterDefsOf, filterValueOf, loadedParam } from '../../src/ui/model/data-filters-model.ts';
 import { changedLines, heldView } from '../../src/ui/model/data-held-model.ts';
 import { liveSourceRow, lostRuns, MODEL_TURN_LINE, RESTARTED_LINE, type LiveRowInput } from '../../src/ui/model/data-sources-model.ts';
 
@@ -74,13 +74,31 @@ test('a filter value becomes the parameter the source takes', () => {
   assert.equal(askedParam(['EU', 'UK'], 'choice').ok, false);
 });
 
-test('what was asked holds only while the source has the rows it brought', () => {
-  const sent: Asked = { value: 'EU', run: 'r', at: null, prev: null };
-  assert.equal(settleAsked(sent, 'running', 't1'), sent);
-  assert.deepEqual(settleAsked(sent, 'done', 't2'), { ...sent, at: 't2' });
-  assert.equal(settleAsked(sent, 'failed', 't1'), null);
-  assert.equal(settleAsked(sent, undefined, 't1'), null);
-  assert.deepEqual(settleAsked({ ...sent, prev: { value: 'UK', at: 't1' } }, 'cancelled', 't1'), { value: 'UK', run: '', at: 't1', prev: null });
-  assert.equal(settleAsked({ ...sent, at: 't2' }, 'done', 't3'), null);
-  assert.deepEqual(readAsked({ asked: { region: sent, 'bad id!': sent, other: { value: 1 } } }), { region: sent });
+const region = filterDefsOf({ filters: [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], asksSource: { dataset: 'orders', param: 'region' } }] })[0];
+const period = filterDefsOf({ filters: [{ id: 'period', label: 'Period', kind: 'date-range', target: [{ dataset: 'orders', column: 'day' }], asksSource: { dataset: 'orders', param: 'since' } }] })[0];
+
+test('an applied filter is what the rows were loaded with, not what this window stored', () => {
+  assert.ok(region && period);
+  const at = (loadedWith: ReturnType<typeof liveDataset>['loadedWith']) => loadedParam(region, [liveDataset('fresh', { loadedWith })]);
+  assert.deepEqual(at([{ name: 'region', value: 'EU', changed: true }]), { known: true, value: 'EU' });
+  assert.deepEqual(at([{ name: 'region', value: 'all', changed: false }]), { known: true, value: undefined });
+  assert.deepEqual(at(null), { known: false, value: undefined });
+  assert.deepEqual(loadedParam(region, [liveDataset('never-loaded', { loadedWith: null, acceptedAt: null })]), { known: true, value: undefined });
+  assert.equal(filterValueOf(region, 'EU', null, 'text'), 'EU');
+  assert.deepEqual(filterValueOf(period, '2026-01-01', null, 'date'), { from: '2026-01-01' });
+  // A range the user set by its end stays as they set it.
+  assert.deepEqual(filterValueOf(period, '2026-01-01', { to: '2026-01-01' }, 'date'), { to: '2026-01-01' });
+  assert.equal(asksOther(region, 'EU', 'EU', 'text'), false);
+  assert.equal(asksOther(region, null, 'EU', 'text'), true);
+  assert.equal(asksOther(region, null, undefined, 'text'), false);
+  assert.equal(asksOther(region, 'UK', undefined, 'text'), true);
+});
+
+test('a restart never takes the place of a card’s own reason', () => {
+  for (const status of ['held', 'query-changed', 'declined', 'not-approved', 'changed-outside', 'unreadable'] as const) {
+    assert.equal(row(liveDataset(status), { lost: true }).sentence.includes(RESTARTED_LINE), false, status);
+  }
+  for (const status of ['fresh', 'stale', 'failed', 'never-loaded'] as const) {
+    assert.equal(row(liveDataset(status), { lost: true }).sentence.startsWith(RESTARTED_LINE), true, status);
+  }
 });
