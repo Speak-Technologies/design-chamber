@@ -35,6 +35,15 @@ drawing are not touched.
 - With reduced motion turned on in the system, nothing moves.
 - Some things close at once on purpose: a comment card when the canvas is about to move, a menu when the window is
   resized, and docked comment cards.
+- **The watch bar** drops and fades in from above when it first shows (`--dc-motion-in-panel`). Its controls keep
+  their places while the words change, and the thin progress line slides over 240 ms. When the bar hides, it goes at
+  once. On a data page, while the bar shows, the page makes room under it: at the top the parts slide down over 220 ms;
+  scrolled down, the scroll position moves with the room so what is on screen stays where it is.
+- **The agent's pointer** travels to its next place along its step's travel time, easing out, and jumps with reduced
+  motion. The ring on a new item fades in and out over 2 seconds; with reduced motion it stands still for 1.6 seconds.
+  **Agent is over here** fades in over panel motion. On a data page a new part's card fades over 220 ms, a chart wipes
+  in over 480 ms, and a table's first 10 rows follow one another 60 ms apart. On a canvas a screen's frame fades in
+  over 400 ms when it is ready. All of these are off with reduced motion.
 
 ## Rules
 
