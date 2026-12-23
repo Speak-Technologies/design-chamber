@@ -167,6 +167,16 @@ export const run = async (helpers) => {
     // The comment zoomed in on its board; Fit brings the header back into view.
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.settle(400);
+    if (rail) {
+      // The rail's drawer stays docked, as the page's panel does. The wall is shorter, so the header may keep only its title
+      // and ⋯ until there is room above its board; closing the drawer brings Show at back.
+      check(await visible(`${FLOW_HEAD} .dc-label-menu`), `${tag}: the flow keeps its ⋯ with the drawer open`);
+      await p.click('.dc-compact-actions .dc-comments-chip');
+      await p.settle(600);
+      await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
+      await p.settle(400);
+      check(await visible(`${FLOW_HEAD} .oc-sdk-trigger`), `${tag}: the drawer closed, Show at is back`);
+    }
     await pickSize('Laptop');
     await checkSoon(async () => !!(await box(board('pricing'))), `${tag}: Laptop again`);
 
@@ -338,6 +348,26 @@ export const run = async (helpers) => {
     if (rail) check(longArrows.shown === 0, `${tag}: zoomed out on the rail, the chevrons give way (${longArrows.shown} shown)`);
     check(await noOverflow(), `${tag}: no horizontal overflow`);
     await p.shot(`${tag}-15-full`);
+    // In the rail Fit goes so far out here that the labels give way, as any board under 32 px does: zooming in brings them
+    // and their ⋯ back.
+    if (rail) {
+      const reach = () => p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); return [...doc.querySelectorAll('.dc-label-menu[aria-label^="Actions for Step "]')].some((n) => { const r = n.getBoundingClientRect(); return !n.hidden && r.width > 0 && r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom; })`);
+      const zooms = [await text('.dc-zoom-label')];
+      for (let press = 0; press < 12 && !(await reach()); press += 1) {
+        await p.click('.dc-toolbar [aria-label="Zoom in"]');
+        await p.settle(350);
+        zooms.push(await text('.dc-zoom-label'));
+      }
+      check((await reach()) && zooms.length <= 7, `${tag}: a few presses of zoom in bring a step's ⋯ back (${zooms.join(', ')})`);
+      // Zooming holds the middle of the wall: pan back to step 1, which has a screen to speak of (steps 5 to 20 are unwritten).
+      const first = () => p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const n = doc.querySelector('.dc-label-menu[aria-label^="Actions for Step 1 of "]'); const r = n?.getBoundingClientRect(); return !!r && !n.hidden && r.width > 0 && r.left >= w.left && r.right <= w.right`);
+      const wall = await p.rect('.dc-wall');
+      for (let turn = 0; turn < 30 && !(await first()); turn += 1) {
+        await p.wheel(wall.x + wall.w / 2, wall.y + wall.h / 2, -120, 0);
+        await p.settle(150);
+      }
+      check(await first(), `${tag}: panning brings step 1 back`);
+    }
     // Any step on screen says the same: the flow is full.
     const onScreen = await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const b = [...doc.querySelectorAll('.dc-label-menu[aria-label^="Actions for Step "]')].find((n) => { const r = n.getBoundingClientRect(); return !n.hidden && r.width > 0 && r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom; }); return b?.getAttribute('aria-label') ?? null`);
     check(onScreen !== null, `${tag}: a step's ⋯ is on screen (${onScreen})`);
