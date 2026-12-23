@@ -157,6 +157,13 @@ tall, so rows are taller and the section scrolls sooner. Checked in the visual h
 produced there (they come from a host error, which a route override cannot send), so their words and
 rules are pinned in `test/ui/status-model.test.ts` and they are not yet seen on screen.
 
+### Watching the agent build
+
+Work Status does not play the agent's saves back. There is no watch bar, pointer or ring here, and nothing is held.
+A row keeps showing the linked chat's current call in the same short words (`describeTool`) and the checks it read;
+the watch setting does not change a row. What the agent wrote is already in the file, with the guard's put-backs of a
+user's held changes, so a row reads the item as the service has it.
+
 ### Where the code is
 
 - `src/ui/status/main.ts`, `status.css`, `index.html`: the frame.
