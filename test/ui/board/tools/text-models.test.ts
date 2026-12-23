@@ -201,6 +201,8 @@ describe('where the editor sits (edit-box, from the scene)', () => {
   test('the formatting bar sits above the item clear of the rotate handle, else below it, inside the layer', () => {
     assert.deepEqual(barPlace({ top: 200, bottom: 400, left: 100 }, { w: 300, h: 40 }, { w: 1000, h: 800 }, 36), { x: 100, y: 124 });
     assert.deepEqual(barPlace({ top: 20, bottom: 300, left: 900 }, { w: 300, h: 40 }, { w: 1000, h: 800 }, 36), { x: 696, y: 308 });
+    // A low wall, a tablet's keyboard up: no room below or clear of the handle, so close above, never on the words.
+    assert.deepEqual(barPlace({ top: 105, bottom: 136, left: 10 }, { w: 270, h: 46 }, { w: 320, h: 144 }, 66), { x: 10, y: 51 });
   });
 
   test('a field that starts typing is shown whole, clear of the bars over the board, zoomed in enough to read', () => {

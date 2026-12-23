@@ -195,12 +195,14 @@ export const keyboardHeight = (host: number, innerHeight: number, visual: { heig
 };
 
 /**
- * Where the formatting bar goes, px in the layer: above the item (clear of its rotate handle), else below it, held
- * inside the layer. `item` is the item's box on screen, px in the layer.
+ * Where the formatting bar goes, px in the layer: above the item (clear of its rotate handle), else below it, else
+ * close above it (a low rail has no room for more), held inside the layer. `item` is the item's box on screen, px in the layer.
  */
 export const barPlace = (item: { top: number; bottom: number; left: number }, bar: { w: number; h: number }, layer: { w: number; h: number }, clearance: number): { x: number; y: number } => {
   const above = item.top - clearance - bar.h;
-  const y = above >= 4 ? above : Math.min(layer.h - bar.h - 4, item.bottom + 8);
+  const close = item.top - 8 - bar.h;
+  const lowest = layer.h - bar.h - 4;
+  const y = above >= 4 ? above : item.bottom + 8 > lowest && close >= 4 ? close : Math.min(lowest, item.bottom + 8);
   const x = Math.max(4, Math.min(layer.w - bar.w - 4, item.left));
   return { x: Math.round(x), y: Math.round(Math.max(4, y)) };
 };
