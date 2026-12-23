@@ -77,19 +77,24 @@ narrower than 760 px: it keeps the words, Pause or Play, and puts speed, Skip to
 
 | | Board | Canvas | Data page |
 |---|---|---|---|
-| One step is | A section, note, shape, picture, arrow, mind map or other item | One screen at one size | One part: a number, chart, table or other part |
+| One step is | A section, note, shape, picture, arrow, mind map or other item | One screen at one size on the wall | One part: a number, chart, table, heading, text or other part |
 | Order in a save | Sections first, then what is in them (top to bottom, left to right), loose items, arrows last | The first size of every new screen in list order, then the other sizes; drawings and new notes at the end | Layout order |
 | Before its step | Not drawn | The board's frame with today's placeholder | A dashed box in its place, with no title, inert |
 | Appears by | A fade ring | Fades in once its frame is ready | Numbers fade, charts wipe in, table rows follow one another (first 10) |
 | Changed, not new | New look at once; the pointer and ring visit it | Reloads as today; the pointer and ring visit it | New look at once; the pointer and ring visit it |
 | Removed | Gone at once. The bar says `Removed 3 items` | As today | As today |
-| Bar words | `Adding a section`, `Adding a note`, `Adding an arrow`, `Adding a picture`, `Adding a mind map` | `Adding the Checkout screen`, `Adding Checkout, Phone`, `Adding notes to the canvas` | `Adding the Revenue number`, `Drawing Revenue by region`, `Adding the Revenue table` |
+| Bar words | `Adding a section`, `Adding a note`, `Adding an arrow`, `Adding a picture`, `Adding a mind map` | `Adding the Checkout screen`, `Adding Checkout, Phone`, `Adding notes to the canvas` | `Adding the Revenue number`, `Drawing Revenue by region`, `Adding the Revenue table`, `Adding a heading`, `Adding text` |
 
 - A set of steps from one save is numbered `s<save>-<n>`. An arrow's step comes after both of its ends. Nothing comes
   before the section or group that holds it. A new mind map is one step; topics added to an existing map are one step
   per parent topic. A new group has no step of its own until it holds a new thing, unless it was made of items already
   there.
 - Only the board page on show plays. Additions to another page appear at once and count in the notice as today.
+- Only what you can see change is played or counted. A board saved from an older copy, without the places Design
+  Chamber had written, has no step for an item that is drawn where it was, at the size it was. A canvas size that is
+  not on the wall (a flow or row shows one) has no step.
+- The board's notice says "added" for new items. On the page it sits above the toolbar while the agent works, so it
+  covers neither the top of the board nor the bar and the Kept button under it.
 - On a canvas, only screens on the open wall play. A screen listed with no file written yet has no step. Drawings and
   notes the agent adds to the canvas are one step with no hold, "Adding notes to the canvas".
 - On a data page the plan decides the order, so every held part already has its box. A `data.json` that can't be read
@@ -176,7 +181,8 @@ after the turn ends, until the user dismisses it or the next turn starts. It hol
 - The stopped message, the dropped message, and this note with any line that can use the agent's version: "Use the
   agent's replaces your change. Undo won't bring it back, but earlier copies are in Versions."
 - One line per thing. Kept: `Kept your change to "Buy milk" on Main.` Lost: `Your change to "Buy milk" on Main
-  couldn't be kept: that part was rewritten or removed.` A line whose swap is not available here says "The agent's
+  couldn't be kept: that part was rewritten or removed.` Something you removed reads `You removed "Buy milk" on Main,
+  so it stays removed.` A line whose swap is not available here says "The agent's
   version can't be swapped in from here."
 - **Use the agent's** on a kept line, **Open Versions** on a lost line where the view has Versions (the board and the
   canvas do; on a data page the line says "Your earlier versions are in Versions."), **Dismiss**, and **Dismiss all**
