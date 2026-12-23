@@ -56,7 +56,7 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
       made.el.dataset.keptFocus = key;
       actions.push(made.el);
     };
-    if (line.canUseAgents) action(`use:${line.id}`, "Use the agent's", 'outline', () => void act({ id: line.id, action: 'use-agents' }), busy === line.id);
+    if (line.canUseAgents) action(`use:${line.id}`, "Use the agent’s", 'outline', () => void act({ id: line.id, action: 'use-agents' }), busy === line.id);
     if (line.state === 'lost' && openVersions !== undefined)
       action(`versions:${line.id}`, 'Open Versions', 'outline', () => {
         sheet?.close();

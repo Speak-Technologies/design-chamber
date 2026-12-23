@@ -8,15 +8,15 @@ import { plural } from './format.ts';
 
 export const KEPT_STOPPED_TEXT = 'The agent keeps saving over your changes, so Design Chamber stopped putting them back for now. Your earlier versions are in Versions.';
 export const KEPT_DROPPED_TEXT = 'Some earlier changes are no longer protected.';
-/** The service keeps no Undo for "Use the agent's", so the list says so before it is pressed. */
-export const KEPT_NO_UNDO_TEXT = "Use the agent's replaces your change. Undo won't bring it back, but earlier copies are in Versions.";
-export const KEPT_SWAPPED_TEXT = "Now using the agent's. Undo won't bring yours back; look in Versions.";
+/** The service keeps no Undo for "Use the agent’s", so the list says so before it is pressed. */
+export const KEPT_NO_UNDO_TEXT = "Use the agent’s replaces your change. Undo won’t bring it back, but earlier copies are in Versions.";
+export const KEPT_SWAPPED_TEXT = "Now using the agent’s. Undo won’t bring yours back; look in Versions.";
 
 export type KeptLine = {
   id: string;
   state: KeptEntry['state'];
   text: string;
-  /** Said under a kept line that can't be swapped back. */
+  /** Said under a kept line that can’t be swapped back. */
   note: string | null;
   canUseAgents: boolean;
 };
@@ -26,7 +26,7 @@ export type KeptView = {
   button: string | null;
   /** `warning` when something of the user's is lost or no longer protected. */
   tone: 'info' | 'warning';
-  /** The turn's messages, then what "Use the agent's" does. */
+  /** The turn's messages, then what "Use the agent’s" does. */
   notes: readonly string[];
   lines: readonly KeptLine[];
   more: string | null;
@@ -49,8 +49,8 @@ const lineOf = (entry: KeptEntry): KeptLine => {
   return {
     id: entry.id,
     state: entry.state,
-    text: lost ? `Y${said.slice(1)} couldn't be kept: that part was rewritten or removed.` : `Kept ${said}.`,
-    note: !lost && !entry.canUseAgents ? "The agent's version can't be swapped in from here." : null,
+    text: lost ? `Y${said.slice(1)} couldn’t be kept: that part was rewritten or removed.` : `Kept ${said}.`,
+    note: !lost && !entry.canUseAgents ? "The agent’s version can’t be swapped in from here." : null,
     canUseAgents: !lost && entry.canUseAgents,
   };
 };
@@ -60,9 +60,9 @@ const buttonOf = ({ entries, more, stopped, dropped }: KeptResponse): string | n
   if (more > 0) return `${entries.length + more} of your changes to check`;
   const kept = entries.filter((entry) => entry.state === 'kept').length;
   const lost = entries.length - kept;
-  if (kept > 0) return `Kept ${kept} of your changes${lost > 0 ? `, couldn't keep ${lost}` : ''}`;
-  if (lost > 0) return `Couldn't keep ${lost} of your changes`;
-  return stopped || dropped ? "Some of your changes aren't protected" : null;
+  if (kept > 0) return `Kept ${kept} of your changes${lost > 0 ? `, couldn’t keep ${lost}` : ''}`;
+  if (lost > 0) return `Couldn’t keep ${lost} of your changes`;
+  return stopped || dropped ? "Some of your changes aren’t protected" : null;
 };
 
 export const keptView = (response: KeptResponse): KeptView => {
@@ -77,6 +77,6 @@ export const keptView = (response: KeptResponse): KeptView => {
     tone: response.stopped || response.dropped || lines.some((line) => line.state === 'lost') ? 'warning' : 'info',
     notes,
     lines,
-    more: response.more > 0 ? `${plural(response.more, 'more change')} ${response.more === 1 ? "isn't" : "aren't"} shown here.` : null,
+    more: response.more > 0 ? `${plural(response.more, 'more change')} ${response.more === 1 ? "isn’t" : "aren’t"} shown here.` : null,
   };
 };

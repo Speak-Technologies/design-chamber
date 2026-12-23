@@ -56,7 +56,7 @@ const scenario = async (config, h) => {
 
   await set(MIXED);
   await p.settle(400);
-  check((await pill()) === "Kept 2 of your changes, couldn't keep 1", `the button (${await pill()})`);
+  check((await pill()) === "Kept 2 of your changes, couldn’t keep 1", `the button (${await pill()})`);
   await fits('button');
   await p.shot(`${tag}-1-button`);
 
@@ -64,8 +64,8 @@ const scenario = async (config, h) => {
   check((await lines()) === 3, `three lines (${await lines()})`);
   const variant = await p.guest('return doc.querySelector(".dc-kept-sheet").dataset.variant');
   check(variant === (surface === 'page' ? 'side' : 'bottom'), `it comes from its edge (${variant})`);
-  check((await said()).includes("Your change to “Headline” on Home couldn't be kept"), 'the lost line reads as a sentence');
-  check((await said()).includes("Undo won't bring it back"), 'the missing Undo is said before it is pressed');
+  check((await said()).includes("Your change to “Headline” on Home couldn’t be kept"), 'the lost line reads as a sentence');
+  check((await said()).includes("Undo won’t bring it back"), 'the missing Undo is said before it is pressed');
   await fits('list');
   if (phone) check(await p.guest('return [...doc.querySelectorAll(".dc-kept-sheet .oc-sdk-btn")].every((n) => n.offsetHeight >= 44)'), 'a finger has 44 px');
   await p.shot(`${tag}-2-list`);
@@ -84,8 +84,8 @@ const scenario = async (config, h) => {
   await p.route('POST /designs/:slug/kept', null);
   await press('use:e_1');
   await p.settle(400);
-  check((await lines()) === 2 && (await said()).includes("Now using the agent's"), `swapped (${await lines()} lines)`);
-  check((await pill()) === "Kept 1 of your changes, couldn't keep 1", `the button follows (${await pill()})`);
+  check((await lines()) === 2 && (await said()).includes("Now using the agent’s"), `swapped (${await lines()} lines)`);
+  check((await pill()) === "Kept 1 of your changes, couldn’t keep 1", `the button follows (${await pill()})`);
 
   // a read that fails keeps the list and offers another go
   await p.route('GET /designs/:slug/kept', { throws: 'The Design Chamber service did not answer. Try again.' });
@@ -120,7 +120,7 @@ const scenario = async (config, h) => {
   // both messages, with no lines
   await set(list({ stopped: true, dropped: true }));
   await p.settle(400);
-  check((await pill()) === "Some of your changes aren't protected", `the flags alone (${await pill()})`);
+  check((await pill()) === "Some of your changes aren’t protected", `the flags alone (${await pill()})`);
   await openSheet();
   check((await lines()) === 0 && (await said()).includes('stopped putting them back') && (await said()).includes('no longer protected'), 'both are said plainly');
   await fits('flags');
@@ -133,7 +133,7 @@ const scenario = async (config, h) => {
   // more than fits
   await set(LONG);
   await p.settle(500);
-  check((await pill()) === '42 of your changes to check' && (await said()).includes("12 more changes aren't shown here."), 'more than fits is counted');
+  check((await pill()) === '42 of your changes to check' && (await said()).includes("12 more changes aren’t shown here."), 'more than fits is counted');
   check(await p.guest('const b = doc.querySelector(".dc-kept-sheet .dc-sheet-body"); return b.scrollHeight > b.clientHeight'), 'the list scrolls');
   await fits('long list');
   await p.shot(`${tag}-7-long`);

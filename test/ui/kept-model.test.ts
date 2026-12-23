@@ -18,10 +18,10 @@ test('nothing kept says nothing', () => {
 
 test('kept and lost each read as a sentence', () => {
   const view = keptView(list({ entries: [entry(), entry({ id: 'e_2', state: 'lost', canUseAgents: false, what: { kind: 'item', where: 'Home', words: 'Headline' } })] }));
-  assert.equal(view.button, "Kept 1 of your changes, couldn't keep 1");
+  assert.equal(view.button, "Kept 1 of your changes, couldn’t keep 1");
   assert.equal(view.tone, 'warning');
   assert.equal(view.lines[0]?.text, 'Kept your change to “Buy milk” on Plan.');
-  assert.equal(view.lines[1]?.text, "Your change to “Headline” on Home couldn't be kept: that part was rewritten or removed.");
+  assert.equal(view.lines[1]?.text, "Your change to “Headline” on Home couldn’t be kept: that part was rewritten or removed.");
   assert.deepEqual(view.notes, [KEPT_NO_UNDO_TEXT]);
 });
 
@@ -32,15 +32,15 @@ test('missing words or place, and words that are the place', () => {
   assert.equal(said('a\u202Eb', ''), 'Kept your change to “ab”.');
 });
 
-test("a line that can't be swapped says so and offers nothing", () => {
+test("a line that can’t be swapped says so and offers nothing", () => {
   const view = keptView(list({ entries: [entry({ canUseAgents: false })] }));
   assert.equal(view.lines[0]?.canUseAgents, false);
-  assert.match(view.lines[0]?.note ?? '', /can't be swapped/);
+  assert.match(view.lines[0]?.note ?? '', /can’t be swapped/);
   assert.deepEqual(view.notes, []);
 });
 
 test('stopped and dropped show with no lines and with them', () => {
-  assert.equal(keptView(list({ stopped: true })).button, "Some of your changes aren't protected");
+  assert.equal(keptView(list({ stopped: true })).button, "Some of your changes aren’t protected");
   assert.deepEqual(keptView(list({ stopped: true, dropped: true })).notes, [KEPT_STOPPED_TEXT, KEPT_DROPPED_TEXT]);
   const view = keptView(list({ dropped: true, entries: [entry()] }));
   assert.equal(view.button, 'Kept 1 of your changes');
@@ -50,7 +50,7 @@ test('stopped and dropped show with no lines and with them', () => {
 test('more than fits is counted', () => {
   const view = keptView(list({ entries: [entry()], more: 4 }));
   assert.equal(view.button, '5 of your changes to check');
-  assert.equal(view.more, "4 more changes aren't shown here.");
+  assert.equal(view.more, "4 more changes aren’t shown here.");
 });
 
 test('the fake answers as the guard does', () => {
