@@ -58,7 +58,7 @@ import { dataStaticIssues, type DataIssue } from './check.ts';
 import { windowDateOrder } from './date-order.ts';
 import { createDataEngine, type DataEngine } from './engine.ts';
 import { dataKeyFilePath } from './key.ts';
-import { approvalState, readPageLive, type LiveRecord } from './live.ts';
+import { approvalState, projectAsk, readPageLive, type LiveRecord } from './live.ts';
 import { DATA_SOURCE_KINDS_SHIPPED, type SourceKind } from '../../shared/data/types.ts';
 import { pageDatasets, readPage, type PageDataset, type PageFiles } from './page.ts';
 import { setImmediateYield } from './store.ts';
@@ -494,6 +494,7 @@ export const readDataFacts = async (dir: string): Promise<{ datasets: number; pa
 };
 
 /** Why a live source doesn't refresh, as the check's detail says it. */
+const UNAPPROVED_PROJECT = 'approved for another project than the page has now';
 const UNAPPROVED_WORDS = { pending: 'not approved yet', changed: 'changed since it was approved', declined: 'the user declined it' } as const;
 
 type Loaded = { key: string; slug: string; page: PageFiles; datasets: PageDataset[]; live: LiveRecord };
@@ -695,8 +696,8 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
       else if (one.stale) say('stale', title);
       const source = one.dataset.source;
       if ((source.kind === 'web' || source.kind === 'agent') && (deps.kinds ?? DATA_SOURCE_KINDS_SHIPPED).includes(source.kind)) {
-        const state = approvalState(source, loaded.live.approvals[one.id]);
-        if (state !== 'approved') say('unapproved', `${title}: ${UNAPPROVED_WORDS[state]}`);
+        const state = approvalState(source, loaded.live.approvals[one.id], loaded.page.project);
+        if (state !== 'approved') say('unapproved', `${title}: ${projectAsk(source, loaded.live.approvals[one.id], loaded.page.project) === null ? UNAPPROVED_WORDS[state] : UNAPPROVED_PROJECT}`);
       }
     }
     const dashboard: ViewPlanView = { kind: 'dashboard' };

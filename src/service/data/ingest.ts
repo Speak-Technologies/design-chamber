@@ -25,6 +25,7 @@ import { decideIngest, missingColumn, type OpenRun } from '../../shared/data/ing
 import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ColumnHint } from '../../shared/data/read/types.ts';
 import { withDefaults } from '../../shared/data/loaded-with.ts';
+import { PROJECT_MOVED } from '../../shared/data/project-link.ts';
 import { envelopeTable, parseRowsEnvelope, type ParsedRowsEnvelope } from '../../shared/data/rows.ts';
 import type { DataId, SourceKind } from '../../shared/data/types.ts';
 import { INCOMING_DIR } from '../../shared/design-files.ts';
@@ -38,7 +39,7 @@ import { acceptRows, ROWS_FILE_BYTES_MAX, rowsTable, rowsTarget, rowsText, type 
 import { HASH_CHANGED, SOURCE_GONE } from './approvals.ts';
 import { readPlainBytes, statPlain } from './files.ts';
 import { DataKeyError, ensureDataKey, readDataKey } from './key.ts';
-import { DATA_NEWER_WRITE, LIVE_FILE_BYTES_MAX, liveBytes, readPageLive, updateLive, type LiveDeps, type LiveRecord } from './live.ts';
+import { approvalState, DATA_NEWER_WRITE, LIVE_FILE_BYTES_MAX, liveBytes, readPageLive, updateLive, type LiveDeps, type LiveRecord } from './live.ts';
 import { dataJsonText, kindLaterSentence, readPage, type PageFiles } from './page.ts';
 import { setImmediateYield, STORE_CHUNK_BYTES } from './store.ts';
 
@@ -497,7 +498,8 @@ export const createIngest = (deps: IngestDeps): IngestService => {
     assertRead(held, body);
     const dataset = page.definition.datasets.find((one) => one.id === id);
     if (dataset?.source.kind !== 'agent') throw new ApiError('not-found', SOURCE_GONE);
-    const now = canonicalSource(dataset.source);
+    const { source } = dataset;
+    const now = canonicalSource(source);
     if (now.hash !== body.pageHash) throw new ApiError('conflict', HASH_CHANGED);
     const file = await readHeld(deps.keyFile, page, id, held);
     if (file === null) throw new ApiError('conflict', HELD_CHANGED);
@@ -514,12 +516,13 @@ export const createIngest = (deps: IngestDeps): IngestService => {
       if (still === undefined) throw new ApiError('not-found', HELD_GONE);
       assertRead(still, body);
       const before = draft.approvals[id];
-      const approves = isPages && !(before?.hash === now.hash && before.decision === 'approved');
+      const approves = isPages && approvalState(source, before, page.project) !== 'approved';
       if (approves !== body.approves) throw new ApiError('conflict', HELD_APPROVAL_CHANGED);
+      if (approves && body.project !== page.project) throw new ApiError('conflict', PROJECT_MOVED);
       delete draft.held[id];
       if (!approves) return;
       const at = new Date(deps.now()).toISOString();
-      draft.approvals[id] = { decision: 'approved', hash: now.hash, canonical: now.text, at, loopback: null };
+      draft.approvals[id] = { decision: 'approved', hash: now.hash, canonical: now.text, at, loopback: null, project: page.project };
       draft.history.unshift({ at, what: 'approved', dataset: id, by: 'click' });
       approved = true;
     });

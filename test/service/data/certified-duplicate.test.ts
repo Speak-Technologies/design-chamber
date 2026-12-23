@@ -66,7 +66,7 @@ const certifiedIn = async (r: DataRig): Promise<string | null | undefined> => (a
 const stateIn = async (r: DataRig, slug = SLUG): Promise<string | undefined> => ((await r.call('GET', `/data/${slug}/approvals`)).json as DataApprovalsResponse).approvals[0]?.state;
 const approve = async (r: DataRig): Promise<void> => {
   const list = (await r.call('GET', `/data/${SLUG}/approvals`)).json as DataApprovalsResponse;
-  const answer = await r.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'orders', hash: list.approvals[0]?.hash, decision: 'approve' }], refreshNow: false, agent: null });
+  const answer = await r.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'orders', hash: list.approvals[0]?.hash, decision: 'approve' }], refreshNow: false, agent: null, project: list.approvals[0]?.project });
   assert.equal(answer.status, 200, answer.text);
 };
 

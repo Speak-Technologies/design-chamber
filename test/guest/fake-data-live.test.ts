@@ -42,7 +42,8 @@ test('approve: a changed hash is a 409 that changes nothing; Refresh now starts 
   const { client, live, page, statusOf } = rig();
   const approval = liveApproval('pending');
   live.seed('sales', { datasets: [liveDataset('not-approved')], approvals: [approval] });
-  const decide = (hash: string, decision: 'approve' | 'decline', refreshNow = false) => client.call('POST /data/:slug/approvals', { params, body: { decisions: [{ dataset: 'orders', hash, decision }], refreshNow, agent: null } });
+  const decide = (hash: string, decision: 'approve' | 'decline', refreshNow = false) => client.call('POST /data/:slug/approvals', { params, body: { decisions: [{ dataset: 'orders', hash, decision }], refreshNow, agent: null, project: approval.project } });
+  await assert.rejects(client.call('POST /data/:slug/approvals', { params, body: { decisions: [{ dataset: 'orders', hash: approval.hash, decision: 'approve' }], refreshNow: false, agent: null, project: '/home/you/other' } }), failsWith('conflict', FAKE_LIVE_SENTENCES.projectMoved));
   await assert.rejects(decide('0'.repeat(64), 'approve'), failsWith('conflict', FAKE_LIVE_SENTENCES.hashChanged));
   assert.equal(await statusOf('orders'), 'not-approved');
   await decide(approval.hash, 'approve', true);
@@ -91,7 +92,7 @@ test('held rows: used or discarded by the hash the user saw; using them approves
   const { client, live, page } = rig();
   const own = liveApproval('pending');
   const held = { text: 'select 1', hash: 'a'.repeat(64), count: 3, at: '2026-12-22T10:00:00.000Z' };
-  const decide = (hash: string, decision: 'approve' | 'discard', over: Partial<HeldRowsBody> = {}) => client.call('POST /data/:slug/held/:dataset', { params: { ...params, dataset: 'orders' }, body: { hash, at: held.at, pageHash: own.hash, approves: hash === own.hash, decision, ...over } });
+  const decide = (hash: string, decision: 'approve' | 'discard', over: Partial<HeldRowsBody> = {}) => client.call('POST /data/:slug/held/:dataset', { params: { ...params, dataset: 'orders' }, body: { hash, at: held.at, pageHash: own.hash, approves: hash === own.hash, decision, project: own.project, ...over } });
   live.seed('sales', { datasets: [liveDataset('held')], approvals: [{ ...own, held }] });
   await assert.rejects(decide('b'.repeat(64), 'approve'), failsWith('conflict'));
   await assert.rejects(decide(held.hash, 'discard', { at: '2026-12-22T10:00:01.000Z' }), failsWith('conflict', FAKE_LIVE_SENTENCES.heldNewer));

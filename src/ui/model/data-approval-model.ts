@@ -131,6 +131,8 @@ export type ApprovalSheetView = {
   runs: Piece[];
   /** How a web address's answer is read (its format, and the place in the JSON): part of what is approved. */
   reads: Array<{ label: string; value: Piece[] }>;
+  /** The project a query runs in, part of what is approved; null for an address, which Design Chamber fetches itself. */
+  project: Piece[] | null;
   returns: string | null;
   rows: QueryRow[];
   size: string;
@@ -170,6 +172,10 @@ const readsOf = (view: ApprovalView): Array<{ label: string; value: Piece[] }> =
   return rows;
 };
 
+/** Where an approved query runs: the project's whole folder, or that there is none yet. */
+export const projectPieces = (view: Pick<ApprovalView, 'kind' | 'project'>): Piece[] | null =>
+  view.kind === 'web' ? null : view.project === null ? [{ text: 'None yet. Link one to refresh.' }] : inlinePieces(view.project);
+
 export const approvalSheetView = (view: ApprovalView): ApprovalSheetView => {
   const columns = view.expectedColumns.map((name) => stripInvisible(name).replace(/\s+/g, ' ').trim()).filter((name) => name !== '');
   const more = columns.length - COLUMNS_NAMED;
@@ -179,6 +185,7 @@ export const approvalSheetView = (view: ApprovalView): ApprovalSheetView => {
     runsLabel: view.kind === 'web' ? 'Address on' : 'Tool',
     runs: inlinePieces(view.kind === 'web' ? hostOf(view.text) : (view.tool ?? '')),
     reads: readsOf(view),
+    project: projectPieces(view),
     returns: columns.length === 0 ? null : `Returns ${columns.slice(0, COLUMNS_NAMED).join(', ')}${more > 0 ? ` and ${more} more` : ''}`,
     rows: queryRows(view.text),
     size: sizeLine(view.text),
@@ -188,7 +195,7 @@ export const approvalSheetView = (view: ApprovalView): ApprovalSheetView => {
     write: view.looksLikeWrite ? `This ${noun(view)} looks like it changes data.` : null,
     loopback: view.loopback === null ? null : `Allow ${view.loopback.host}:${view.loopback.port} on this computer`,
     refused: view.refused === null ? null : curlyApostrophes(stripInvisible(view.refused)),
-    history: HISTORY[view.state],
+    history: view.projectAsk === null ? HISTORY[view.state] : curlyApostrophes(view.projectAsk),
   };
 };
 
@@ -199,8 +206,8 @@ export const undecided = (view: Pick<ApprovalView, 'state'>): boolean => view.st
 /** What the sheet goes through: the ones that wait for an answer, and the one it was opened on whatever its state. */
 export const reviewList = (views: readonly ApprovalView[], asked: string | null): ApprovalView[] => views.filter((view) => undecided(view) || view.dataset === asked);
 
-/** A text is read once its end was on screen. Keyed by hash, so a changed query has to be read again. */
-export const readKey = (view: Pick<ApprovalView, 'dataset' | 'hash'>): string => `${view.dataset} ${view.hash}`;
+/** A text is read once its end was on screen. Keyed by hash and project, so a changed query, or one that would run elsewhere, is read again. */
+export const readKey = (view: Pick<ApprovalView, 'dataset' | 'hash' | 'project'>): string => `${view.dataset} ${view.hash} ${view.project ?? ''}`;
 
 export type Review = { read: ReadonlySet<string>; localOk: ReadonlySet<string> };
 
@@ -235,6 +242,7 @@ export const nextToReview = (views: readonly ApprovalView[], dataset: string): s
 };
 
 export const CHANGED_WHILE_OPEN = 'This changed while you were reviewing it. The new text is below, so read it again.';
+export const PROJECT_WHILE_OPEN = 'This page’s project changed while you were reviewing it. The new one is below, so read it again.';
 export const DECIDED_ELSEWHERE: Readonly<Record<'approved' | 'declined', string>> = { approved: 'This was already approved in another window.', declined: 'This was declined in another window.' };
 export const SOURCE_LEFT = 'That source isn’t on this page any more.';
 
@@ -242,6 +250,7 @@ export const SOURCE_LEFT = 'That source isn’t on this page any more.';
 export const changeLine = (before: ApprovalView, after: ApprovalView | undefined): string | null => {
   if (after === undefined) return SOURCE_LEFT;
   if (after.hash !== before.hash) return CHANGED_WHILE_OPEN;
+  if (after.kind === 'agent' && after.project !== before.project) return PROJECT_WHILE_OPEN;
   return after.state !== before.state && (after.state === 'approved' || after.state === 'declined') ? DECIDED_ELSEWHERE[after.state] : null;
 };
 

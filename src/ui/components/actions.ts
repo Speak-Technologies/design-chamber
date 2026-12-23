@@ -5,6 +5,7 @@ import type { SystemOpenTarget } from '../../shared/api.ts';
 import { HOST_CLIPBOARD_MAX, TITLE_MAX } from '../../shared/limits.ts';
 import type { ExportFormat } from '../../shared/types.ts';
 import { client, flows, host, store } from '../guest.ts';
+import { itemFolderPath } from '../model/list-model.ts';
 import { errorText, h } from './dom.ts';
 import { textField } from './fields.ts';
 import { btn, confirmDialog, openSheet, type MenuEntry } from './kit.ts';
@@ -54,8 +55,11 @@ export const reveal = async (path: string): Promise<void> => {
   }
 };
 
-/** Absolute folder of a design, read from the detail answer. */
-export const folderOf = async (slug: string): Promise<string> => (await client.call('GET /designs/:slug', { params: { slug } })).path;
+/**
+ * Absolute folder of any item, from the designs folder and its slug: `GET /designs/:slug` answers 409 for every type
+ * but a design. The list knows the folder; it is asked for when a page was opened before the list was read.
+ */
+export const folderOf = async (slug: string): Promise<string> => itemFolderPath(store.getState().designs.data?.root ?? (await client.call('GET /designs')).root, slug);
 
 export const revealDesign = async (slug: string): Promise<void> => {
   try {

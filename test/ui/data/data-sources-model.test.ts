@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { DataPageResponse, DatasetView, RefreshResponse } from '../../../src/shared/api.ts';
-import { NO_PROJECT_SENTENCE } from '../../../src/shared/data/project-link.ts';
+import { NO_PROJECT_SENTENCE, PROJECT_CHANGED_SENTENCE } from '../../../src/shared/data/project-link.ts';
 import { LIVE_STATUSES, liveDataset, liveRun } from '../../../src/guest/fakes/data-live.ts';
 import { addedLine, ageText, fromWhen, liveSourceRow, orderSources, pageAgeOf, pageChip, pickedAge, refreshAllAnswer, refreshAllPlan, refreshesOnOpen, refreshSettingsLine, sourceAgeOptions, sourceAgeValue, removedLine, shapeText, sizeText, sourceRow, sourcesHeadLine, SOURCES_READ_ONLY, STATUS_CHIP } from '../../../src/ui/model/data-sources-model.ts';
 
@@ -188,6 +188,8 @@ test('Stop says so when it ends more than this source: a run stops as one', () =
 test('an address that changed is called one', () => {
   assert.equal(live(liveDataset('query-changed', { kind: 'web' })).chip.label, 'Address changed');
   assert.equal(live(liveDataset('query-changed')).chip.label, 'Query changed');
+  const moved = live(liveDataset('query-changed', { reason: PROJECT_CHANGED_SENTENCE }));
+  assert.deepEqual([moved.chip.label, moved.action?.id, moved.sentence.startsWith('This page’s project changed since you approved this query. Approve it again to refresh.')], ['Approve again', 'review', true]);
 });
 
 test('a live source says its kind and age, and what it holds', () => {

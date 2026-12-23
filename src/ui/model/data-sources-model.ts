@@ -4,7 +4,7 @@
 // the one way forward of every status, how long rows stay fresh, Refresh all's answer and the page's own chip. Pure: no DOM.
 
 import type { DataPageResponse, DatasetStatus, DatasetView, RefreshResponse, RefreshRunState, RefreshRunView } from '../../shared/api.ts';
-import { NO_PROJECT_SENTENCE } from '../../shared/data/project-link.ts';
+import { NO_PROJECT_SENTENCE, PROJECT_CHANGED_SENTENCE, PROJECT_UNSIGNED_SENTENCE } from '../../shared/data/project-link.ts';
 import type { CacheAge, SourceKind } from '../../shared/data/types.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
@@ -358,6 +358,8 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
   const offline = dataset.kind === 'web' && !input.online && input.runs && CAN_RUN.has(status);
 
   const noProject = status === 'failed' && dataset.reason === NO_PROJECT_SENTENCE;
+  /** The words are the approved ones: only the project isn't. */
+  const projectOnly = status === 'query-changed' && (dataset.reason === PROJECT_CHANGED_SENTENCE || dataset.reason === PROJECT_UNSIGNED_SENTENCE);
   const linkedNow = noProject && typeof input.linkedTo === 'string' ? shownWords(input.linkedTo) : null;
   const lost = input.lost === true && LOST_SAID.has(status);
   const say = (): string => {
@@ -377,6 +379,7 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
       case 'not-approved':
         return `Approve the ${thing} and Design Chamber can refresh it.${showing}`;
       case 'query-changed':
+        if (projectOnly) return `${reason ?? ''}${showing}`;
         return `The ${thing} changed since you approved it. Review it to refresh.${showing}`;
       case 'declined':
         return `You declined this ${thing}, so it isn’t refreshed.${showing}`;
@@ -436,7 +439,7 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
     kind: KIND_LABEL[dataset.kind] ?? 'Source',
     age: ago === '' ? 'Not loaded yet' : `Refreshed ${ago}`,
     facts: [shownWords(dataset.source.summary), dataset.rows === null ? null : shapeText(dataset.rows, dataset.columns), dataset.rows === null ? null : sizeText(dataset.bytes)].filter((part): part is string => part !== null && part !== '').join(' · '),
-    chip: status === 'query-changed' && dataset.kind === 'web' ? { ...STATUS_CHIP[status], label: 'Address changed' } : (STATUS_CHIP[status] ?? STATUS_CHIP['never-loaded']),
+    chip: projectOnly ? { ...STATUS_CHIP[status], label: 'Approve again' } : status === 'query-changed' && dataset.kind === 'web' ? { ...STATUS_CHIP[status], label: 'Address changed' } : (STATUS_CHIP[status] ?? STATUS_CHIP['never-loaded']),
     sentence: say(),
     extra: extraOf(),
     notes,

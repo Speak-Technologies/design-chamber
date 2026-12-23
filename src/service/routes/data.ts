@@ -58,7 +58,7 @@ import type { EngineQuery } from '../data/engine.ts';
 import { dataCheckLocale } from '../data/check-adapter.ts';
 import { readWindowLocale, viewFileBeside } from '../data/date-order.ts';
 import { setDataExportSource } from '../data/export-kinds.ts';
-import { approvalViews, decideApprovals, decisionsOf, removeApproval } from '../data/approvals.ts';
+import { approvalViews, decideApprovals, decisionsOf, onProjectPicked, removeApproval, shownProjectOf, signPickedProject } from '../data/approvals.ts';
 import { CACHE_AGES, readPageLive, updateLive } from '../data/live.ts';
 import { readCertified, type Certified } from '../data/certified.ts';
 import { duplicatePage } from '../data/duplicate.ts';
@@ -286,7 +286,6 @@ export function registerDataRoutes(
       sessionStatus: (sessionId) => ctx.hostCalls.sessionStatus(sessionId),
       stopSession: (sessionId) => ctx.hostCalls.stopSession(sessionId),
     },
-    projectOf: async (slug) => (await ensureArtifactStore(ctx).detail(slug)).summary.projectDirectory,
     ingestNow: options.ingestNow ?? ((slug) => ingest.ingestNow(slug)),
   });
   const ingest = createIngest({
@@ -532,20 +531,26 @@ export function registerDataRoutes(
     return pageNow(item);
   });
 
-  const approvalsNow = async (item: KnownItem): Promise<DataApprovalsResponse> => ({ approvals: approvalViews((await readPage(item.slug, item.dir)).definition, (await readPageLive(item.dir, item.slug, service().keyFile)).live) });
+  const approvalsNow = async (item: KnownItem): Promise<DataApprovalsResponse> => ({ approvals: approvalViews(await readPage(item.slug, item.dir), (await readPageLive(item.dir, item.slug, service().keyFile)).live) });
   /** Runs an approval change alone on its page, tells the windows when it changed something, and answers the list. */
   const changeApprovals = async (item: KnownItem, change: () => Promise<boolean>): Promise<DataApprovalsResponse> => {
     if (await service().locked(item.slug, change)) ctx.hub.emit({ slug: item.slug, kind: 'data', dataChange: 'approvals' });
     return approvalsNow(item);
   };
+  onProjectPicked(ctx, async (slug, project) => {
+    const item = await assertDataPage(ctx, slug);
+    // Not saved: the approval names no project or another one, so the next refresh asks again and nothing runs there.
+    await changeApprovals(item, () => signPickedProject(liveDeps(), item.slug, item.dir, project)).catch((error: unknown) => ctx.log.warn('data.project-not-signed', { slug, code: error instanceof ApiError ? error.code : 'error' }));
+  });
   router.on('GET /data/:slug/approvals', async ({ params }): Promise<DataApprovalsResponse> => approvalsNow(await assertDataPage(ctx, params.slug)));
 
   router.on('POST /data/:slug/approvals', async ({ params, body }): Promise<DataApprovalsResponse> => {
     const item = await assertDataPage(ctx, params.slug);
-    const input = bodyOf(body, ['decisions', 'refreshNow', 'agent']);
+    const input = bodyOf(body, ['decisions', 'refreshNow', 'agent', 'project']);
     const decisions = decisionsOf(input);
+    const project = shownProjectOf(input.project);
     const agent = agentOf(input.agent);
-    const answer = await changeApprovals(item, async () => decideApprovals(liveDeps(), await readPage(item.slug, item.dir), decisions));
+    const answer = await changeApprovals(item, async () => decideApprovals(liveDeps(), await readPage(item.slug, item.dir), decisions, project));
     const approved = decisions.filter((one) => one.decision === 'approve').map((one) => one.dataset);
     // The decision is saved: a source that can't start says why in its own status, and never undoes the answer.
     if (input.refreshNow === true && approved.length > 0) await refresh.start(item, { datasets: approved, reason: 'approve', agent }).catch((error: unknown) => ctx.log.warn('data.refresh-not-started', { slug: item.slug, code: error instanceof ApiError ? error.code : 'error' }));
@@ -561,13 +566,13 @@ export function registerDataRoutes(
   router.on('POST /data/:slug/held/:dataset', async ({ params, body }): Promise<DataPageResponse> => {
     const dataset = assertDataId(params.dataset);
     const item = await assertDataPage(ctx, params.slug);
-    const { hash, at, pageHash, approves, decision } = bodyOf(body, ['hash', 'at', 'pageHash', 'approves', 'decision']);
+    const { hash, at, pageHash, approves, decision, project } = bodyOf(body, ['hash', 'at', 'pageHash', 'approves', 'decision', 'project']);
     if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) throw new ApiError('bad-request', 'Name the text you read with "hash".');
     if (typeof pageHash !== 'string' || !/^[0-9a-f]{64}$/.test(pageHash)) throw new ApiError('bad-request', 'Name the query the page showed with "pageHash".');
     if (typeof at !== 'string' || at.length > 40 || Number.isNaN(Date.parse(at))) throw new ApiError('bad-request', 'Say which rows you read with "at".');
     if (typeof approves !== 'boolean') throw new ApiError('bad-request', '"approves" is true or false.');
     if (decision !== 'approve' && decision !== 'discard') throw new ApiError('bad-request', 'Use the held rows or discard them.');
-    await ingest.decideHeld(item, dataset, { hash, at, pageHash, approves, decision });
+    await ingest.decideHeld(item, dataset, { hash, at, pageHash, approves, decision, project: shownProjectOf(project) });
     return pageNow(item);
   });
 

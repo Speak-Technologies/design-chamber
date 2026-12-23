@@ -212,8 +212,12 @@ export type DataLive = {
    */
   seq: number;
   settings: { cacheAge: CacheAge | null; cacheAgeBySource: Record<DataId, CacheAge>; refreshOnOpen: boolean };
-  /** `canonical` is the approved text, each parameter's default included (`canonicalSource`), and `hash` its sha256. */
-  approvals: Record<DataId, { decision: 'approved' | 'declined'; hash: string; canonical: string; at: IsoDate; loopback: { host: string; port: number } | null }>;
+  /**
+   * `canonical` is the approved text, each parameter's default included (`canonicalSource`), and `hash` its sha256.
+   * `project`: the folder an approved query's refresh chat runs in, null when the page had none; absent on a web address, a
+   * declined source and an approval from before it was kept, which asks again.
+   */
+  approvals: Record<DataId, { decision: 'approved' | 'declined'; hash: string; canonical: string; at: IsoDate; loopback: { host: string; port: number } | null; project?: string | null }>;
   /**
    * `read`: how the user had this source's answer read, absent when nothing was chosen. `params`: every parameter value the
    * rows were loaded with, defaults included; absent when they never said, or were kept by an older build.
@@ -228,7 +232,8 @@ export type DataLive = {
     by: 'click' | 'open' | 'approve' | 'agent' | 'scheduled-task';
     result?: string;
   }[];
-  refreshChat: { sessionId: string; startedAt: IsoDate } | null;
+  /** `project`: where it runs. The page's refreshes use it only while that is the page's project. */
+  refreshChat: { sessionId: string; startedAt: IsoDate; project?: string } | null;
   /** The one-time "rows are saved in this folder" notice. */
   noticeShown: boolean;
   mac: string;

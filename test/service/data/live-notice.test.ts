@@ -12,7 +12,7 @@ test('a page with a live source says once that its rows are saved in its folder'
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dc-notice-'));
   try {
     const definition = { ...emptyDefinition(), datasets: [{ id: 'orders', title: 'Orders', source: { kind: 'web' as const, url: 'https://example.com/a.csv', format: 'csv' as const }, columns: [] }] };
-    const page: PageFiles = { slug: 'p', dir, title: 'P', data: { kind: 'missing' }, sha: '', parsed: { definition, warnings: [], schemaVersion: 1, readOnly: false }, definition };
+    const page: PageFiles = { slug: 'p', dir, title: 'P', project: null, data: { kind: 'missing' }, sha: '', parsed: { definition, warnings: [], schemaVersion: 1, readOnly: false }, definition };
     const notice = async (noticeShown: boolean, kinds: readonly ('web' | 'agent')[] = ['web']) =>
       (await pageResponse(page, { live: { ...emptyLive(), noticeShown }, state: 'ok', kept: null, approvalsDropped: false } as unknown as LiveRead, {} as DataStore, undefined, { kinds })).notice;
     assert.equal(await notice(false), 'first-live-source');

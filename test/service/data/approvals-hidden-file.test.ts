@@ -19,7 +19,7 @@ const list = async (rig: DataRig) => ((await rig.call('GET', `/data/${SLUG}/appr
 const states = async (rig: DataRig) => (await list(rig)).map((view) => view.state);
 const approve = async (rig: DataRig, id: string): Promise<void> => {
   const hash = (await list(rig)).find((view) => view.dataset === id)?.hash;
-  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: id, hash, decision: 'approve' }], refreshNow: false, agent: null });
+  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: id, hash, decision: 'approve' }], refreshNow: false, agent: null, project: null });
   assert.equal(answer.status, 200, answer.text);
 };
 const rigWith = (t: TestContext, ...datasets: unknown[]) => serveData(t, { definition: definition(...datasets), files: {} });

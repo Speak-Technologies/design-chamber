@@ -31,7 +31,7 @@ import { samePath } from '../paths.ts';
 import { acceptRows, isStale } from './accept-rows.ts';
 import type { AgentAsk, AgentRefresh } from './agent-refresh.ts';
 import { fetchSource, ownPortsFromEnv, type FetchSourceDeps, type FetchSourceResult } from './fetch-source.ts';
-import { approvalState, DATA_NEWER_WRITE, loopbackOf, readPageLive, updateLive, type LiveDeps, type LiveRecord } from './live.ts';
+import { DATA_NEWER_WRITE, approvalState, loopbackOf, projectAsk, readPageLive, updateLive, type LiveDeps, type LiveRecord } from './live.ts';
 import { DECISION_SENTENCE, kindLaterSentence, PAGE_GONE, readPage, type PageFiles } from './page.ts';
 import { setImmediateYield, STORE_CHUNK_BYTES } from './store.ts';
 
@@ -196,8 +196,8 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
     if (current === undefined) return skip('not-live');
     if (!deps.kinds.includes(current.kind)) return skip('not-live', kindLaterSentence(current.kind));
     const approval = live.approvals[id];
-    const state = approvalState(current, approval);
-    if (state === 'changed' || state === 'declined') return skip(state);
+    const state = approvalState(current, approval, page.project);
+    if (state === 'changed' || state === 'declined') return skip(state, projectAsk(current, approval, page.project) ?? undefined);
     const source = state === 'approved' && approval !== undefined ? readApproval(approval) : null;
     return approval === undefined || source?.kind !== current.kind ? skip('not-approved') : { ok: true, source, approval };
   };

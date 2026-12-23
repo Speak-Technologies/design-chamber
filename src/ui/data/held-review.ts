@@ -15,7 +15,7 @@ import { readKey, UNREAD_HINT } from '../model/data-approval-model.ts';
 import { DIFF_KEY, diffRows, HELD_AGAIN, HELD_APPROVAL_CHANGED, HELD_CHANGED_OPEN, HELD_DISCARD, HELD_NONE, HELD_TITLE, HELD_USE, heldView, PAGE_QUERY_LABEL, ROWS_QUERY_LABEL, type DiffRow } from '../model/data-held-model.ts';
 import { ageText, sourceTitleOf } from '../model/data-sources-model.ts';
 import { changeAction, type DataLayout } from '../model/data-view-model.ts';
-import { approveNote, createReadGate, ignoreHeldEnter } from './approval-sheet.ts';
+import { approveNote, createReadGate, ignoreHeldEnter, pieceText } from './approval-sheet.ts';
 
 export type HeldReviewOptions = {
   host: HTMLElement;
@@ -120,7 +120,7 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
     drawn += 1;
     const { compare } = words;
     sheet.body.replaceChildren(
-      h('div', { class: 'dc-approve-meta' }, h('h3', { class: 'dc-approve-title' }, sourceTitleOf({ title: view.title, id: view.dataset })), h('p', { class: 'dc-held-summary' }, words.summary)),
+      h('div', { class: 'dc-approve-meta' }, h('h3', { class: 'dc-approve-title' }, sourceTitleOf({ title: view.title, id: view.dataset })), h('p', { class: 'dc-held-summary' }, words.summary), words.project === null ? null : h('p', { class: 'dc-approve-runs' }, h('span', { class: 'dc-approve-label' }, 'Project'), pieceText(words.project))),
       ...[notice === null ? null : approveNote('info', notice, 'status'), words.note === null ? null : approveNote('info', words.note)].filter((node) => node !== null),
       ...(compare === null
         ? [diffText(diffRows(view.text, new Set()), PAGE_QUERY_LABEL, '−', '')]
@@ -154,7 +154,7 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
       const before = shown;
       const rows = before !== null && (before.hash !== view.hash || before.held?.hash !== view.held.hash || before.held?.at !== view.held.at);
       // What the sheet says using them does hangs on the approval too.
-      const approval = before !== null && (before.state !== view.state || before.refused !== view.refused);
+      const approval = before !== null && (before.state !== view.state || before.refused !== view.refused || before.project !== view.project);
       if (before !== null && !rows && !approval && !fresh) return;
       if (fresh) {
         stuck = null;
@@ -178,7 +178,7 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
     paintFoot();
     const name = sourceTitleOf({ title: view.title, id: view.dataset });
     try {
-      await client.call('POST /data/:slug/held/:dataset', { params: { slug, dataset }, body: { hash: held.hash, at: held.at, pageHash: view.hash, approves: heldView(view, '')?.approves === true, decision } });
+      await client.call('POST /data/:slug/held/:dataset', { params: { slug, dataset }, body: { hash: held.hash, at: held.at, pageHash: view.hash, approves: heldView(view, '')?.approves === true, decision, project: view.project } });
       busy = null;
       options.onDecided?.();
       if (closed) return;
