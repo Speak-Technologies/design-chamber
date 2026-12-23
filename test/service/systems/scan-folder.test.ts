@@ -51,7 +51,7 @@ test('looksLikeUrl: schemes of two or more letters, www. and localhost; a drive 
   for (const url of ['https://speakappi.com/design-system', 'http://localhost:3000/design-system', 'file:///x', 'www.example.com/ds', 'localhost:5173/design-system', 'localhost', 'git+ssh://host/repo']) {
     assert.equal(looksLikeUrl(url), true, url);
   }
-  for (const local of ['C:/x', 'C:\\x', 'c://x', 'design-system', './design-system', '/Users/sam/app', 'localhost-tools/ds', 'wwwroot/ds']) {
+  for (const local of ['C:/x', 'C:\\x', 'c://x', 'design-system', './design-system', '/Users/alex/app', 'localhost-tools/ds', 'wwwroot/ds']) {
     assert.equal(looksLikeUrl(local), false, local);
   }
 });
@@ -98,7 +98,7 @@ test('the Designs folder (inside the project or as given), a drive root, a gone 
 
 test('UNC: a share is refused for a local project before anything is touched (both slash styles, both flavours)', () => {
   for (const raw of ['\\\\server\\share\\ds', '//server/share/ds']) {
-    assert.throws(() => lexicalLocation(raw, '/Users/sam/shop'), /Pick a folder inside shop\./, raw);
+    assert.throws(() => lexicalLocation(raw, '/Users/alex/shop'), /Pick a folder inside shop\./, raw);
     assert.throws(() => lexicalLocation(raw, 'C:\\work\\shop', path.win32), /Pick a folder inside shop\./, raw);
   }
   // A project on a share may name a folder on it.
@@ -117,9 +117,9 @@ test('win32 flavour: drive paths are paths, either slash, case folded inside the
 });
 
 test('the case rule: folded on darwin, exact on linux', () => {
-  assert.equal(locationInside('/Users/sam/Shop', '/users/sam/shop/design-system', path.posix, 'darwin'), 'design-system');
-  assert.throws(() => locationInside('/home/sam/Shop', '/home/sam/shop/design-system', path.posix, 'linux'), /Pick a folder inside Shop\./);
-  assert.equal(locationInside('/home/sam/Shop', '/home/sam/Shop/design-system', path.posix, 'linux'), 'design-system');
+  assert.equal(locationInside('/Users/alex/Shop', '/users/alex/shop/design-system', path.posix, 'darwin'), 'design-system');
+  assert.throws(() => locationInside('/home/alex/Shop', '/home/alex/shop/design-system', path.posix, 'linux'), /Pick a folder inside Shop\./);
+  assert.equal(locationInside('/home/alex/Shop', '/home/alex/Shop/design-system', path.posix, 'linux'), 'design-system');
 });
 
 test('recheckLocation: a folder that went says so; one that moved out keeps its own sentence', async (t) => {

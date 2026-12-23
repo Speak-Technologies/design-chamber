@@ -186,7 +186,7 @@ const chatFolder = async ({ openPage, check }, width, theme) => {
   const p = await openPage({ width, height: 380, surface: 'status', theme, label: tag, query: '&session=ses_coffee' });
   console.log(tag);
   await p.waitFor('return doc.querySelectorAll(".ws-row").length >= 5', 'the rows for the project');
-  await p.host('send({ type: "ready", payload: { ...ready(), directory: "/home/sam/.config/openchamber/chats/2026-11-10/session-0a1b2c3d" } })');
+  await p.host('send({ type: "ready", payload: { ...ready(), directory: "/home/alex/.config/openchamber/chats/2026-11-10/session-0a1b2c3d" } })');
   await p.waitFor('return doc.querySelectorAll(".ws-row").length >= 5', 'the rows for a chat with no project');
   check((await p.guest('return doc.querySelector(".ws-row").dataset.here')) === 'true', `${tag}: this chat's design still comes first`);
   await p.settle(250);

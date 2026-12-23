@@ -7,7 +7,7 @@
 > are unchanged and are Phase 5's input.
 
 Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`, written while Phase 3 is being
-built. Roadmap item **V4 Data** (review page `/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4
+built. Roadmap item **V4 Data** (review page `~/Documents/Designs/design-chamber-review/index.html`, Phase 4
 block). Input: the owner's research notes `documentation/specs/phase-4-claude-native-notes.md` §1, and three Claude
 Help Center pages fetched on 2026-12-19 (listed under "Parity and beyond"). The library, the "Make something new"
 row and the other Phase 4 types are specified elsewhere (`documentation/specs/phase-4-library-and-canvas.md`,
