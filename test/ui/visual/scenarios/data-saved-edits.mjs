@@ -1,6 +1,7 @@
 // Visual scenario for the saved-rows table's hard cases (the review of T11, 2026-12-23), on the fake data backend:
 //   typing    a value typed slowly right after another save is saved whole; the agent's save mid-word keeps the field, its
 //             text, its caret and its focus, and saves nothing; a date typed key by key is saved once
+//   leave     tapping Library or Back with a field open saves it, or says why not
 //   same      a cell opened and left as it was sends nothing, on the page and field by field in the phone's row sheet
 //   bad       "50-0" keeps the field open and says why
 //   sha       an edit begun after the agent's rows are on screen is no conflict; one begun before is
@@ -108,6 +109,57 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
     const dates = (await writes(p)).slice(before);
     check(dates.length === 1 && dates[0].value === '2027-12-10', `${tag}: Enter saves the whole date (${JSON.stringify(dates)})`);
     await p.close();
+  }
+
+  if (part('leave')) {
+    // A finger lifts and the page is gone in the same task, before the field's blur is looked at: leaving saves what was typed.
+    const tapBack = async (p) => {
+      const at = await p.guest('const b = [...doc.querySelectorAll("button")].find((x) => x.textContent.trim() === "Library" || x.getAttribute("aria-label") === "Back to the list").getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }');
+      const frame = await p.host('(() => { const r = document.querySelector("iframe").getBoundingClientRect(); return { x: r.x, y: r.y }; })()');
+      await p.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: at.x + frame.x, y: at.y + frame.y }] });
+      await sleep(70);
+      await p.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await p.waitFor('return !doc.querySelector(".dc-saved-part")', 'the page is left');
+      await sleep(700);
+    };
+    const toasts = async (p) => straight(await p.host('document.getElementById("toasts")?.textContent ?? ""'));
+    for (const s of [{ name: 'page-1400', theme: 'light' }, { name: 'rail-480', surface: 'panel', width: 480, theme: 'dark' }]) {
+      const tag = `${s.name}-${s.theme}-data-saved-leave`;
+      console.log(tag);
+      const typed = async (value) => {
+        const p = await open({ ...s, label: tag });
+        await p.send('Emulation.setTouchEmulationEnabled', { enabled: true });
+        await openCell(p, A, 1);
+        await type(p, value, 60);
+        await sleep(300);
+        return p;
+      };
+      let p = await typed('1250000');
+      await tapBack(p);
+      check(JSON.stringify((await writes(p)).map((op) => [op.row, op.column, op.value])) === JSON.stringify([[A, 'target', '1250000']]), `${tag}: leaving with the field open saves it once (${JSON.stringify(await writes(p))})`);
+      check((await toasts(p)) === '', `${tag}: and needs no words (${await toasts(p)})`);
+      await p.click('[data-slug="quarter-targets"] button');
+      await checkSoon(async () => (await text(p, A, 1))?.includes('1,250,000'), `${tag}: it is there on the way back`);
+      await p.close();
+
+      p = await typed('1250000');
+      await p.key('Escape');
+      await sleep(100);
+      await tapBack(p);
+      check((await writes(p)).length === 0, `${tag}: Escape still cancels`);
+      await p.close();
+
+      p = await typed('50-0');
+      await tapBack(p);
+      check((await writes(p)).length === 0 && (await toasts(p)).includes("Your last change to “Quarter targets” wasn't saved. What you typed doesn't fit that column."), `${tag}: a value the column can't hold is not saved, and that is said (${await toasts(p)})`);
+      await p.close();
+
+      p = await typed('777000');
+      await p.host(`${DATA}.agentEditSaved('quarter-targets', 'targets', '${A}', 'target', 111111); true`);
+      await tapBack(p);
+      check((await toasts(p)).includes("Your last change to “Quarter targets” wasn't saved. The agent changed these rows while you were editing."), `${tag}: the agent's newer value wins, and that is said (${await toasts(p)})`);
+      await p.close();
+    }
   }
 
   if (part('same')) {

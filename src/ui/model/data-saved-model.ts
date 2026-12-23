@@ -458,6 +458,15 @@ export type SavedControllerState = {
 
 export type SavedApply = { request: SavedRequest; result: Promise<SavedOutcome> };
 
+/** How the writes still waiting ended once the table was left; `lost` is the last one that couldn't be saved. */
+export type SavedLeft = { saved: boolean; lost: { kind: 'conflict' | 'error'; message: string } | null };
+
+/** Said when the user has left the table and their change didn't make it into the file. */
+export const leftUnsavedSentence = (title: string, reason: { kind: 'conflict' | 'error'; message: string } | 'unreadable'): string => {
+  const why = reason === 'unreadable' ? 'What you typed doesn’t fit that column.' : reason.kind === 'conflict' ? 'The agent changed these rows while you were editing.' : reason.message;
+  return `Your last change to “${title}” wasn’t saved. ${why}`;
+};
+
 /** The rows as they were when an edit began: taken with `mark`, handed back with `apply`. */
 export type SavedMark = { readonly epoch: number };
 
@@ -475,10 +484,13 @@ export type SavedRowsController = {
   retryNow: () => void;
   undo: (undoId: string) => Promise<SavedRowsResponse>;
   subscribe: (listener: () => void) => () => void;
-  dispose: () => void;
+  /** Takes no more edits, but the ones waiting are still sent. `done` is called once, when the last of them has ended. */
+  dispose: (done?: (left: SavedLeft) => void) => void;
 };
 
 const RETRY_DELAYS_MS = [800, 1_600, 3_000, 5_000];
+/** How often a write is tried again once its table was left (about 20 seconds), before the user is told. */
+const LEFT_RETRIES_MAX = 6;
 const OFFLINE_CODES: ReadonlySet<string> = new Set(['REQUEST_FAILED', 'NO_SERVICE', 'SERVICE_FAILED', 'HOST_TIMEOUT', 'HOST_UNAVAILABLE']);
 
 const codeOf = (error: unknown): string | null => (isRec(error) && typeof error.code === 'string' ? error.code : null);
@@ -506,6 +518,8 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
       return () => clearTimeout(timer);
     });
   const listeners = new Set<() => void>();
+  /** The table was left: the waiting writes end, then `disposed`. */
+  let closing: { done: (left: SavedLeft) => void; left: SavedLeft; retries: number } | null = null;
   let disposed = false;
   let loaded = false;
   let loading = false;
@@ -533,6 +547,12 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
 
   const emit = (): void => {
     if (disposed) return;
+    if (closing !== null && queue.length === 0 && sending === null) {
+      disposed = true;
+      clearRetry();
+      closing.done(closing.left);
+      return;
+    }
     for (const listener of [...listeners]) listener();
   };
   const snapshot = (): SavedControllerState => ({
@@ -585,8 +605,27 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
 
   let flush: () => void = () => undefined;
 
+  /** The writes of a table that was left can't be sent: they end here, and `done` says so. */
+  const giveUp = (message: string): void => {
+    const waiting = queue;
+    queue = [];
+    for (const entry of waiting) {
+      entry.request.status = 'error';
+      entry.request.message = message;
+      entry.resolve({ ok: false, kind: 'error', message });
+    }
+    emit();
+  };
+
   const scheduleRetry = (): void => {
     if (disposed || cancelRetry !== null) return;
+    if (closing !== null) {
+      closing.retries += 1;
+      if (closing.retries > LEFT_RETRIES_MAX) {
+        giveUp('Design Chamber’s service isn’t running.');
+        return;
+      }
+    }
     const delay = RETRY_DELAYS_MS[Math.min(retryAttempt, RETRY_DELAYS_MS.length - 1)] ?? 5_000;
     retryAttempt += 1;
     cancelRetry = schedule(() => {
@@ -684,6 +723,7 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
         }
         emit();
         if (offline) scheduleRetry();
+        else if (closing !== null) giveUp(loadError ?? '');
       },
     );
   };
@@ -786,7 +826,18 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
       const result = new Promise<SavedOutcome>((done) => {
         resolve = done;
       });
-      const entry: QueueEntry = { request, mark, resolve };
+      const settled = resolve;
+      const entry: QueueEntry = {
+        request,
+        mark,
+        resolve: (outcome) => {
+          if (closing !== null) {
+            if (outcome.ok) closing.left.saved = true;
+            else closing.left.lost = { kind: outcome.kind, message: outcome.message };
+          }
+          settled(outcome);
+        },
+      };
       queue.push(entry);
       emit();
       if (!loaded && !loading) load();
@@ -818,10 +869,12 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    dispose: () => {
-      disposed = true;
-      clearRetry();
+    dispose: (done = () => undefined) => {
+      if (disposed || closing !== null) return;
       listeners.clear();
+      closing = { done, left: { saved: false, lost: null }, retries: 0 };
+      emit();
+      if (!loaded && !loading && cancelRetry === null) load();
     },
   };
 };
