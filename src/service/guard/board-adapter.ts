@@ -777,7 +777,8 @@ const apply = (text: string, held: readonly BoardEdit[]): GuardApply => {
   const { board: result, lost: lostKeys } = meet(theirs, wants, kit);
   const [t, at, u] = [indexBoard(theirs), indexBoard(result), indexBoard(kit.mine)];
   // What found no room is only on the user's own board, so that one is asked for its name first.
-  const lost = [...lostKeys].map((key): KeptDraft => ({ key, what: whatOf(key, u, at, t), undo: null }));
+  const taken = new Set(wants.filter((want) => want.gone !== undefined).map((want) => want.key as string));
+  const lost = [...lostKeys].map((key): KeptDraft => ({ key, what: { ...whatOf(key, u, at, t), ...(taken.has(key) ? { removed: true as const } : {}) }, undo: null }));
   if (jsonEqual(result, theirs)) return { text: null, kept: [], lost };
   const next = serializeBoard(result);
   // Never a file the board can't open: what doesn't fit is said, and the agent's file stays as it is.
@@ -788,15 +789,17 @@ const apply = (text: string, held: readonly BoardEdit[]): GuardApply => {
     if (key !== undefined) back.set(key, [...(back.get(key) ?? []), op]);
   }
   const kept = [...back].map(([key, ops]): KeptDraft => {
-    const undo = { ops, was: printOf(key, at, result) } as unknown as JsonObject; // Safe: ops of parsed boards and a string are JSON.
-    return { key, what: whatOf(key, at, t), undo: ops.length <= BOARD_PATCH_OPS_MAX && JSON.stringify(undo).length <= UNDO_CHARS_MAX ? undo : null };
+    const was = printOf(key, at, result);
+    const undo = { ops, was } as unknown as JsonObject; // Safe: ops of parsed boards and a string are JSON.
+    // Not in the result: the agent's file had it and the user's removal took it out again.
+    return { key, what: { ...whatOf(key, at, t), ...(was === null ? { removed: true as const } : {}) }, undo: ops.length <= BOARD_PATCH_OPS_MAX && JSON.stringify(undo).length <= UNDO_CHARS_MAX ? undo : null };
   });
   return { text: next, kept, lost };
 };
 
 const lose = (held: readonly BoardEdit[]): KeptDraft[] => {
   const mine = indexBoard((held[0]?.kit ?? NO_KIT).mine);
-  return wantsOf(held).map((want) => ({ key: want.key, what: want.line ?? whatOf(want.key, mine), undo: null }));
+  return wantsOf(held).map((want) => ({ key: want.key, what: want.line === undefined ? whatOf(want.key, mine) : { ...want.line, removed: true as const }, undo: null }));
 };
 
 const useAgents = (text: string, undo: JsonValue): string | null => {

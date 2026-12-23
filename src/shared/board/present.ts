@@ -11,6 +11,7 @@
 // is skipped, and a loop of sections ends.
 
 import type { Rect } from '../types.ts';
+import type { ItemChange } from './diff.ts';
 import { readingOrder } from './picture-plan.ts';
 import { placeMissing } from './placement.ts';
 import { drawnFrame, rotatedBounds } from './scene/build.ts';
@@ -98,6 +99,28 @@ export const placedPage = (page: BoardPage): BoardPage => {
       return next;
     }),
   };
+};
+
+/** Keys that say only where an item is and how large, and the author mark nobody sees. */
+const PLACE_KEYS: ReadonlySet<string> = new Set(['x', 'y', 'w', 'h', 'by']);
+
+/**
+ * Ids of changed items that look as they did: only their place keys differ and they are drawn where they were. That is
+ * an older copy of the file saved without the places Design Chamber had written; nothing of it is played or counted.
+ */
+export const unseenMoves = (before: BoardFile, after: BoardFile, changed: readonly ItemChange[]): Set<string> => {
+  const still = changed.filter((ref) => ref.fromPage === null && ref.keys.every((key) => PLACE_KEYS.has(key)));
+  const out = new Set<string>();
+  const drawn = (board: BoardFile, pageId: string): Map<string, string> => {
+    const page = board.pages.find((one) => one.id === pageId);
+    return new Map(page === undefined ? [] : placedPage(page).items.filter(isRecord).map((item) => [String(item.id), JSON.stringify([item.x, item.y, item.w, item.h])]));
+  };
+  for (const pageId of new Set(still.map((ref) => ref.page))) {
+    const was = drawn(before, pageId);
+    const now = drawn(after, pageId);
+    for (const ref of still) if (ref.page === pageId && was.has(ref.id) && was.get(ref.id) === now.get(ref.id)) out.add(ref.id);
+  }
+  return out;
 };
 
 /** The steps of one board page, first to last; an unknown page has none. */

@@ -43,13 +43,21 @@ const subject = (what: KeptEntry['what']): string => {
   return `your change${to}${on}`;
 };
 
+/** "You removed “Buy milk” on Plan, so it stays removed." */
+const removal = (what: KeptEntry['what'], lost: boolean): string => {
+  const words = clean(what.words);
+  const where = clean(what.where);
+  const on = where === '' || where === words ? '' : ` on ${where}`;
+  return `You removed ${words === '' ? 'something' : `“${words}”`}${on}, ${lost ? 'but it couldn’t stay removed' : 'so it stays removed'}.`;
+};
+
 const lineOf = (entry: KeptEntry): KeptLine => {
   const said = subject(entry.what);
   const lost = entry.state === 'lost';
   return {
     id: entry.id,
     state: entry.state,
-    text: lost ? `Y${said.slice(1)} couldn’t be kept: that part was rewritten or removed.` : `Kept ${said}.`,
+    text: entry.what.removed === true ? removal(entry.what, lost) : lost ? `Y${said.slice(1)} couldn’t be kept: that part was rewritten or removed.` : `Kept ${said}.`,
     note: !lost && !entry.canUseAgents ? "The agent’s version can’t be swapped in from here." : null,
     canUseAgents: !lost && entry.canUseAgents,
   };

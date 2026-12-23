@@ -1707,7 +1707,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const file = await fileBoard(p, 'sprint-retro');
       file.pages.find((pg) => pg.id === 'p_ideas').items.push({ id: 'st_agent1', type: 'sticky', x: 80, y: 420, w: 200, h: 200, text: 'Agent: owners', color: 'purple' });
       await p.host(`${ITEM}.agentWrite("sprint-retro", ${JSON.stringify(JSON.stringify(file))}); true`);
-      await checkSoon(() => noticeWith('The agent changed'), `${tag}: the agent's notice`);
+      await checkSoon(() => noticeWith('The agent added'), `${tag}: the agent's notice`);
       check(await has(), `${tag}: the agent's sticky is on the board`);
       await p.click('.dc-wb-notice-btn', { text: 'Undo' });
       await checkSoon(() => noticeWith('are undone'), `${tag}: Undo says the changes are undone`);
@@ -1727,7 +1727,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       const file2 = await fileBoard(p, 'sprint-retro');
       file2.pages.find((pg) => pg.id === 'p_ideas').items.push({ id: 'st_agent2', type: 'sticky', x: 320, y: 420, w: 200, h: 200, text: 'Agent: dates', color: 'purple' });
       await p.host(`${ITEM}.agentWrite("sprint-retro", ${JSON.stringify(JSON.stringify(file2))}); true`);
-      await checkSoon(() => noticeWith('The agent changed'), `${tag}: a second agent change`);
+      await checkSoon(() => noticeWith('The agent added'), `${tag}: a second agent change`);
       await p.click('.dc-wb-notice-btn', { text: 'Undo' });
       await checkSoon(() => noticeWith('are undone'), `${tag}: its Undo says the changes are undone`);
       // Mutation: leave the notice when Undo takes its step back: it stays, offering a Redo of what is there.
@@ -1737,7 +1737,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-02-toolbar-undo`);
       await p.click('.dc-wb-chrome button[aria-label^="Redo"]');
       await checkSoon(async () => !(await has2()), `${tag}: the tool bar's Redo undoes the agent's change again`);
-      check(!(await noticeWith('are undone')) && !(await noticeWith('The agent changed')), `${tag}: with no stale notice`);
+      check(!(await noticeWith('are undone')) && !(await noticeWith('The agent added')), `${tag}: with no stale notice`);
       await p.close();
     }
   }

@@ -22,7 +22,7 @@ export type DocClashField = 'position' | 'size' | 'text' | 'style' | 'removed' |
 export type DocClashEntry = { id: string; label: string; fields: readonly DocClashField[] };
 
 export type DocNotice =
-  | { kind: 'agent-change'; id: string; count: number; pageId: string; pageTitle: string; clashes: readonly DocClashEntry[]; undoable: boolean; prunedUndo: boolean }
+  | { kind: 'agent-change'; id: string; count: number; /** How many of `count` are new. */ added?: number; pageId: string; pageTitle: string; clashes: readonly DocClashEntry[]; undoable: boolean; prunedUndo: boolean }
   | { kind: 'agent-undone'; id: string; count: number }
   | { kind: 'other-view'; id: string; clashes: readonly DocClashEntry[] }
   | { kind: 'save-failed'; id: string; reason: string }

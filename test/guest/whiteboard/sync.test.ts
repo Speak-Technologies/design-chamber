@@ -1324,3 +1324,28 @@ describe('closing the board with unsaved changes', () => {
     again.dispose();
   });
 });
+
+describe('what the agent’s notice counts', () => {
+  const sticky = (id: string, extra: object = {}): BoardItem => ({ id, type: 'sticky', text: id, ...extra }) as BoardItem;
+  const agentChange = (doc: BoardDoc) => {
+    const notice = doc.state().notices.find((entry) => entry.kind === 'agent-change');
+    return notice?.kind === 'agent-change' ? [notice.count, notice.added] : null;
+  };
+
+  test('new items are counted as added, and a save that only drops places is not counted', async () => {
+    const start: BoardFile = { ...START, pages: [{ id: 'pg_1', title: 'Ideas', items: [sticky('st_1', { x: 0, y: 0, w: 200, h: 200 })] }] };
+    const rig = createRig(start);
+    const doc = await rig.open();
+    const dropped: BoardFile = { ...start, pages: [{ id: 'pg_1', title: 'Ideas', items: [sticky('st_1')] }] };
+    rig.agent(serializeBoard(dropped));
+    await rig.deliver();
+    assert.equal(agentChange(doc), null, 'nothing anyone can see changed');
+    rig.agent(serializeBoard({ ...start, pages: [{ id: 'pg_1', title: 'Ideas', items: [sticky('st_1'), sticky('st_2'), sticky('st_3')] }] }));
+    await rig.deliver();
+    assert.deepEqual(agentChange(doc), [2, 2]);
+    rig.agent(serializeBoard({ ...start, pages: [{ id: 'pg_1', title: 'Ideas', items: [sticky('st_1', { text: 'New words' }), sticky('st_2'), sticky('st_3')] }] }));
+    await rig.deliver();
+    assert.deepEqual(agentChange(doc), [3, 2]);
+    doc.dispose();
+  });
+});

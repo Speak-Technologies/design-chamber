@@ -295,16 +295,9 @@
   }
 }
 
-/* On the page a whiteboard's notices share the bar's place: they go below it, so the bar itself never moves
-   (whiteboard/watch.ts). In the rail and on a phone they are at the bottom. */
-.dc-wb-stage[data-watch-room] .dc-wb-chrome[data-layout='page'] .dc-wb-notices {
-  transition: translate var(--dc-motion-in-panel) var(--dc-ease-enter);
-}
+/* A whiteboard's page notices sit under the bar's place. While the agent works they sit above the toolbar, as in the
+   rail, so they cover neither the top of the board nor the bar and what hangs under it (whiteboard/watch.ts). */
 .dc-wb-stage[data-watch-room='true'] .dc-wb-chrome[data-layout='page'] .dc-wb-notices {
-  translate: 0 calc(var(--dc-s6) + var(--dc-s3));
-}
-@media (prefers-reduced-motion: reduce) {
-  .dc-wb-stage[data-watch-room] .dc-wb-chrome[data-layout='page'] .dc-wb-notices {
-    transition: none;
-  }
+  top: auto;
+  bottom: var(--dc-s2);
 }

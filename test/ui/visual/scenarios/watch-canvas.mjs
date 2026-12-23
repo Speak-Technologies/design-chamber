@@ -65,6 +65,23 @@ export const run = async ({ openPage, check, sleep, listReady, thumbsReady, wall
       return true;`);
   const framesSeen = (p) => p.guest('win.__watchOn = false; return win.__watchLog');
 
+  // ------------------------------------------------------------ flow
+  if (part('flow')) {
+    const tag = 'page-1400-dark-watch-canvas-flow';
+    const p = await open('page', 1400, 900, 'dark', tag);
+    await activity(p, 'running');
+    await p.guest(`${FAKE}.addFlow(${JSON.stringify(SLUG)}, 'Sign up', [{ id: 'one', title: 'One' }, { id: 'two', title: 'Two' }], 0); return true`);
+    await p.waitFor('return !!doc.querySelector(".dc-board[data-board^=one]")', 'the listed flow');
+    check((await boardIds(p, 'one')).join() === 'one@laptop', `${tag}: the flow shows one size (${await boardIds(p, 'one')})`);
+    await p.guest(`win.__said = []; win.__saidAt = win.setInterval(() => { const t = doc.querySelector(".dc-watch .dc-build-text")?.textContent ?? ""; if (win.__said.at(-1) !== t) win.__said.push(t); }, 50); return true`);
+    await write(p, ['one', 'two']);
+    await p.waitFor('return doc.querySelectorAll(".dc-board[data-held]").length > 0', 'the flow to be held', 8000);
+    await done(p);
+    const said = await p.guest('win.clearInterval(win.__saidAt); return win.__said');
+    check(said.some((text) => text.includes('Adding the Two screen')), `${tag}: each screen is added (${said.join(' | ')})`);
+    check(!said.some((text) => text.includes('Phone')), `${tag}: and no step for a size that is not on show (${said.join(' | ')})`);
+  }
+
   // ------------------------------------------------------------ play
   if (part('play')) {
     const tag = 'page-1400-dark-watch-canvas';

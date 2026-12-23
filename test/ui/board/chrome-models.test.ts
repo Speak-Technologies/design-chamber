@@ -583,3 +583,10 @@ test('on a design canvas the notices say drawings and wall, never board', () => 
   ];
   for (const view of said) assert.doesNotMatch(`${view.text} ${view.detail ?? ''}`, /board/i);
 });
+
+test('a notice about new items says added, not changed', () => {
+  const notice = (count: number, added: number) => noticeView({ kind: 'agent-change', id: 'n', count, added, pageId: 'p', pageTitle: 'Ideas', clashes: [], undoable: true, prunedUndo: false }).text;
+  assert.equal(notice(14, 14), 'The agent added 14 items on Ideas');
+  assert.equal(notice(5, 4), 'The agent added 4 items and changed 1 on Ideas');
+  assert.equal(notice(3, 0), 'The agent changed 3 items on Ideas');
+});

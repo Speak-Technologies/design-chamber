@@ -76,3 +76,13 @@ test('the fake answers as the guard does', () => {
   assert.deepEqual(post({ action: 'dismiss-all' }), list());
   assert.deepEqual(events, ['kept', 'kept', 'kept']);
 });
+
+test('something the user removed is said as removed, not as a change', () => {
+  const what = { kind: 'item' as const, where: 'Plan', words: 'Buy milk', removed: true as const };
+  const view = keptView(list({ entries: [entry({ what }), entry({ id: 'e_2', what: { ...what, words: '' } }), entry({ id: 'e_3', state: 'lost', canUseAgents: false, what })] }));
+  assert.deepEqual(view.lines.map((line) => line.text), [
+    'You removed “Buy milk” on Plan, so it stays removed.',
+    'You removed something on Plan, so it stays removed.',
+    'You removed “Buy milk” on Plan, but it couldn’t stay removed.',
+  ]);
+});

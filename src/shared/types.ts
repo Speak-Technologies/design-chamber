@@ -460,7 +460,7 @@ export type KeptEntry = {
   at: IsoDate;
   state: 'kept' | 'lost';
   /** The slots of our own sentences: cleaned, `KEPT_WORDS_MAX` characters at most. */
-  what: { kind: 'item' | 'text' | 'style' | 'token' | 'part'; where: string; words: string };
+  what: { kind: 'item' | 'text' | 'style' | 'token' | 'part'; where: string; words: string; /** The user's change was taking it away. */ removed?: true };
   /** Whether "Use the agent's" can still be done. */
   canUseAgents: boolean;
 };

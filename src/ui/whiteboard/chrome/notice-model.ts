@@ -172,7 +172,9 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[], wor
         return { id: notice.id, tone: 'info', text, detail: notice.prunedUndo ? PRUNED_SENTENCE : null, actions, clashes: [], announce: text };
       }
       const title = shortText(notice.pageTitle) || words.here;
-      const text = `The agent changed ${plural(notice.count, 'item')} on ${title}`;
+      const added = Math.min(notice.added ?? 0, notice.count);
+      const what = added === 0 ? `changed ${plural(notice.count, 'item')}` : added === notice.count ? `added ${plural(added, 'item')}` : `added ${plural(added, 'item')} and changed ${notice.count - added}`;
+      const text = `The agent ${what} on ${title}`;
       const actions: NoticeAction[] = [{ id: 'show', label: 'Show', describe: 'Show the items the agent changed' }];
       if (notice.undoable) actions.push({ id: 'undo', label: 'Undo', describe: 'Undo the agent’s changes' });
       const lines: string[] = [];

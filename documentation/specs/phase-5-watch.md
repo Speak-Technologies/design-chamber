@@ -181,7 +181,8 @@ steps → player → held ids and pointer.
   Held ids are left out of painting, hit testing, marquee and Select all. Changing the set redraws only the boxes of the ids that changed.
 - This is not the `hidden` key of `src/shared/board/visible.ts`. Held is never written, exported or sent.
 - Reaching for a held item shows it at once: from Find, Layers, a link, the outline, or an edit that touches it or what holds it.
-- The "agent changed N items" notice waits until playback ends, then shows as today with its Undo. A clash is never delayed.
+- The "agent changed N items" notice waits until playback ends, then shows with its Undo. It says "added" for new items. While the agent works it sits above the toolbar on the page too, so it covers neither the top of the board nor the bar and the Kept button under it. A clash is never delayed.
+- Only what can be seen is played or counted: a canvas size that is not on the wall (a flow or row shows one) has no step, and a save that only drops the places Design Chamber had written, with everything drawn where it was, is no change.
 
 ## Canvas
 
@@ -293,7 +294,7 @@ KeptEntry = {
   id: string                                   // EDIT_ID_PATTERN
   at: IsoDate
   state: 'kept' | 'lost'
-  what: { kind: 'item' | 'text' | 'style' | 'token' | 'part', where: string, words: string }   // our sentences' slots; cleaned, 80 characters at most
+  what: { kind: 'item' | 'text' | 'style' | 'token' | 'part', where: string, words: string, removed?: true }   // our sentences' slots; cleaned, 80 characters at most; removed: "You removed …"
   canUseAgents: boolean
 }
 KeptResponse = {
@@ -437,7 +438,7 @@ A file belongs to one task at a time.
 ### B4 The agent's rules (M, Med)
 **Agent:** the rules author (one writer; not the roster) · **Depends:** none
 **Files:** `rules/reference/{whiteboard,canvas,data}.md`, and the type lines in `src/shared/agent/` only if the budget tests allow
-**Says:** when making something new, save in 2 to 4 passes, each one whole and valid. Board: sections and titles, then what is in them, then arrows. (Today it
+**Says:** when making something new, save in 2 to 4 passes, each one whole and valid. Board: sections and titles, then what is in them, then arrows; a flow's arrows in the same pass as its boxes. (Today it
 says "in one write".) Canvas: the full screen list first, then one screen file at a time in list order. Data: headline numbers with the full layout, then charts, then tables. Add with an edit, don't rewrite the file.
 Small changes: one save. Never wait, split or slow down for show.
 **Acceptance:**

@@ -8,9 +8,10 @@ import { DATA_CHECK_FULL_WIDTH } from '../limits.ts';
 import { numberSteps, shareSteps, watchName } from './pace.ts';
 import { SAVE_STEPS_MAX, type WatchStep, type WatchWord } from './types.ts';
 
-const wordOf = (kind: PlannedPart['kind']): WatchWord => {
+const wordOf = ({ kind, textStyle }: PlannedPart): WatchWord => {
   if (kind === 'number' || kind === 'table') return kind;
-  return kind === 'text' || kind === 'unknown' ? 'part' : 'chart';
+  if (kind === 'text') return textStyle === 'heading' ? 'heading' : 'text';
+  return kind === 'unknown' ? 'part' : 'chart';
 };
 
 /** The dashboard's parts in the order they are laid out: the plan the page is drawn from decides, so a hold always has a card. */
@@ -29,7 +30,7 @@ export const dataSteps = (before: unknown, after: unknown): WatchStep[] => {
   const old = written(before);
   const now = written(after);
   const steps = partsOf(after).flatMap((part): Omit<WatchStep, 'id'>[] => {
-    const words = { key: wordOf(part.kind), name: watchName(part.title), count: 1 };
+    const words = { key: wordOf(part), name: watchName(part.title), count: 1 };
     if (!shown.has(part.id)) return [{ kind: 'add', hold: [part.id], at: [part.id], words }];
     return changedKeys(old.get(part.id) ?? {}, now.get(part.id) ?? {}).length > 0 ? [{ kind: 'change', hold: [], at: [part.id], words }] : [];
   });

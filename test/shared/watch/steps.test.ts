@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { diffBoards } from '../../../src/shared/board/diff.ts';
+import { placedPage } from '../../../src/shared/board/present.ts';
 import type { BoardFile } from '../../../src/shared/board/schema.ts';
 import { boardSteps } from '../../../src/shared/watch/board-steps.ts';
 import { canvasSteps, type CanvasView } from '../../../src/shared/watch/canvas-steps.ts';
@@ -204,11 +205,42 @@ describe('board', () => {
   });
 });
 
+describe('a save that only drops places', () => {
+  // The user's edit saved where Design Chamber had put things; the agent's older copy has no places.
+  const loose = (id: string): Item => ({ id, type: 'sticky', text: id });
+  const bare = Array.from({ length: 20 }, (_, n) => loose(`o${n}`));
+  const placed = board([page('p1', placedPage(page('p1', bare) as unknown as BoardFile['pages'][number]).items as unknown as Item[])]);
+  const fresh = Array.from({ length: 4 }, (_, n) => loose(`n${n}`));
+
+  test('an item that stays where it is drawn has no step, so four new notes are four steps', () => {
+    const list = steps(placed, board([page('p1', [...bare, ...fresh])]));
+    assert.deepEqual(list.map((step) => `${step.kind} ${step.hold.join(' ')}`), ['add n0', 'add n1', 'add n2', 'add n3']);
+  });
+
+  test('an item that is drawn somewhere else is still a step, and so is one whose words changed', () => {
+    const moved = board([page('p1', [note('a', 0, 0)])]);
+    assert.deepEqual(words(steps(moved, board([page('p1', [note('a', 900, 0)])]))), ['change note 1 [] @a']);
+    const said = board([page('p1', [{ ...bare[0], text: 'new words' }, ...bare.slice(1)])]);
+    assert.deepEqual(words(steps(placed, said)), ['change note 1 [] @o0']);
+  });
+});
+
 describe('canvas', () => {
   const VIEWPORTS = [{ id: 'laptop', label: 'Laptop', width: 1280, height: 800 }, { id: 'phone', label: 'Phone', width: 390, height: 844 }];
   /** `written`: the screens whose file is there. */
   const canvas = (screens: { id: string; title?: string; viewports?: string[] }[], written: string[], extra: Item = {}): CanvasView =>
     ({ design: { kind: 'canvas', viewports: VIEWPORTS, screens: screens.map((one) => ({ title: one.id, file: `screens/${one.id}.html`, ...one })), ...extra }, files: { screens: Object.fromEntries(screens.map((one) => [one.id, { exists: written.includes(one.id), size: 1, mtime: null }])) } }) as unknown as CanvasView;
+
+  test('only the sizes on show play: a flow at one size gets no second step where nothing appears', () => {
+    const screens = [{ id: 'home' }, { id: 'pay' }];
+    const laptop = canvasSteps(canvas(screens, []), canvas(screens, ['home', 'pay']), ['screens/home.html', 'screens/pay.html'], (key) => key.endsWith('@laptop'));
+    assert.deepEqual(laptop.map((step) => `${step.words.key} ${step.hold.join(' ')}`), ['screen a:home@laptop', 'screen a:pay@laptop']);
+    // Shown at Phone, the new screen is still "a screen", on the board that is there.
+    const phone = canvasSteps(canvas(screens, []), canvas(screens, ['home']), ['screens/home.html'], (key) => key.endsWith('@phone'));
+    assert.deepEqual(phone.map((step) => `${step.kind} ${step.words.key} ${step.hold.join(' ')}`), ['add screen a:home@phone']);
+    assert.deepEqual(words(canvasSteps(canvas(screens, ['home']), canvas(screens, ['home']), ['screens/home.html'], (key) => key.endsWith('@phone'))), ['change screen 1 [] @a:home@phone']);
+    assert.deepEqual(canvasSteps(canvas(screens, []), canvas(screens, ['home']), [], () => false), []);
+  });
 
   test('the first size of every new screen in list order, then the other sizes, held by board key', () => {
     const list = canvasSteps(canvas([], []), canvas([{ id: 'home', title: 'Home' }, { id: 'pay', title: 'Checkout' }], ['pay', 'home']), ['screens/pay.html', 'screens/home.html']);
@@ -273,8 +305,13 @@ describe('data page', () => {
       [['rev'], 'number', 'Revenue'],
       [['cht'], 'chart', 'Revenue by region'],
       [['tbl'], 'table', 'Orders'],
-      [['txt'], 'part', null],
+      [['txt'], 'text', null],
     ]);
+  });
+
+  test('a text part is called what it is: a heading or text, never a part', () => {
+    const page = { schema: 'design-chamber/data@1', datasets: [], parts: [{ id: 'h', kind: 'text', style: 'heading', text: 'Sales' }, { id: 't', kind: 'text', style: 'note', text: 'From the CRM' }] };
+    assert.deepEqual(dataSteps(null, page).map((step) => step.words.key), ['heading', 'text']);
   });
 
   test('a changed part is visited; the same part with its keys in another order is nothing; one that is gone plays nothing', () => {

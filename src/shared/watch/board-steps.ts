@@ -8,7 +8,7 @@ import type { BoardDiff } from '../board/diff.ts';
 import { isObject, own } from '../board/parse.ts';
 import { readingOrder } from '../board/picture-plan.ts';
 import { defaultSize } from '../board/placement.ts';
-import { placedPage } from '../board/present.ts';
+import { placedPage, unseenMoves } from '../board/present.ts';
 import type { BoardFile, BoardItem } from '../board/schema.ts';
 import { visibleItems } from '../board/visible.ts';
 import type { Rect } from '../types.ts';
@@ -42,7 +42,8 @@ export const boardSteps = (before: BoardFile, after: BoardFile, diff: BoardDiff,
   const page = after.pages.find((one) => one.id === pageId);
   if (page === undefined) return [];
   const added = new Set(diff.items.added.filter((ref) => ref.page === pageId).map((ref) => ref.id));
-  const changed = new Set(diff.items.changed.filter((ref) => ref.page === pageId && (ref.fromPage !== null || isSeen(ref.keys))).map((ref) => ref.id));
+  const still = unseenMoves(before, after, diff.items.changed);
+  const changed = new Set(diff.items.changed.filter((ref) => ref.page === pageId && !still.has(ref.id) && (ref.fromPage !== null || isSeen(ref.keys))).map((ref) => ref.id));
   const removed = diff.items.removed.filter((ref) => ref.page === pageId);
 
   const had = before.pages.find((one) => one.id === pageId)?.items.length ?? 0;
