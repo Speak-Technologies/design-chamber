@@ -42,6 +42,14 @@ const notesHtml = (): string => {
   assert.ok(!('error' in plan));
   return composeWallHtml(plan, { fill: () => ({ kind: 'placeholder', text: 'Home' }) });
 };
+test('screens lie over a section and under the notes, as on the wall', () => {
+  const html = notesHtml();
+  const board = html.indexOf('class="p"');
+  assert.ok(html.indexOf('class="n section"') < board, 'a section under the screens');
+  assert.ok(html.indexOf('class="n sticky"') > board && html.indexOf('class="n note"') > board, 'a sticky and a note over them');
+  assert.ok(html.indexOf('class="l"') > html.lastIndexOf('class="n sticky"'), 'a screen’s name over both');
+});
+
 const noteTags = (html: string): string[] => html.match(/<div class="n [^>]*>[^<]*/g) ?? [];
 
 test('a sticky keeps its colour, its size of text and its lines in the wall picture', () => {

@@ -190,6 +190,19 @@ export const revealCamera = (camera: Camera, box: Box, area: RevealArea, minScal
 };
 
 /**
+ * What `revealCamera` brings into the clear at `scale` for a field that starts typing: the whole item it is in, with
+ * `edge` px round it for the handles and dots beside it, or the field alone when the item is too big for the clear area.
+ */
+export const revealTarget = (field: Box, item: Box | null, area: RevealArea, scale: number, room: number, edge: number): Box => {
+  if (item === null || edge <= 0) return field;
+  const wide = item.w * scale + 2 * (edge + REVEAL_MARGIN);
+  const high = item.h * scale + room + edge + 2 * REVEAL_MARGIN;
+  if (wide > area.w - area.left - area.right || high > area.h - area.top - area.bottom) return field;
+  const side = edge / scale;
+  return { x: item.x - side, y: item.y, w: item.w + side * 2, h: item.h + side };
+};
+
+/**
  * The keyboard's height: what the host reports (`ready.device.keyboard`), or what the visual viewport lost to it,
  * whichever is larger. Never negative.
  */

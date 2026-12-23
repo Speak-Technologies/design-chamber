@@ -748,6 +748,7 @@ export const run = async (helpers) => {
       await p.clickAt(b.x + b.w * 0.5, b.y + b.h * 0.4);
       await p.settle(900);
       await p.shot(tag);
+      await checkSoon(async () => (await t.items()).length === 1, `${tag}: the new table is saved`);
       const [table] = await t.items();
       const { s } = await t.camera();
       check(table.w * s >= 220, `${tag}: the new table is big enough to use (${Math.round(table.w * s)} px)`);
@@ -1049,6 +1050,16 @@ export const run = async (helpers) => {
     await p.key('Enter');
     await p.settle(700);
     check((await size()) >= 11, `${tag}: words in a new shape are readable while they are typed (${await size()} px)`);
+    // The handles and the dots beside them show too.
+    const clear = async (id) => {
+      const item = (await t.items()).find((one) => one.type === id);
+      const a = await m.screen(item.x, item.y);
+      const b = await m.screen(item.x + item.w, item.y + item.h);
+      const row = await p.rect('.dc-tool-row .dc-wb-toolbar');
+      const room = [a.x - wall.x, a.y - wall.y, wall.x + wall.w - b.x, row.y - b.y].map(Math.round);
+      check(room.every((px) => px >= 24), `${tag}: the ${id}'s handles are clear of the edges (${room})`);
+    };
+    await clear('shape');
     await t.type('Readable');
     await p.shot(`${tag}-shape`);
     await p.key('Escape');
@@ -1059,6 +1070,7 @@ export const run = async (helpers) => {
     await p.clickAt(wall.x + 90, wall.y + 260);
     await p.settle(1000);
     check((await size()) >= 11, `${tag}: and in a new table's cell (${await size()} px)`);
+    await clear('table');
     await t.type('Cell');
     await p.shot(`${tag}-table`);
     // The next cell is in the clear already: the wall stays.
@@ -1067,6 +1079,56 @@ export const run = async (helpers) => {
     await p.settle(500);
     check(JSON.stringify(await t.camera()) === camera, `${tag}: Tab to the next cell leaves the wall where it is`);
   });
+
+  for (const [size, theme] of [[RAIL, 'dark'], [{ ...RAIL, name: 'rail-480', width: 480 }, 'light']]) {
+    await qa('walk-far', size, async (p, t, m, tag) => {
+      // Fit in the rail goes under 5%: the drawings are where the wall is, and a box drawn there is saved there.
+      await m.write([{ ...box('near_box', { x: 3000, y: 300 }), w: 1500, h: 1500 }, { ...box('far_box', { x: 14000, y: 6000 }), w: 1500, h: 1500 }]);
+      await p.settle(700);
+      await m.focus();
+      await p.key('!', { shift: true, code: 'Digit1' });
+      await p.settle(700);
+      const { s } = await t.camera();
+      check(s < 0.045, `${tag}: Fit is under 5% (${s})`);
+      const colour = '.dc-tool-row .dc-wb-fmt[data-key="color"]';
+      const middle = await m.screen(3750, 1050);
+      await p.clickAt(middle.x, middle.y);
+      await p.settle(400);
+      check(await t.shown(colour), `${tag}: a box is picked where the wall has it`);
+      await p.shot(`${tag}-picked`);
+      await p.key('Escape');
+      const from = await m.screen(6000, 2500);
+      const to = { x: from.x + 60, y: from.y + 40 };
+      const want = { a: await m.world(from.x, from.y), b: await m.world(to.x, to.y) };
+      await m.focus();
+      await p.key('r');
+      await t.drag(from, to);
+      await checkSoon(async () => (await t.items()).length === 3, `${tag}: a box drawn there is saved`);
+      const made = (await t.items()).find((item) => item.id !== 'near_box' && item.id !== 'far_box');
+      const near = (a, b) => Math.abs(a - b) <= 3 / s;
+      check(made && near(made.x, want.a.x) && near(made.y, want.a.y) && near(made.w, want.b.x - want.a.x) && near(made.h, want.b.y - want.a.y), `${tag}: where it was drawn, as big as it was drawn (${q(made && [made.x, made.y, made.w, made.h])} for ${q(want)})`);
+      await p.shot(`${tag}-drawn`);
+    }, theme);
+  }
+
+  for (const still of [false, true]) {
+    await qa(still ? 'walk-still' : 'walk-ease', PAGE, async (p, t, m, tag) => {
+      if (still) await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const wall = await p.rect('.dc-wall');
+      const before = (await t.camera()).s;
+      await m.focus();
+      await p.key('r');
+      await t.drag({ x: wall.x + 30, y: wall.y + 90 }, { x: wall.x + 130, y: wall.y + 150 });
+      await p.settle(300);
+      await p.guest('const w = doc.querySelector(".dc-wall-world"); win.__zooms = []; new win.MutationObserver(() => win.__zooms.push(+w.style.transform.match(/scale\\(([-\\d.e]+)\\)/)[1])).observe(w, { attributes: true, attributeFilter: ["style"] }); return true');
+      await p.key('Enter');
+      await p.settle(900);
+      const zooms = await p.guest('return win.__zooms');
+      const after = (await t.camera()).s;
+      const between = new Set(zooms.filter((z) => z > before * 1.01 && z < after * 0.99)).size;
+      check(after > before * 2 && (still ? between === 0 : between >= 3), `${tag}: the wall ${still ? 'goes there at once with reduced motion' : 'eases closer'} (${before} to ${after}, ${between} steps between)`);
+    });
+  }
 
   await qa('walk-escape', PAGE, async (p, t, m, tag) => {
     for (const [key, more, words] of [['s', {}, 'Kept sticky'], ['n', {}, 'Kept note'], ['S', { shift: true, code: 'KeyS' }, 'Kept section']]) {

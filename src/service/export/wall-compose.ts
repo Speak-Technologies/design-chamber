@@ -290,13 +290,12 @@ export const composeWallHtml = (
     '</head><body>',
     `<h1>${title}</h1>`,
   ];
-  // Sections first: they lie behind the notes, as on the wall.
-  for (const note of [...layout.notes].sort((a, b) => Number(b.kind === 'section') - Number(a.kind === 'section'))) {
+  const noteHtml = (note: WallNote): string => {
     const fill = note.kind === 'sticky' ? `;background:${STICKY_FILL[note.color ?? 'yellow']}` : '';
-    parts.push(`<div class="n ${note.kind}" style="${at(note.box)};font-size:${px(note.px)}${fill}">${escapeHtml(noteWords(note.text))}</div>`);
-  }
-  for (const caption of layout.heads) parts.push(captionHtml('h', caption));
-  for (const caption of layout.labels) parts.push(captionHtml('l', caption));
+    return `<div class="n ${note.kind}" style="${at(note.box)};font-size:${px(note.px)}${fill}">${escapeHtml(noteWords(note.text))}</div>`;
+  };
+  // Sections lie under the screens, as on the wall; every other note over them.
+  for (const note of layout.notes) if (note.kind === 'section') parts.push(noteHtml(note));
   for (const chevron of layout.chevrons) {
     parts.push(
       `<svg class="c" style="left:${px(chevron.x - CHEVRON / 2)};top:${px(chevron.y - CHEVRON / 2)}" viewBox="0 0 14 14" aria-hidden="true">` +
@@ -312,6 +311,7 @@ export const composeWallHtml = (
       parts.push(`<div class="p" style="${at(board.box)}">${escapeHtml(wallText(fill.text))}</div>`);
     }
   });
+  for (const note of layout.notes) if (note.kind !== 'section') parts.push(noteHtml(note));
   // Link cards lie over the boards, as on the wall.
   for (const card of layout.links) {
     const fill = labels.link?.(card.target) ?? { title: card.target };
@@ -320,6 +320,9 @@ export const composeWallHtml = (
     const say = fill.say === undefined ? '' : `<span>${escapeHtml(wallText(fill.say))}</span>`;
     parts.push(`<div class="k" style="${at(card.box)}"><b>${escapeHtml(wallText(fill.title))}</b>${picture}${say}</div>`);
   }
+  // The names of the screens and rows are never covered by a note.
+  for (const caption of layout.heads) parts.push(captionHtml('h', caption));
+  for (const caption of layout.labels) parts.push(captionHtml('l', caption));
   // The user's drawings lie over everything, as on the wall. The SVG writer escapes every word in them.
   if (layout.drawings !== null) {
     const { box, drawn } = layout.drawings;

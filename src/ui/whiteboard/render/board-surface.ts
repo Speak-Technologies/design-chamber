@@ -6,6 +6,7 @@
 // `createBoardView` returns the `BoardView` port (board-view-types.ts). It writes nothing: a finished gesture leaves
 // as operations through `onOps`, and the doc's next page comes back through `setPage`.
 
+import { clampCamera } from '../../../guest/camera.ts';
 import { lookFor, overScreens } from '../../../shared/board/scene/look.ts';
 import { widgetKind } from '../../../shared/board/widgets.ts';
 import type { FaceId } from '../../../shared/board/fonts/faces.ts';
@@ -23,6 +24,7 @@ import {
   boardZoomBy,
   clampBoardCamera,
   fitBoardBox,
+  CAMERA_ANIMATION_MS,
   lerpCamera,
   sameCamera,
   toScreen,
@@ -67,7 +69,6 @@ const MIN_LINE_PX = 1.5;
 const TILE_BUDGET_IDLE_MS = 10;
 const PREFETCH_BUDGET_MS = 4;
 /** Camera moves from keys, Fit and the zoom menu ease over this long (cut under reduced motion). */
-const CAMERA_ANIMATION_MS = 180;
 /** How long after a page opens a change of size still fits it again. */
 const OPEN_FIT_MS = 1500;
 /** Ctrl/Cmd+D puts the copy this far down and right. */
@@ -102,6 +103,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   const clear = options.transparent === true;
   /** Set when another surface owns the wheel, the pan and the camera (`SharedBoardInput`). */
   const shared = options.input;
+  /** The board keeps its own limits; on a shared surface the camera is the surface's, at every zoom it has (its Fit goes under 5%). */
+  const clampHere = shared === undefined ? clampBoardCamera : clampCamera;
 
   // ---- DOM ----
   const element = doc.createElement('div');
@@ -415,7 +418,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
    * `sameCamera`'s tolerance already (49.99998% for 50%), and the camera would rest there.
    */
   const setCameraNow = (next: Camera, fromGesture: boolean, exact = false): void => {
-    const clamped = clampBoardCamera(next);
+    const clamped = clampHere(next);
     if (exact ? clamped.x === camera.x && clamped.y === camera.y && clamped.scale === camera.scale : sameCamera(clamped, camera)) return;
     camera = clamped;
     fitWaiting = null;
@@ -437,7 +440,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   };
 
   const animateTo = (to: Camera): void => {
-    const target = clampBoardCamera(to);
+    const target = clampHere(to);
     if (shared !== undefined) {
       shared.moveCamera?.(target);
       return;

@@ -5,7 +5,7 @@ import { BOARD_TEXT_MAX, BOARD_TITLE_MAX } from '../../../../src/shared/limits.t
 import { runsToPlain, toBlocks } from '../../../../src/shared/board/rich-text.ts';
 import type { BoardItem, RichText } from '../../../../src/shared/board/schema.ts';
 import { lightLook, darkLook } from '../../../../src/shared/board/scene/look.ts';
-import { barPlace, editBoxFor, editorTransform, EDIT_LAYOUT_CACHE_MAX, type LayoutCache, keyboardHeight, keyboardLift, labelBox, newTextBox, readableScale, revealCamera } from '../../../../src/ui/model/board/text/edit-box.ts';
+import { barPlace, editBoxFor, editorTransform, EDIT_LAYOUT_CACHE_MAX, type LayoutCache, keyboardHeight, keyboardLift, labelBox, newTextBox, readableScale, revealCamera, revealTarget } from '../../../../src/ui/model/board/text/edit-box.ts';
 import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, linkAt, marksAt, marksOver, replaceRange, safeAt } from '../../../../src/ui/model/board/text/edit-text.ts';
 import { hasMarkers, mirrorBlocks } from '../../../../src/ui/model/board/text/mirror.ts';
 
@@ -270,4 +270,14 @@ test('typing comes closer only when the words are too small to read, and never p
   assert.equal(readableScale({ minScale: 0, minTextPx: 12 }, 16), 0.75);
   assert.equal(readableScale({ minScale: 0, minTextPx: 12 }, 8), 1, 'small text is not blown up');
   assert.equal(readableScale({ minScale: 0.5, minTextPx: 12 }, 64), 0.5);
+});
+
+test('typing in a drawing brings the whole of it into the clear with its handles, or only its words when it is too big', () => {
+  const area = { w: 1000, h: 600, top: 0, right: 0, bottom: 60, left: 0 };
+  const words = { x: 40, y: 40, w: 20, h: 20 };
+  assert.deepEqual(revealTarget(words, { x: 0, y: 0, w: 100, h: 100 }, area, 0.5, 60, 24), { x: -48, y: 0, w: 196, h: 148 });
+  assert.equal(revealTarget(words, { x: 0, y: 0, w: 4000, h: 100 }, area, 0.5, 60, 24), words, 'too wide');
+  assert.equal(revealTarget(words, { x: 0, y: 0, w: 100, h: 1000 }, area, 0.5, 60, 24), words, 'too tall');
+  assert.equal(revealTarget(words, null, area, 0.5, 60, 24), words, 'new words have no item yet');
+  assert.equal(revealTarget(words, { x: 0, y: 0, w: 100, h: 100 }, area, 0.5, 60, 0), words, 'the whiteboard asks for no edge');
 });

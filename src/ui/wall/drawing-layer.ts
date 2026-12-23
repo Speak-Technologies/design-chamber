@@ -17,7 +17,9 @@ import { currentDevice } from '../components/device.ts';
 import { client, feed } from '../guest.ts';
 import { arrowEnds, boxPicks, CANVAS_DRAW, CANVAS_STYLE, DRAWING_TOOLS, isNoteTool, type ArrowEndSpec, type NoteTool } from '../model/canvas-tools-model.ts';
 import type { Rect } from '../model/arrange-model.ts';
+import { CAMERA_ANIMATION_MS, lerpCamera, type Camera } from '../model/board/camera.ts';
 import { frameAabb } from '../model/board/geometry.ts';
+import { easeOut } from '../model/board/mindmap/tween.ts';
 import { toolGate } from '../model/board/tools/allowed.ts';
 import { revealCamera, type RevealArea } from '../model/board/text/edit-box.ts';
 import { mountA11yTree } from '../whiteboard/a11y-tree.ts';
@@ -42,6 +44,8 @@ const CLICK_PX = 4;
 const TYPING_SCALE_MIN = 0.5;
 /** On the full page the wall comes closer only when the words would be smaller than this on screen, px. */
 const TYPING_TEXT_MIN_PX = 12;
+/** What the handles and the dots beside a picked drawing reach past it, px. */
+const HANDLE_EDGE_PX = 24;
 const KEEP_TYPED_MS = 500;
 /** A new table on the rail is brought up to the wall's width, less this on each side for its handles. */
 const TABLE_SIDE_PX = 32;
@@ -214,9 +218,40 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     return view.catches?.(at, event) === true;
   };
 
+  /** The wall on its way to a camera the drawings asked for: eased as on the whiteboard, at once with reduced motion. */
+  let easing = 0;
+  const easeWall = (to: Camera): void => {
+    cancelAnimationFrame(easing);
+    easing = 0;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      wall.setCamera(to);
+      return;
+    }
+    let from = wall.getCamera();
+    let goal = to;
+    const start = performance.now();
+    let last = from;
+    const step = (): void => {
+      easing = 0;
+      const at = wall.getCamera();
+      // A zoom or a Fit on the way: the wall is the user's again.
+      if (disposed || Math.abs(at.scale - last.scale) > 1e-6) return;
+      // The wall moved under it (its top edge, room for the keyboard, a pan): the rest of the way moves with it.
+      const dx = at.x - last.x;
+      const dy = at.y - last.y;
+      from = { ...from, x: from.x + dx, y: from.y + dy };
+      goal = { ...goal, x: goal.x + dx, y: goal.y + dy };
+      const t = Math.min(1, (performance.now() - start) / CAMERA_ANIMATION_MS);
+      last = lerpCamera(from, goal, easeOut(t), wall.size());
+      wall.setCamera(last);
+      if (t < 1) easing = requestAnimationFrame(step);
+    };
+    easing = requestAnimationFrame(step);
+  };
+
   const view = createBoardView(host, {
     transparent: true,
-    input: { target: wall.el, wants, moveCamera: (camera) => wall.setCamera(camera) },
+    input: { target: wall.el, wants, moveCamera: (camera) => easeWall(camera) },
     onOps: (ops, label) => commit(ops, label === 'resize' ? 'Resize' : label === 'rotate' ? 'Rotate' : 'Move'),
     onDelete: (ids) => tools.deleteItems(ids),
     onDuplicate: (ids, offset) => tools.duplicateItems(ids, offset),
@@ -339,7 +374,12 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
   const typingZoom = ctx.surface === 'panel' ? { minScale: TYPING_SCALE_MIN } : { minScale: 0, minTextPx: TYPING_TEXT_MIN_PX };
 
   const tools = createBoardTools({
-    view: { ...view, setTool: (tool) => view.setTool(typeof tool === 'object' && tool.id === 'connector' ? clickArrow(tool) : tool) },
+    view: {
+      ...view,
+      setTool: (tool) => view.setTool(typeof tool === 'object' && tool.id === 'connector' ? clickArrow(tool) : tool),
+      // The camera is the wall's: the drawings never move without their screens.
+      setCamera: (next, move = {}) => (move.animate === true ? easeWall(next) : wall.setCamera(next)),
+    },
     board: () => doc.state().board,
     // Only an arrow drawn just now can become the canvas's own: a copy or a paste of a drawing stays a drawing.
     commit: (ops, label) => (label === ADD_CONNECTOR && asCanvasArrow(ops)) || commit(ops, label),
@@ -364,7 +404,7 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
     onAsk: () => options.onAsk(),
     reveal: () => {
       const area = clearArea();
-      return area === null ? null : { area, ...typingZoom };
+      return area === null ? null : { area, ...typingZoom, edge: HANDLE_EDGE_PX };
     },
     revealCells: ctx.surface === 'page',
     // On the rail a whole canvas is small: a new table is brought up close, or its cells and handles are too small to use.
@@ -750,6 +790,7 @@ export const createDrawingLayer = (options: DrawingLayerOptions): DrawingLayer =
       closeFields();
       putAllBack();
       disposed = true;
+      cancelAnimationFrame(easing);
       wall.setDrawn(() => NONE);
       for (const cleanup of cleanups) cleanup();
       a11y.dispose();

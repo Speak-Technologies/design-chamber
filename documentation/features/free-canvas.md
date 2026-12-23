@@ -174,7 +174,8 @@ refuses the whole Replace. A note the agent placed with no wall counts on every 
 neither fits exactly as before.
 
 **In the saved picture of the wall** (Export, Whole wall) a sticky has its colour, and a note's text has the size it has on
-the wall, smaller with the picture but never under 13 px.
+the wall, smaller with the picture but never under 13 px. Notes, stickies and link cards lie over the screens and sections under
+them, as on the wall.
 
 **After Reorder.** Reordering screens on a wall where some boards are arranged moves only the boards that are not
 arranged; the notice says "Order changed. Your arranged boards stayed put."
