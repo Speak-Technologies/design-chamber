@@ -1,8 +1,8 @@
 // The Present bar (Phase 3 AD-10): Previous, "3 / 8", Next, the screen's name with what the bar has to say
 // about it, Pins, Comment, the size, ⋯ and Exit. One DOM for both surfaces: on the full-screen page it is one
-// line over the bottom of the stage and hides when idle (the view decides when); on the rail and the phone it
-// sits under the stage, never hides, keeps to one line at 320 px with the name on a muted line above it, and
-// under 320 px Pins folds into ⋯. Words come from `model/present-model.ts`; agent-written titles only ever
+// line over the bottom of the stage and hides when idle (the view decides when); in the rail it keeps to one
+// line at 320 px with the name on a muted line above it, sits under the stage and fades the same way on a
+// computer or tablet (on a phone it stays), and under 320 px Pins folds into ⋯. Words come from `model/present-model.ts`; agent-written titles only ever
 // reach the page through `textContent`.
 
 import { mountSelect } from '@openchamber/sdk/ui';

@@ -198,7 +198,12 @@ const flow = async (h, surface, width, theme) => {
 
   // ---- the keyboard reaches any entry of a section, not only the first (browser test #5)
   await p.click('.dc-syspg-row', { text: 'Colours' });
-  await p.settle(300);
+  await p.settle(600);
+  // The rail docks the section over the list; the comments are in the list.
+  if (surface === 'panel') {
+    await p.click('.dc-syspg .dc-dock .dc-sheet-head .dc-iconbtn');
+    await p.settle(500);
+  }
   if (surface === 'panel') {
     // The rail keeps the chooser behind "Comment on…" in the head row (re-test #2); opening it puts focus on the chooser.
     h.check(await p.guest('return doc.querySelector(".dc-bc-on").hidden === true'), `${tag}: the rail's chooser starts folded`);

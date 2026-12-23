@@ -61,27 +61,28 @@ Values preview on the part as you type and nothing is saved until **Apply**, Ent
 Flow: change a colour (3 steps: click the part, Properties, type and Enter). Copy a look (4: click, Ctrl+Alt+C, click another part, Ctrl+Alt+V). Rules and sentences: [Hand styling](../features/hand-styling.md). Screens: `test/ui/visual/scenarios/hand-styling.mjs`.
 
 ## Arranging boards
-On a canvas, in Edit mode on the full-screen page, boards move freely and stay where you put them, even when the
+On a canvas, in Edit mode on the full-screen page or in the rail of a computer or tablet, boards move freely and stay where you put them, even when the
 agent rewrites the design. Drag a board (or a grouped row by its header), Shift+click or Shift+drag to select several,
 use the arrow keys to nudge, and the floating toolbar above the selection to align, group, lock or tidy them up.
 **Tidy up** in the header (also on a right-click on empty wall) puts every unlocked board back where the agent put it.
 Each change is saved as one hand edit with **Undo**; a drag or a nudge says nothing, the rest get a short notice.
 The minimap at the bottom right shows the whole wall and where you are; drag its frame to pan, or hide it.
 The first time a wall can be arranged, a one-line tip floats at the bottom ("Drag a board to move it. Tidy up puts them
-back.") with a × to put it away; it shows once and never in the rail. A board you have selected shows the open hand, a
+back.") with a × to put it away; it shows once per person, and in the rail it has its own line under the wall. A board you have selected shows the open hand, a
 board in the air the closed hand and sits above the others while it travels. A saved arrangement's failure notice goes
 as soon as a later change saves.
 
-The rail and a phone show the arrangement but don't move boards: a drag there moves the wall. The rail shows the
-minimap from 400 px wide.
+The rail of a computer or tablet arranges as the page does, with the same layout. A phone shows the arrangement but
+doesn't move boards: a drag there moves the wall. In the rail the minimap starts as the **Map** button under 400 px; a
+phone has it from 400 px only.
 
 Flow, from opening a canvas: drag a board (1 step, saved on drop). To line two up: Shift+click each (2), **Align**
 (3), pick the edge (4). To undo any of it: **Undo** on the notice or Ctrl/⌘+Z (1).
 
-**Notes on the wall.** The same wall also carries notes, stickies, sections and arrows. **Add** in the header (or the
-right-click menu, or the keys N, S and Shift+S) makes one, written in place; double-click edits, a section carries the
+**Notes on the wall.** The same wall also carries notes, stickies, sections and arrows. **Add** in the header (an icon in the rail), the
+right-click menu or the keys N, S and Shift+S makes one, written in place; double-click edits, a section carries the
 boards inside it, an arrow joins two boards or notes. The agent's own notes show with an **Agent** mark and can be edited
-like any other. The rail and a phone show them and change none. Fit takes them in.
+like any other. A phone shows them and changes none. Fit takes them in.
 
 Everything else (snapping, keys, New chips, what happens when a save fails, the notes in full): [Free canvas](../features/free-canvas.md).
 Screens: `test/ui/visual/scenarios/free-canvas-arrange.mjs`, `free-canvas-first-run.mjs`, `free-canvas-surfaces.mjs`, `free-canvas-notes.mjs`.
@@ -107,7 +108,7 @@ as the free space under the board above, so it is shorter than 44 px where that 
   sentence, and what you typed stays. Remove has no question: a notice names the screens that fall back to another
   size and keeps **Undo** for 30 seconds. The last size can't be removed and the entry says why.
 - **Set as thumbnail** makes this board the library card's picture (**Use the default thumbnail** takes it back).
-- A **responsive** board has a handle on its right edge (full-screen page only). Drag it, or focus it and use the arrow
+- A **responsive** board has a handle on its right edge (not on a phone, and not on a board drawn narrower than 60 px). Drag it, or focus it and use the arrow
   keys (12 px, Shift and an arrow 120 px, Home and End for the ends). The width stays between 320 and 1,920, snaps to a
   size the design already has within 12 px and says what it matched ("1,280 wide, same as Laptop"). One pause after
   the last key, or letting go of the pointer, saves it as one change.

@@ -34,12 +34,13 @@ const TYPE_WORDS: Readonly<Record<ArtifactTypeId, { one: string; many: string }>
 export const typeWords = (id: ArtifactTypeId): { one: string; many: string } => TYPE_WORDS[id];
 
 /**
- * The types a surface lists, in library order: shipped ones only. The rail lists no systems (it reaches them through
- * its pinned entry, owner decision 2026-11-22) and no type whose rail surface is `none`.
+ * The types a surface lists, in library order: shipped ones only. The rail on a computer or a tablet lists what the
+ * page lists; a phone's list has no systems (it reaches them through its pinned entry). No type whose rail surface is
+ * `none` is listed in either.
  */
 export const listedTypes = (surface: LibrarySurface, types: TypeRegistry = ARTIFACT_TYPES): Readonly<ArtifactTypeSpec>[] =>
   types
-    .filter((spec) => spec.shipped && (surface === 'page' || (spec.contract !== 'system-json' && spec.capabilities.surfaces.rail !== 'none')))
+    .filter((spec) => spec.shipped && (surface === 'page' || (spec.capabilities.surfaces.rail !== 'none' && (surface === 'rail' || spec.contract !== 'system-json'))))
     .slice()
     .sort((a, b) => a.order - b.order);
 
@@ -72,7 +73,7 @@ export const typeFromStored = (stored: unknown, legacy: unknown, surface: Librar
 /** A stored kind tab read back with the page's rules (the Type filter's legacy read); anything unknown is All. */
 export const tabFromStored = (raw: unknown): ListTab => typeFromStored(undefined, raw, 'page');
 
-/** The rail lists no systems: a stored Systems tab (or any unknown value) reads as All. */
+/** A stored kind tab read back with the rail's rules (the Type filter's legacy read); anything unknown is All. */
 export const railTabFromStored = (raw: unknown): ListTab => typeFromStored(undefined, raw, 'rail');
 
 /**
@@ -89,8 +90,14 @@ export const systemsForFilter = <T>(state: { status: 'idle' | 'loading' | 'ready
 /** The rail's pinned entry under the designs list: the accessible name says how many systems there are and what the entry does; unknown while they load or failed to load. */
 export const systemsEntryLabel = (count: number | null): string => (count === null ? 'Design systems. Show them' : `Design systems, ${count}. Show them`);
 
-/** Which surface a library view is for: the page mixes systems into All and counts them; the rail lists designs only. */
-export type LibrarySurface = 'rail' | 'page';
+/**
+ * Which list this is: the page's, the rail's (the same items as the page, in a narrow column) or a phone's, which
+ * lists no systems.
+ */
+export type LibrarySurface = 'rail' | 'page' | 'phone';
+
+/** The narrow list's surface on this device: what you can do depends on the device, not on the width. */
+export const railListSurface = (form: 'phone' | 'tablet' | 'desktop'): LibrarySurface => (form === 'phone' ? 'phone' : 'rail');
 
 export const LIST_SORTS: ReadonlyArray<{ id: ListSort; label: string }> = [
   { id: 'updated', label: 'Updated' },
@@ -864,27 +871,27 @@ export const libraryItems = (input: {
   opened?: OpenedMap;
   /** The registry's manual project members: a project scope lists them with the designs made for it. */
   manual?: ManualProjects;
-  /** `rail`: no system rows, counts that leave the systems out. Default `page`. */
+  /** `phone`: no system rows, counts that leave the systems out. Default `page`. */
   surface?: LibrarySurface;
   types?: TypeRegistry;
 }): LibraryContents => {
   const { sort } = input;
   const surface = input.surface ?? 'page';
-  const rail = surface === 'rail';
+  const narrow = surface !== 'page';
   const types = input.types ?? ARTIFACT_TYPES;
-  // A remembered type the surface does not list (a downgrade, the rail's Systems) reads as All types.
+  // A remembered type the surface does not list (a downgrade, a phone's Systems) reads as All types.
   const tab = listedType(input.filters.tab, surface, types) ?? 'all';
   const filters: LibraryFilters = { ...input.filters, tab };
   const scoped = scopeDesigns(input.designs, input.scope, input.folders, input.designsRoot, input.manual ?? []);
   const scopedSystems = scopeSystems(input.systems, input.scope);
   const scopedArtifacts = scopeArtifacts(input.artifacts ?? [], input.scope, input.folders, input.designsRoot, input.manual ?? []).filter((artifact) => {
-    if (!rail || artifact.type === 'unknown') return true;
+    if (!narrow || artifact.type === 'unknown') return true;
     const spec = artifactTypeOf(artifact.type, types);
     return spec === undefined || spec.capabilities.surfaces.rail !== 'none';
   });
   const pool: LibraryItem[] = [
     ...scoped.map((design): LibraryItem => ({ kind: 'design', design })),
-    ...(rail ? [] : scopedSystems.map((system): LibraryItem => ({ kind: 'system', system }))),
+    ...(surface === 'phone' ? [] : scopedSystems.map((system): LibraryItem => ({ kind: 'system', system }))),
     ...scopedArtifacts.map(artifactItem),
   ].filter((item) => matchesItemSystem(item, filters.system, types) && matchesItemQuery(item, filters.query));
   const counts = zeroCounts();
@@ -1042,7 +1049,7 @@ export const emptyStateOf = (input: {
   /** The systems list did not load: the systems view says so instead of "none yet". */
   systemsFailed?: boolean;
   draggable: boolean;
-  /** `rail`: no systems, so having systems does not make an empty All types a "no matches". Default `page`. */
+  /** `phone`: no systems, so having systems does not make an empty All types a "no matches". Default `page`. */
   surface?: LibrarySurface;
   types?: TypeRegistry;
 }): LibraryEmpty | null => {
@@ -1057,7 +1064,7 @@ export const emptyStateOf = (input: {
     if (input.scope.kind === 'folder') return { kind: 'folder-no-systems', title: FOLDER_NO_SYSTEMS_TITLE, body: FOLDER_NO_SYSTEMS_BODY, action: 'show-all', actionLabel: 'Show all systems', chips: [] };
     if (input.systems.length === 0) return { kind: 'no-systems', title: NO_SYSTEMS_TITLE, body: NO_SYSTEMS_BODY, action: 'new-system', actionLabel: 'New design system…', chips: [] };
   }
-  if (input.all.length === 0 && artifacts.length === 0 && (input.systems.length === 0 || input.surface === 'rail')) {
+  if (input.all.length === 0 && artifacts.length === 0 && (input.systems.length === 0 || input.surface === 'phone')) {
     return {
       kind: 'no-designs',
       title: FIRST_RUN_TITLE,

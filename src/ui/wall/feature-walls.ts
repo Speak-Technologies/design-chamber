@@ -441,6 +441,8 @@ export const mount: FeatureMount = (ctx) => {
       add.set({ disabled: busy || addOff !== null, title: addOff ?? 'Add a wall' });
       empty.textContent = reason ?? '';
       empty.hidden = reason === null;
+      // A repaint (a move, a rename) keeps the focus on the same wall's row.
+      const held = list.contains(document.activeElement) ? document.activeElement?.closest('li')?.querySelector<HTMLElement>('[data-wall]')?.dataset.wall : undefined;
       list.replaceChildren(
         ...current.walls.map((one) => {
           const open = one.id === current.open;
@@ -450,16 +452,59 @@ export const mount: FeatureMount = (ctx) => {
             h('span', { class: 'dc-wall-row-check', 'aria-hidden': 'true' }, open ? icon('check', 14) : null),
             h('span', { class: 'dc-wall-row-text' }, h('span', { class: 'dc-wall-row-name' }, one.name), h('span', { class: 'dc-wall-row-sub' }, countText(one))),
           );
+          // The strip's own keys and drag, on the list: F2 renames, Alt and the arrows move, Shift+F10 opens the menu.
+          let dragged = false;
           row.addEventListener('click', () => {
+            if (dragged) return void (dragged = false);
             walls.switchTo(one.id);
             handle.close();
           });
+          row.addEventListener('keydown', (event) => {
+            const step = event.altKey && event.key === 'ArrowUp' ? -1 : event.altKey && event.key === 'ArrowDown' ? 1 : null;
+            if (event.key === 'F2') renameInDialog(one.id);
+            else if (step !== null) moveWall(one.id, step);
+            else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) openMenu(row, menuFor(one.id, 'vertical'), (entry) => runEntry(one.id, entry));
+            else return;
+            event.preventDefault();
+            event.stopPropagation();
+          });
+          let from: number | null = null;
+          row.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0 || event.pointerType !== 'mouse' || busy || off() !== null) return;
+            from = event.clientY;
+            dragged = false;
+            row.setPointerCapture(event.pointerId);
+          });
+          row.addEventListener('pointermove', (event) => {
+            if (from === null || (!dragged && Math.abs(event.clientY - from) < 5)) return;
+            dragged = true;
+            const item = row.parentElement;
+            if (item === null) return;
+            item.dataset.dragging = 'true';
+            item.style.transform = `translateY(${event.clientY - from}px)`;
+          });
+          const drop = (y: number | null): void => {
+            const item = row.parentElement;
+            from = null;
+            if (item === null || !dragged) return;
+            delete item.dataset.dragging;
+            item.style.transform = '';
+            if (y === null) return;
+            const others = [...list.children].filter((child) => child !== item);
+            const to = others.filter((child) => y > child.getBoundingClientRect().top + child.getBoundingClientRect().height / 2).length;
+            const order = current.walls.map((wall_) => wall_.id).filter((id) => id !== one.id);
+            order.splice(to, 0, one.id);
+            if (order.some((id, index) => id !== current.walls[index]?.id)) reorderWalls(order);
+          };
+          row.addEventListener('pointerup', (event) => drop(event.clientY));
+          row.addEventListener('pointercancel', () => drop(null));
           const more = h('button', { type: 'button', class: 'oc-sdk dc-iconbtn dc-wall-row-more', 'aria-label': `Actions for ${one.name}`, 'aria-haspopup': 'menu', title: `Actions for ${one.name}` }, icon('more', 16));
           more.disabled = busy;
           more.addEventListener('click', () => openMenu(more, menuFor(one.id, 'vertical'), (entry) => runEntry(one.id, entry)));
           return h('li', { class: 'dc-wall-row', 'data-open': open ? 'true' : 'false' }, row, more);
         }),
       );
+      if (held !== undefined) list.querySelector<HTMLElement>(`[data-wall="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
     };
     sheet = { handle, paint };
     paint();

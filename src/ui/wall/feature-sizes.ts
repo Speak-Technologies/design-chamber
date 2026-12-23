@@ -42,6 +42,7 @@ import {
   widthReadout,
   widthValueText,
 } from '../model/size-presets.ts';
+import { boardTakesHandles } from '../model/surface-model.ts';
 import { TRASH_UNDO_MS } from '../model/walls-model.ts';
 import { addToolbarExtra } from './arrange-toolbar.ts';
 import { undoSlotFor } from './feature-undo.ts';
@@ -534,8 +535,8 @@ export const mount: FeatureMount = (ctx) => {
       const onScreen = rect.x + rect.w > 0 && rect.y + rect.h > 0 && rect.x < wall.size().width && rect.y < wall.size().height;
       if (!onScreen) continue;
 
-      // ---- a responsive board's width handle (the full-screen page; not on a locked board or an old version)
-      if (viewport.kind === 'responsive' && arrange.editable && !viewing && !top.locked && rect.w >= 40) {
+      // ---- a responsive board's width handle (not on a phone, a locked board, an old version or a board too small to hold it)
+      if (viewport.kind === 'responsive' && arrange.editable && !viewing && !top.locked && boardTakesHandles(rect.w)) {
         seenHandles.add(top.key);
         let el = handles.get(top.key);
         if (el === undefined) {

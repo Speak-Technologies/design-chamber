@@ -77,6 +77,11 @@ export const run = async (helpers) => {
       }
       await checkSoon(sheetOpen, `${tag}: the panel opens`);
       await p.settle(250);
+      // The short variants use the drawer at full height (the rail keeps the height for the next time it opens).
+      if (rail && short && (await p.guest(`return doc.querySelector('.dc-design-main')?.dataset.drawer !== 'full'`))) {
+        await p.click('.dc-drawer-toggle');
+        await p.settle(400);
+      }
     };
     const closePanel = async () => {
       await p.click('.dc-sheet:has(.dc-tweaks-rows) .dc-sheet-head .dc-iconbtn');
@@ -138,19 +143,19 @@ export const run = async (helpers) => {
       const host = await box('.dc-app');
       const stage = await box('.dc-stage');
       const bottom = !short;
-      check((await attr('.dc-sheet:has(.dc-tweaks-rows)', 'data-variant')) === (bottom ? 'bottom' : 'full'), `${tag}: the rail opens a ${bottom ? 'bottom' : 'full-height'} sheet`);
+      check((await attr('.dc-sheet:has(.dc-tweaks-rows)', 'data-variant')) === 'bottom' && (await p.guest(`return doc.querySelector('.dc-design-main').dataset.drawer`)) === (bottom ? 'part' : 'full'), `${tag}: the drawer docks ${bottom ? 'under the wall' : 'at full height'}`);
       if (bottom) {
         check(panel.h <= host.h / 2 + 1, `${tag}: the sheet is at most half the rail (${Math.round(panel.h)} of ${Math.round(host.h)})`);
-        check(Math.abs(panel.b - host.b) < 2, `${tag}: it is pinned to the bottom of the rail`);
+        check(Math.abs(panel.b - (await box('.dc-design-main')).b) < 2, `${tag}: it is pinned to the bottom of the view`);
         check(stage.h > 0 && stage.y + stage.h > host.y && panel.y > stage.y + 60, `${tag}: the wall is visible above it`);
         check(await p.guest(`const p = doc.querySelector(${q(PANEL)}); return p.getAttribute('role') === 'region' && !p.hasAttribute('aria-modal')`), `${tag}: it is a region, not a modal`);
         check(await p.guest(`const body = doc.querySelector('.dc-tweaks-body'); return getComputedStyle(body).overflowY === 'auto'`), `${tag}: the rows scroll inside the sheet`);
-        check(await p.guest(`return doc.querySelector('.dc-dock')?.hidden !== false`), `${tag}: the empty side dock stays shut (it would squeeze the wall)`);
+        check((await box('.dc-dock')).y >= stage.y + stage.h - 0.5, `${tag}: the dock is under the wall, not beside it`);
         // Fit uses the part of the wall still visible: the boards sit above the sheet's top edge
         await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
         await p.settle(300);
         check(await p.guest(`const top = doc.querySelector(${q(PANEL)}).getBoundingClientRect().top; const bs = [...doc.querySelectorAll('.dc-board[data-board]')].map((n) => n.getBoundingClientRect()); return Math.max(...bs.map((r) => r.bottom)) <= top + 2`), `${tag}: Fit keeps every artboard above the sheet`);
-      } else check(await p.guest(`return doc.querySelector(${q(PANEL)}).getAttribute('role') === 'dialog'`), `${tag}: at this height it is the modal full sheet`);
+      } else check(Math.abs(panel.h - (await box('.dc-design-main')).h) < 2, `${tag}: at full height it covers the view`);
     } else {
       const panel = await box(PANEL);
       check(Math.abs(panel.w - 360) < 2, `${tag}: the page's panel is a 360 px dock`);

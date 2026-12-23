@@ -1216,7 +1216,7 @@ inputs; the guest caches thumbnails by key in memory.
 - `camera.ts` — pure wall math ported from design-canvas
   `viewer-client/src/canvas-controller.js:881-892,1063` (`zoomTo` around a point, wheel zoom
   `scale *= exp(-deltaY*0.005)`, pan by deltas) + `fitAll`, `focusArtboard`, clamps scale
-  0.05–4 and pan ±1e6; `layoutWall(screens, viewports, gap)` → artboard rects (rows = screens,
+  0.05–4 (Fit alone goes down to 0.01) and pan ±1e6; `layoutWall(screens, viewports, gap)` → artboard rects (rows = screens,
   columns = viewports, column width = max viewport width in that column, gap 96 px, label 28 px).
 - `frame-doc.ts` — builds the artboard document: `BRIDGE_PLACEHOLDER` (exported by
   `src/shared/bridge-protocol.ts`; the service bundler emits it in render mode) is replaced in place by
@@ -1274,7 +1274,7 @@ inputs; the guest caches thumbnails by key in memory.
     `outbox` or `new-session`; a failure there is logged and ignored (the lines may repeat once). A failed
     delivery clears nothing.
   - `camera.ts` `layoutWall` takes an optional ghost row (the "+ Screen" board) and direction rows
-    (`directionColumns`: unset on the page = one row; `2` on the rail = a 2×2 grid; cells carry `line` and
+    (`directionColumns`: unset on the page and in the rail of a computer or tablet = one row; `2` on a phone = a 2×2 grid; cells carry `line` and
     `col`); layouts with neither are unchanged.
 - **Phase 2.5** (P25 §9.1, §9.6):
   - `service-client.ts`: `uploadBinary` (base64 chunks of 60 000 chars), `loadBoard` and `loadLivingPage` (the
@@ -1358,7 +1358,7 @@ entry and character caps; `sessionStorage` never leaves the frame. A write past 
 check browser (§9.9).
 
 ### 8.4 Per-frame budget
-Max 12 live artboard frames per page (rail: 4); off-screen artboards (outside viewport + 50%)
+Max 12 live artboard frames per page and per rail on a computer or tablet (a phone: 4); off-screen artboards (outside viewport + 50%)
 beyond the budget are unloaded to a placeholder (title + spinner/thumbnail). Render docs are cached
 by render key (LRU 64 MB of strings).
 **Phase 2:** a frame that loads again after a budget unload (or an agent write, or a Play navigation) is
@@ -3298,7 +3298,8 @@ line "The agent is working on this design. It may write over your edit." (editin
   Panel: on the page the docked drawer (`DrawerKind 'tweaks'`, `SheetVariant 'dock'`, as Comments and
   Versions); on the rail a **non-modal bottom sheet** (`SheetVariant 'bottom'`, `components/bottom-sheet.ts`,
   at most half the rail with the wall live above, refit as it moves; `full` below
-  `TWEAKS_SHEET_MIN_HOST_HEIGHT` 560 px). Rows: native range or segmented choice; footer **Reset** and
+  `TWEAKS_SHEET_MIN_HOST_HEIGHT` 560 px). That sheet is the phone's: the rail of a computer or tablet docks Tweaks
+  under the wall like every other drawer (`components/drawer-dock.ts`). Rows: native range or segmented choice; footer **Reset** and
   **Save** (the filled primary; the ask bar's Send drops to outline while the panel is open). States:
   loading, load failed with **Try again**, unsaved badge, saving, saved notice with Undo, stale banner,
   broken knob row with its reason, no tokens.css, viewing a version, design gone (the unsaved values listed),

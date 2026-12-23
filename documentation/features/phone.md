@@ -16,7 +16,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
 
 ## The full-screen page on a phone
 - It is the rail layout, not the 1400 px library: the designs list, the compact viewer and Settings as a
-  sheet, the same screens the 320 to 480 px rail shows ([list](../pages/img/phone-390-dark-page-1-list.png) ·
+  sheet, the screens a phone's rail shows at 320 to 480 px ([list](../pages/img/phone-390-dark-page-1-list.png) ·
   [canvas](../pages/img/phone-390-light-page-3-canvas.png) · [page](../pages/img/phone-390-dark-page-6-page.png)).
   The choice is made once, when the page opens; a phone stays a phone.
 - It reports what is open as the page does, and remembers the open design under the page's key
@@ -27,7 +27,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
 - The content keeps clear of the home indicator (the bottom safe area).
 
 ## The drawer tab
-- The rail as on the desktop, with the phone's words: the first-run tip reads "Open Design Chamber full
+- The rail without the tools a computer or tablet adds (arranging, the Wall menu, docked drawers), with the phone's words: the first-run tip reads "Open Design Chamber full
   screen. In your chats list, open More and pick Design Chamber." and the viewer's footer reads "Full screen:
   chats list → More → Design Chamber".
 
@@ -42,11 +42,12 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   **Reveal living page** on a phone.
 - **Settings** stays, with one line under the folder field: "This folder is on the computer that runs
   OpenChamber." ([Settings](../pages/img/phone-390-dark-page-8-settings.png))
-- **Four live frames.** A canvas keeps at most four artboards loaded, as the rail does (the desktop page keeps 12; a phone kept two until 2026-12-21);
+- **Four live frames.** A phone's canvas keeps at most four artboards loaded (a computer or tablet keeps 12, in the rail and on the
+  full-screen page alike; a phone kept two until 2026-12-21);
   the rest say "Paused" until you pan to them.
 - **Arranged canvases.** A canvas the user arranged on the computer shows as arranged, but boards can't be
-  moved on a phone: a drag moves the wall, and there's no selection toolbar or Tidy up. The minimap follows the
-  rail's rule (from 400 px wide), so a phone held upright has none. See [Free canvas](free-canvas.md).
+  moved on a phone: a drag moves the wall, and there's no selection toolbar or Tidy up. A phone shows the minimap
+  only where the wall is at least 400 px wide, so one held upright has none. See [Free canvas](free-canvas.md).
 - **Touch-sized controls.** With a coarse pointer, buttons, menu rows, list rows and the ask bar's Send are
   at least 44 px tall, and icon buttons 44 px square. The Checks badge and the design system button keep their
   small look and take taps over 44 px.

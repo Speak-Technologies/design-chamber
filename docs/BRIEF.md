@@ -240,10 +240,9 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   board".
 - An MIT-licensed library may be used for the whiteboard or charts if the architect shows it saves months (licence
   checked, not assumed).
-- Shapes, tables and pencil on the design canvas are not in Phase 4 (link cards are). They are in Phase 5, reusing the
-  Whiteboard's drawing tools (owner, 2026-12-20).
-- Phase 5: shapes, tables and pencil on the design canvas, and live data for data pages (moved from Phase 4 on
-  2026-12-21, see below).
+- Shapes, tables and pencil on the design canvas are not in Phase 4 (link cards are). They were in Phase 5, reusing the
+  Whiteboard's drawing tools (owner, 2026-12-20); brought forward on 2026-12-22, see "Owner decisions (2026-12-22)".
+- Phase 5: live data for data pages (moved from Phase 4 on 2026-12-21, see below).
 - Phase 5: quick create from an edge handle.
 - Phase 5: pen width.
 - Phase 5: joined pen strokes.
@@ -257,6 +256,18 @@ built in slices after it. The bar is the same: as close to Claude's native artif
 - Phase 5.5 (owner, 2026-12-20): all live sharing and collaboration, split out of Phase 5 into its own phase. Research
   only so far, nothing is built. Research on a shared Google Drive folder is in `phase-5-5-sharing-research.md`; its
   owner questions are asked when Phase 5.5 starts.
+
+## Owner decisions (2026-12-22): the rail, and drawing on the canvas
+- The rail gets the full experience. Owner: "i also noticed that the full screen gives a superior experience over the rail
+  panel. can we ensure the rail panel has the full experience too? rail panel on web should show load the same amount of
+  design screens as the full screen etc, the experience should be the same". This replaces the earlier decision
+  (2026-11-22) that the rail is different on purpose for design systems.
+- Drawing tools on the design canvas are built now, not in Phase 5. Told that Phase 5 adds shapes, tables and pencil to the
+  canvas and that a plain text box was listed nowhere, the owner said: "cool, can we add that and do it now with the bottom
+  row like whiteboard?" Read as: sticky, plain text, shapes, tables and pencil, beside today's notes, sections and arrows,
+  in a bottom tool row like the whiteboard's, with "Ask the agent" in that row.
+- Spec, build order and the smaller choices made for both: `documentation/specs/rail-parity-and-canvas-tools.md`. The rail
+  is built first.
 
 ## Process
 - Public GitHub repo, MIT, default branch `master` with branch protection (PR + 1 approval + CI; owner-only bypass). (Updated 2026-10-27; was local-only.)

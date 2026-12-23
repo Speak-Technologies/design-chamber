@@ -29,7 +29,8 @@ export const run = async (helpers) => {
     if (only && !only.test(tag)) continue;
     console.log(tag);
     const rail = kind === 'rail';
-    const p = await openPage({ width, height: rail ? 780 : 900, surface: rail ? 'panel' : 'page', theme, label: tag });
+    // The rail's first-run hint sits over the top labels until dismissed: seen here.
+    const p = await openPage({ width, height: rail ? 780 : 900, surface: rail ? 'panel' : 'page', theme, label: tag, ...(rail ? { storage: { 'arrange-hint': true } } : {}) });
 
     // The coffee design is linked to this chat, so an ask goes straight to it.
     await p.send('Page.navigate', { url: `${await p.host('location.href')}&session=ses_coffee` });
@@ -103,8 +104,8 @@ export const run = async (helpers) => {
     // 2. the menu of the middle screen: five entries, text only, Move to trash and Try 3 directions apart
     await openMenuFor('Pricing');
     const entries = await p.guest(`return [...doc.querySelectorAll('${MENU} [role=menuitem]')].map((n) => n.querySelector('.oc-sdk-option-label').textContent).join('|')`);
-    // Play from here (WP-C6) is on every surface; Show layout guides only on the full-screen page, where guides can be changed.
-    const extras = tag.startsWith('page') ? 'Play from here|Show layout guides|' : 'Play from here|';
+    // Play from here (WP-C6) and Show layout guides: in the rail as on the page.
+    const extras = 'Play from here|Show layout guides|';
     check(entries === `Duplicate|Move up|Move down|Move to trash|Try 3 directions…|Sizes…|${extras}Export picture|Export PDF`, `${tag}: the menu lists Duplicate, Move up, Move down, Move to trash, Try 3 directions…, Sizes…, Play from here (${entries})`);
     check(!(await p.guest(`return !!doc.querySelector('${MENU} svg')`)), `${tag}: the entries are text only`);
     check(await p.guest(`return doc.querySelectorAll('${MENU} [aria-disabled=true]').length === 0`), `${tag}: nothing is off for a middle screen`);
@@ -305,18 +306,10 @@ export const run = async (helpers) => {
       await p.settle(200);
       check(!(await visible('.dc-drag-chip')), `${tag}: a plain click on a label starts no drag`);
     } else {
-      // the rail does not drag: a press and a move on a label starts nothing
+      // the rail reorders as the page does (rail-parity.mjs drags one): its labels are draggable
       await p.click('.dc-iconbtn[aria-label^="Close"]').catch(() => undefined);
       await p.settle(300);
-      const label = await p.rect('.dc-label-text', 0, 'Home');
-      if (label) {
-        await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: label.x + 10, y: label.y + 6 });
-        await p.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: label.x + 10, y: label.y + 6, button: 'left', buttons: 1, clickCount: 1 });
-        for (let step = 1; step <= 5; step += 1) await p.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: label.x + 10, y: label.y + 6 + step * 14, button: 'left', buttons: 1 });
-        check(!(await visible('.dc-drag-chip')), `${tag}: the rail's labels are not draggable`);
-        await p.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: label.x + 10, y: label.y + 76, button: 'left', buttons: 0, clickCount: 1 });
-      }
-      check((await p.guest(`return doc.querySelectorAll('.dc-label[data-draggable="true"]').length`)) === 0, `${tag}: no label is marked draggable on the rail`);
+      check((await p.guest(`return doc.querySelectorAll('.dc-label[data-draggable="true"]').length`)) > 0, `${tag}: labels are draggable in the rail`);
     }
 
     // 10. the caps: a wall holds 40 screens, a canvas 120. One wall of 39 still offers "+ Screen"; at 40 the wall is full and the

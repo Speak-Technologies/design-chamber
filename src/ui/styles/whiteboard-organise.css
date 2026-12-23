@@ -102,6 +102,12 @@
   height: 8rem;
 }
 
+/* A rail under 400 px opens a small map, so the board keeps its room. */
+.dc-wb-chrome[data-layout='rail'] .dc-wb-minimap[data-narrow='true'] {
+  width: 120px;
+  height: 76px;
+}
+
 /* The map goes when the board is being typed in on a rail or a phone (the zoom group goes with it). */
 .dc-wb-chrome[data-typing='true']:not([data-layout='page']) .dc-wb-minimap {
   display: none;
