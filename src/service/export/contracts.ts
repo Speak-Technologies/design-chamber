@@ -8,7 +8,8 @@
 
 import type { FileHandle } from 'node:fs/promises';
 
-import type { CommentStatus, Viewport } from '../../shared/types.ts';
+import type { CommentStatus, StickyColor, Viewport } from '../../shared/types.ts';
+import type { WallDrawings } from '../drawings/picture.ts';
 import type { WallRowPlan } from '../../shared/wall-rows.ts';
 
 // ---- Pictures (AD-2) ----
@@ -78,6 +79,7 @@ export type CommentsPageHtml = (input: CommentsPageInput, width: number) => stri
 
 // ---- Whole wall (AD-4) ----
 
+export type WallNote = { box: CssRect; text: string; kind: 'note' | 'sticky' | 'section'; px: number; color?: StickyColor };
 /**
  * A wall the user arranged (Phase 4 AD-C2, `placeWall`): every box in wall px as the page places it. A
  * board's box holds its label strip and its frame (`artboardBox`); heads and notes carry agent or user
@@ -87,9 +89,12 @@ export type ArrangedWallInput = {
   bounds: CssRect;
   boards: readonly { screen: string; title: string; viewport: Viewport; box: CssRect }[];
   heads: readonly { box: CssRect; name: string; detail: string }[];
-  notes: readonly { box: CssRect; text: string }[];
+  /** `px`: the text's size on the wall. A sticky has its colour. */
+  notes: readonly WallNote[];
   /** Link cards: where each sits and the folder name it points at. The job says what goes in it. */
   links: readonly { box: CssRect; target: string }[];
+  /** What the user drew on the wall, over everything else (drawings.json). */
+  drawings?: WallDrawings;
 };
 /** What a link card shows: a title, then our in-memory picture of the target's thumbnail or a sentence, or the title alone. */
 export type WallLinkFill = { title: string; picture?: string; say?: string };

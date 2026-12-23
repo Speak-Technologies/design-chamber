@@ -28,6 +28,8 @@ import type { WallContext } from './wall-context.ts';
 import type { Board } from './wall-types.ts';
 
 export type InputController = {
+  /** The Hand tool on or off (the H key and the canvas's row share it). */
+  setPanTool: (on: boolean) => void;
   /** A wall-wide shortcut (also what a key forwarded from a frame does); returns whether it was used. */
   shortcut: (key: string, shift: boolean) => boolean;
   /** Whether the user is dragging or pinching the wall. */
@@ -169,7 +171,8 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
 
   scope.listen<KeyboardEvent>(surface, 'keydown', (event) => {
     const inField = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || (event.target instanceof HTMLElement && event.target.isContentEditable);
-    if (inField) return;
+    // A key the drawings over the wall used is not the wall's as well.
+    if (inField || event.defaultPrevented) return;
     if (event.metaKey || event.ctrlKey || event.altKey) {
       // The one modified key the wall uses: Ctrl/⌘+Z undoes the last hand edit (the decision is in model/wall-input.ts).
       const undo = wallKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, pageMode, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, inField });
@@ -420,5 +423,10 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
     }
   });
 
-  return { shortcut, isPanning: () => panning !== null || pinching };
+  const setPanTool = (on: boolean): void => {
+    panTool = on;
+    setTool();
+  };
+
+  return { shortcut, setPanTool, isPanning: () => panning !== null || pinching };
 };

@@ -106,3 +106,11 @@ test('the static check reads layout.json and hands the layout on', async (t) => 
   assert.deepEqual(run.layout?.boards?.['a:home@laptop'], { wall: 'main', x: 5, y: 5 });
   assert.deepEqual(run.findings.filter((one) => one.file === 'layout.json').map((one) => `${one.code} ${one.screen}`), ['placed-screen-gone old']);
 });
+
+test('the check picture has a sticky over the screens and a section under them, as on the wall', () => {
+  const placed = placeWall(design({ notes: [{ id: 's', kind: 'sticky', text: 'Over', at: { above: 'home' } }, { id: 'c', kind: 'section', text: 'Under', at: { above: 'home' } }] }), null);
+  const plan = planArrangedWallPicture({ placed, viewports: [LAPTOP], sourceOf: () => ({ kind: 'not-checked' }) });
+  assert.ok(!('error' in plan));
+  const order = plan.items.map((item) => (item.kind === 'note' ? captionText(item) : item.kind));
+  assert.ok(order.indexOf('Under') < order.indexOf('board') && order.indexOf('Over') > order.lastIndexOf('board'), order.join(', '));
+});

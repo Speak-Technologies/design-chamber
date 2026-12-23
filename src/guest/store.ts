@@ -30,6 +30,7 @@ import type {
   VersionListResponse,
 } from '../shared/api.ts';
 import type { TypedComment } from '../shared/artifact-types.ts';
+import { DRAWINGS_FILE } from '../shared/limits.ts';
 import type { Comment, DesignJson, VersionSummary } from '../shared/types.ts';
 import type { ChangeBatch, ChangeFeed } from './changes.ts';
 import { ServiceError, toServiceError, type RenderDoc, type ServiceClient } from './service-client.ts';
@@ -76,13 +77,16 @@ export const initialState = (): AppState => ({
 
 /**
  * Which render sources a `files` event touches (§13.2 live refresh): `screens/<id>.html` → that
- * screen; `design.json` → none (layout comes from the detail refresh); anything else
+ * screen; `design.json` → none (layout comes from the detail refresh); a canvas's `drawings.json` → none (it is drawn over the
+ * screens and never part of one, and every pencil stroke saves it); anything else
  * (`tokens.css`, `assets/**`, `DESIGN.md`, `index.html`, unknown) → every source of the design.
  */
 export const affectedSources = (design: Pick<DesignJson, 'kind' | 'screens'>, files: readonly string[]): 'all' | (string | null)[] => {
   const screens = new Set<string | null>();
   for (const file of files) {
     if (file === 'design.json') continue;
+    // In any letter case: on Windows and macOS `Drawings.json` is the same file, and an event may name it so.
+    if (design.kind === 'canvas' && file.toLowerCase() === DRAWINGS_FILE) continue;
     if (design.kind === 'canvas') {
       const screen = design.screens.find((entry) => entry.file === file);
       if (screen) {

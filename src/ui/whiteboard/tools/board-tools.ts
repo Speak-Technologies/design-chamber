@@ -17,12 +17,13 @@ import { isMenuShape, swapOps } from '../../model/board/shapes-menu-model.ts';
 import { stickerTiles } from '../../model/board/sticker-model.ts';
 import { newEmojiOps } from '../../model/board/emoji-model.ts';
 import { newWidgetOps, WIDGET_WORDS } from '../../model/board/widget-model.ts';
-import { centerOf, roundUnit, type Point } from '../../model/board/geometry.ts';
+import { centerOf, roundUnit, type Box, type Point } from '../../model/board/geometry.ts';
 import { pageTopicIds, remintMapCopies } from '../../model/board/mindmap/edits.ts';
 import { newItemOps, pageTaken, type ToolItem } from '../../model/board/tools/create.ts';
 import { deleteOps, duplicateOps } from '../../model/board/tools/item-ops.ts';
 import { applyStyleOps, DEFAULT_TOOL_STYLE, rememberStyle, type StylePatch, type ToolStyle } from '../../model/board/tools/style.ts';
-import { toolKeyAction } from '../../model/board/tools/tool-keys.ts';
+import { toolGate } from '../../model/board/tools/allowed.ts';
+import { toolKeyAction, type ToolKeyAction } from '../../model/board/tools/tool-keys.ts';
 import type { SceneLook } from '../../../shared/board/scene/build.ts';
 import { darkLook, lightLook } from '../../../shared/board/scene/look.ts';
 import type { ConnectorChoice, ExtraControl, ShapeChoice, ToolId } from '../chrome/port.ts';
@@ -59,6 +60,15 @@ export type BoardToolsDeps = {
   /** Whether the grid is on (new boxes snap to it). Default: on. */
   gridOn?: () => boolean;
   readOnly?: () => boolean;
+  /**
+   * The tools offered here (Select and Hand always are). Any other can't start, by a letter or from code, and the items
+   * only they make are not edited, copied or added. Default: all of them. Paste and drop ask `toolGate(...).item`.
+   */
+  allowed?: ReadonlySet<ToolId>;
+  /** The letters (`toolKeys` of another tool list). Default: the whiteboard's. A letter of a tool not offered is left alone. */
+  keys?: ReadonlyMap<string, ToolKeyAction>;
+  /** What the first new item of each kind and the first stroke look like. Default: the whiteboard's. */
+  first?: { style: ToolStyle; draw: DrawState };
   /** The whole board now: words being typed are kept with the board their field opened on. */
   board?: () => BoardFile | null;
   /** Where a table's Cell colour box is mounted (the app root). */
@@ -81,16 +91,22 @@ export type BoardToolsDeps = {
   say?: (text: string, tone: 'info' | 'warning') => void;
   /** The agent removed the table whose cell was being typed in. */
   onTableGone?: (was: TableWas, kept: KeptWords, words: string) => void;
+  /** A new table is on the board and its first cell is about to open. */
+  onTablePlaced?: (frame: Box) => void;
   /** A touch screen: bigger grips and buttons on a table. */
   coarse?: boolean;
   /** The text editor's `reveal` and `onTyping`: where a field that starts typing must show, and typing on or off. */
   reveal?: TextEditorDeps['reveal'];
+  /** A table's cell comes into view the same way. */
+  revealCells?: boolean;
   onTyping?: TextEditorDeps['onTyping'];
 };
 
 export type BoardTools = {
   setTool: (tool: ToolId, option?: ShapeChoice | ConnectorChoice) => void;
   tool: () => ToolId;
+  /** The next letter typed is the text of a shape just made from the keyboard, not a tool: whoever hears keys first leaves it alone. */
+  typesNext: () => boolean;
   shape: () => ShapeChoice;
   connector: () => ConnectorChoice;
   /** The view's `onActivate`: a double-click (or a tap on the selected item) edits its text, title, label or topic. */
@@ -152,13 +168,16 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   const doc = view.element.ownerDocument;
   const win = doc.defaultView ?? window;
   const readOnly = (): boolean => deps.readOnly?.() === true;
+  const gate = toolGate(deps.allowed);
+  /** Ctrl+arrow and the connect dots make shapes and connectors. */
+  const flows = gate.tool('shape') && gate.tool('connector');
   let current: ToolId = 'select';
   let shape: ShapeChoice = 'rect';
   let connector: ConnectorChoice = 'connector';
-  let style: ToolStyle = DEFAULT_TOOL_STYLE;
-  let draw: DrawState = DEFAULT_DRAW;
+  let style: ToolStyle = deps.first?.style ?? DEFAULT_TOOL_STYLE;
+  let draw: DrawState = deps.first?.draw ?? DEFAULT_DRAW;
   let sticker = stickerTiles()[0]?.name ?? 'heart';
-  let route: BoardConnectorRoute = DEFAULT_TOOL_STYLE.connector.route;
+  let route: BoardConnectorRoute = style.connector.route;
   let theme: { at: number; value: ChromeTheme } | null = null;
   let disposed = false;
   const waits = new Set<number>();
@@ -215,7 +234,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   });
 
   const setTool = (tool: ToolId, option?: ShapeChoice | ConnectorChoice): void => {
-    if (disposed) return;
+    if (disposed || !gate.tool(tool)) return;
     if (readOnly() && tool !== 'select' && tool !== 'hand') return;
     // Any other tool ends Connect to…, which is a tool of the view of its own.
     connect.stop('quiet');
@@ -223,7 +242,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     if (tool === 'connector' && (option === 'connector' || option === 'line')) connector = option;
     current = tool;
     if (tool === 'select' || tool === 'hand') view.setTool(tool);
-    else if (tool === 'comment') {
+    else if (tool === 'comment' || tool === 'note') {
       view.setTool('select');
       deps.onOtherTool?.(tool);
     } else view.setTool(tools[tool]);
@@ -274,12 +293,12 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   };
 
   /** A selected item's connect dots and a selected connector's end handles. */
-  const dropHandles = view.addGrab?.(createConnectHandles({ host, route: () => route, selecting: () => current === 'select', coarse: deps.coarse === true }));
+  const dropHandles = !gate.tool('connector') ? undefined : view.addGrab?.(createConnectHandles({ host, route: () => route, selecting: () => current === 'select', coarse: deps.coarse === true }));
 
   const connect = createConnectPick({ host, style: () => ({ ...style.connector, route }), coarse: deps.coarse === true });
 
   const connectFrom = (fromId: string): void => {
-    if (disposed) return;
+    if (disposed || !gate.tool('connector')) return;
     // Select first (it ends any other tool and shows the chrome as Select), then the pick takes the view.
     setTool('select');
     if (!connect.start(fromId)) return;
@@ -334,6 +353,8 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     say: (text, tone) => deps.say?.(text, tone),
     ...(deps.announce ? { announce: deps.announce } : {}),
     ...(deps.onTableGone ? { onGone: deps.onTableGone } : {}),
+    ...(deps.onTablePlaced ? { onPlaced: deps.onTablePlaced } : {}),
+    ...(deps.revealCells === true && deps.reveal ? { reveal: deps.reveal } : {}),
     ...(deps.popupHost ? { popupHost: deps.popupHost } : {}),
     look: () => sceneLook(),
     coarse: deps.coarse === true,
@@ -368,7 +389,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   const edit = (id: string, caret: 'end' | 'all' = 'end', whenBlank?: () => void): void => {
     if (readOnly()) return;
     const item = view.item(id);
-    if (item === undefined || item.lock === true || !EDITABLE.has(item.type)) return;
+    if (item === undefined || item.lock === true || !EDITABLE.has(item.type) || !gate.item(item.type)) return;
     if (item.type === 'connector') {
       const frame = view.itemFrame(id);
       if (frame === undefined) return;
@@ -421,8 +442,9 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
         return;
       }
     }
-    const action = toolKeyAction({ key: e.key, code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, typing: false, composing: false, repeat: e.repeat });
+    const action = toolKeyAction({ key: e.key, code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, typing: false, composing: false, repeat: e.repeat }, deps.keys);
     if (action !== null) {
+      if (action.kind === 'tool' && !gate.tool(action.tool)) return;
       e.preventDefault();
       if (action.kind === 'ask') deps.onAsk?.();
       else setTool(action.tool, action.option);
@@ -431,9 +453,11 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     // Connect to… is waiting for a pick: Enter and Space are its to choose with, not to edit the selected item.
     if (connect.active()) return;
     // Ctrl/Cmd+arrow adds a connected shape, Alt+arrow moves to the next one (flow-keys.ts).
-    if (current === 'select' && flowKeys(e, { host, style: () => ({ ...style.connector, route }), onMade: (id) => void (fresh = id), ...(deps.reveal ? { reveal: deps.reveal } : {}) })) return;
+    if (current === 'select' && flows && flowKeys(e, { host, style: () => ({ ...style.connector, route }), onMade: (id) => void (fresh = id), ...(deps.reveal ? { reveal: deps.reveal } : {}) })) return;
     // Enter or Space with a tool that makes an item (S, then Enter): the item in the middle of the view, as a click there.
-    if ((e.key === 'Enter' || e.key === ' ') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && placeAtMiddle()) {
+    // On a surface of its own the board has Space as a click; on a shared one a held Space pans that surface.
+    const space = e.key === ' ' && view.element.dataset.shared === undefined;
+    if ((e.key === 'Enter' || space) && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat && placeAtMiddle()) {
       e.preventDefault();
       return;
     }
@@ -446,7 +470,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     if (item === undefined) return;
     const mac = /Mac|iPhone|iPad/i.test(win.navigator.platform);
     const command = mac ? e.metaKey : e.ctrlKey;
-    if (command && !e.shiftKey && item.type === 'sticky') {
+    if (command && !e.shiftKey && item.type === 'sticky' && gate.tool('sticky')) {
       if (nextSticky(item)) e.preventDefault();
       return;
     }
@@ -471,10 +495,12 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
   return {
     setTool,
     tool: () => current,
+    typesNext: () => fresh !== null && current === 'select' && view.selection().length === 1 && view.selection()[0] === fresh,
     shape: () => shape,
     connector: () => connector,
     activate: (id, world) => {
       const item = view.item(id);
+      if (item !== undefined && !gate.item(item.type)) return;
       if (item?.type === 'table') {
         if (item.lock !== true && !readOnly()) table.enter(id, world, true);
         return;
@@ -491,7 +517,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     duplicateItems: (ids, offset) => {
       const page = view.page();
       if (page === null || readOnly()) return;
-      const result = duplicateOps(page, ids, offset, taken, (id) => view.itemFrame(id));
+      const result = duplicateOps(page, ids.filter((id) => gate.item(view.item(id)?.type ?? 'group')), offset, taken, (id) => view.itemFrame(id));
       if (result.ops.length === 0) return;
       // A copied mind map's topics take new ids (topic ids are unique across the board).
       const topics = pageTopicIds(page.items);
@@ -558,7 +584,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     },
     placeWidget: (kind) => {
       const page = view.page();
-      if (page === null || readOnly() || disposed) return null;
+      if (page === null || readOnly() || disposed || !gate.extras) return null;
       const rect = view.element.getBoundingClientRect();
       const placed = newWidgetOps(page, kind, view.toWorld({ x: rect.width / 2, y: rect.height / 2 }), items(), taken);
       if (!deps.commit(placed.ops, `Add ${WIDGET_WORDS[kind].toLowerCase()}`)) return null;
@@ -567,7 +593,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     },
     placeEmoji: (char) => {
       const page = view.page();
-      if (page === null || readOnly() || disposed) return false;
+      if (page === null || readOnly() || disposed || !gate.extras) return false;
       const rect = view.element.getBoundingClientRect();
       const placed = newEmojiOps(page, char, view.toWorld({ x: rect.width / 2, y: rect.height / 2 }), items(), taken);
       if (placed === null) return false;
@@ -580,7 +606,7 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
       stop: () => connect.stop('cancel'),
       active: connect.active,
       refresh: connect.refresh,
-      controls: (selected) => connect.controls(selected, connectFrom),
+      controls: (selected) => (gate.tool('connector') ? connect.controls(selected, connectFrom) : []),
     },
     editor,
     mindmap,

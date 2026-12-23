@@ -3,6 +3,7 @@
 
 import { createAskBar, type AskBarHandle } from '../components/ask-bar.ts';
 import { flows, guestHost } from '../guest.ts';
+import { drawingSeamFor } from './drawing-seam.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { WallHandle } from './wall.ts';
 
@@ -11,10 +12,18 @@ const bars = new WeakMap<WallHandle, AskBarHandle>();
 export const askBarFor = (wall: WallHandle): AskBarHandle | undefined => bars.get(wall);
 
 export const mount: FeatureMount = (ctx) => {
+  // A canvas with its bottom row has Ask there (feature-draw.ts, mounted later); a page and a phone keep the small button.
+  const inRow = !ctx.isPage && ctx.wall.notes?.editable === true;
+  const drawings = () => drawingSeamFor(ctx.wall);
   const bar = createAskBar({
     surface: ctx.surface,
-    onSend: async (text, selection) => (await flows.ask(ctx.slug, { text, element: selection?.element ?? null })).outcome,
-    onChipRemoved: () => ctx.wall.clearSelection(),
+    onSend: async (text, selection) => (await flows.ask(ctx.slug, { text, element: selection?.element ?? null, drawings: drawings()?.picked() ?? [] })).outcome,
+    onChipRemoved: () => {
+      ctx.wall.clearSelection();
+      drawings()?.clear();
+    },
+    launcher: !inRow,
+    ...(inRow ? { button: () => drawings()?.askButton() ?? null, onState: (state) => drawings()?.askChanged(state) } : {}),
     onLeave: () => ctx.wall.focus(),
   });
 

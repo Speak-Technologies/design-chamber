@@ -71,7 +71,7 @@ export const createReorderController = (ctx: WallContext, deps: ReorderDeps): Re
     const moving = deps.boards.rowScreenIds(id);
     for (const board of deps.boards.values()) {
       if (board.art.screen === null || !moving.has(board.art.screen.id)) continue;
-      for (const part of [board.root, board.label]) {
+      for (const part of [board.root, board.pinHost, board.label]) {
         if (on) part.dataset.dragging = 'true';
         else delete part.dataset.dragging;
       }

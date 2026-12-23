@@ -16,12 +16,14 @@ export type ShapesMenuOptions = {
   /** The shape in use (the tool's last pick, or the selected shape's kind): its tile is pressed. */
   current: MenuShape | null;
   coarse?: boolean;
+  /** The letters named on the tiles (default: the whiteboard's). */
+  keys?: Readonly<Record<string, string>>;
   onPick: (choice: MenuShape) => void;
   onClose?: () => void;
 };
 
 /** The groups with their tiles drawn. Exported so a test can check every tile has a name, a picture and a pick. */
-export const shapeGroups = (current: MenuShape | null): PickerGroup[] => {
+export const shapeGroups = (current: MenuShape | null, keys: Readonly<Record<string, string>> = TILE_KEYS): PickerGroup[] => {
   const now = current === null ? null : entryOf(current).id;
   return groupedTiles().map((group) => ({
     id: group.id,
@@ -29,7 +31,7 @@ export const shapeGroups = (current: MenuShape | null): PickerGroup[] => {
     tiles: group.tiles.map((entry) => ({
       id: entry.id,
       label: entry.label,
-      ...(TILE_KEYS[entry.id] !== undefined ? { hint: TILE_KEYS[entry.id] as string } : {}),
+      ...(keys[entry.id] !== undefined ? { hint: keys[entry.id] as string } : {}),
       pressed: entry.id === now,
       draw: (svg, side) => svg.append(svgPath(pathData(tilePath(entry, side)), { fill: 'currentColor', 'fill-opacity': '0.14', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linejoin': 'round' })),
     })),
@@ -41,7 +43,7 @@ export const openShapesMenu = (options: ShapesMenuOptions): PopoverHandle =>
     host: options.host,
     anchor: options.anchor,
     title: 'Shapes',
-    groups: shapeGroups(options.current),
+    groups: shapeGroups(options.current, options.keys),
     ...(options.coarse === true ? { coarse: true } : {}),
     onPick: (id) => {
       const entry = SHAPE_MENU.find((candidate) => candidate.id === id);

@@ -545,6 +545,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     }
     board.placeholder.append(inner);
     board.root.dataset.state = board.live ? state : 'idle';
+    board.pinHost.dataset.state = board.root.dataset.state;
   };
 
   /** `data-recent` on the board the agent just wrote (seam S5); the ring and its fade are styles.css. */
@@ -793,6 +794,10 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.root.style.transform = `translate(${rect.x}px, ${rect.y}px)`;
     board.root.style.width = `${rect.w}px`;
     board.root.style.height = `${rect.h}px`;
+    if (board.pinHost !== board.overlay) {
+      const { transform, width, height } = board.root.style;
+      Object.assign(board.pinHost.style, { transform, width, height });
+    }
     for (const slot of [board.main, board.compare]) {
       if (!slot) continue;
       slot.iframe.style.width = `${rect.w}px`;
@@ -833,6 +838,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     const selected = h('div', { class: 'dc-selected', hidden: true });
     const overlayLayer = h('div', { class: 'dc-board-overlay' }, hover, selected);
     const root = h('div', { class: 'dc-board', 'data-board': art.id });
+    const pinHost = ctx.pinWorld === null ? overlayLayer : h('div', { class: 'dc-board-pins', 'data-board': art.id });
     const main = createFrameSlot({
       slug: options.slug,
       artboardId: art.id,
@@ -860,6 +866,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       root,
       placeholder,
       overlay: overlayLayer,
+      pinHost,
       hover,
       hoverTag,
       selected,
@@ -897,6 +904,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     });
     root.append(board.main.iframe, placeholder, overlayLayer);
     ctx.world.append(root);
+    ctx.pinWorld?.append(pinHost);
     ctx.labels.append(label);
     sizeBoard(board);
     return board;
@@ -930,6 +938,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     board.main.dispose();
     board.compare?.dispose();
     board.root.remove();
+    if (board.pinHost !== board.overlay) board.pinHost.remove();
     board.label.remove();
   };
 

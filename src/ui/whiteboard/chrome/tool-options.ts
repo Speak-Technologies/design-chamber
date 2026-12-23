@@ -13,10 +13,14 @@ import { colourChoices, DEFAULT_DRAW, DRAW_WIDTHS, WIDTH_LABELS } from '../../mo
 import { isMenuShape, labelOf, type MenuShape } from '../../model/board/shapes-menu-model.ts';
 import { mountSwatchGrid } from './swatch-grid.ts';
 import type { ChromeActions, ChromeState, Swatch } from './port.ts';
+import { toolDef, type ToolSet } from './toolbar-model.ts';
 
 // ---- what to show ----
 
 export type OptionKind = 'draw' | 'route' | 'shape';
+
+/** The tool whose options the row shows: Select stands for one the list gives no options (`ToolDef.options`). */
+export const optionTool = (tool: ChromeState['tool'], set: ToolSet): ChromeState['tool'] => (toolDef(tool, set).options === false ? 'select' : tool);
 
 /** The sets of buttons the row shows for this state, in order: the tool's own first, then the selection's. */
 export const optionKinds = (tool: ChromeState['tool'], selected: readonly BoardItem[], connector: ChromeState['connector']): OptionKind[] => {

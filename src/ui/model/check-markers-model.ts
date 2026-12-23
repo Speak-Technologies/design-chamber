@@ -18,6 +18,8 @@ export const MARKER_GAP = 24;
 /** Room an edge pin keeps from the surface edge, for the arrow that points the way. */
 const EDGE_INSET = 10;
 const CLEAR = 4;
+/** Px a marker's number adds on each side of its box: one that stands for several keeps that much more from the edge. */
+const COUNT_ROOM = 8;
 
 export type MarkerSeverity = 'error' | 'warning';
 type Point = { x: number; y: number };
@@ -107,8 +109,8 @@ export const markersOf = (response: ChecksResponse, boards: readonly MarkerBoard
 
 const clamp = (value: number, low: number, high: number): number => Math.min(Math.max(value, low), Math.max(low, high));
 
-/** `centre` moved off every obstacle, to the nearest side of one that is still on the surface. */
-const clearOf = (centre: Point, area: { w: number; h: number }, obstacles: readonly Rect[]): Point => {
+/** `centre` moved off every obstacle, to the nearest side of one that is still on the surface; between two of them, to the nearest spot clear of both (not `besideOnly`). */
+const clearOf = (centre: Point, area: { w: number; h: number }, obstacles: readonly Rect[], besideOnly = false): Point => {
   const half = MARKER_SIZE / 2;
   const covered = (p: Point): Rect | undefined => obstacles.find((o) => p.x + half + CLEAR > o.x && p.x - half - CLEAR < o.x + o.w && p.y + half + CLEAR > o.y && p.y - half - CLEAR < o.y + o.h);
   const hit = covered(centre);
@@ -119,9 +121,14 @@ const clearOf = (centre: Point, area: { w: number; h: number }, obstacles: reado
     { x: centre.x, y: hit.y - half - CLEAR },
     { x: centre.x, y: hit.y + hit.h + half + CLEAR },
   ];
-  const free = sides.filter((p) => p.x >= half && p.y >= half && p.x <= area.w - half && p.y <= area.h - half && covered(p) === undefined);
   const distance = (p: Point): number => Math.hypot(p.x - centre.x, p.y - centre.y);
-  return free.sort((a, b) => distance(a) - distance(b))[0] ?? centre;
+  const nearest = (spots: Point[]): Point | undefined =>
+    spots.filter((p) => p.x >= half && p.y >= half && p.x <= area.w - half && p.y <= area.h - half && covered(p) === undefined).sort((a, b) => distance(a) - distance(b))[0];
+  const beside = nearest(sides);
+  if (beside !== undefined || besideOnly) return beside ?? centre;
+  const xs = [centre.x, ...obstacles.flatMap((o) => [o.x - half - CLEAR, o.x + o.w + half + CLEAR])];
+  const ys = [centre.y, ...obstacles.flatMap((o) => [o.y - half - CLEAR, o.y + o.h + half + CLEAR])];
+  return nearest(xs.flatMap((x) => ys.map((y) => ({ x, y })))) ?? centre;
 };
 
 type Candidate = { marker: Marker; at: Point; direction: Point | null; distance: number };
@@ -177,7 +184,7 @@ export const placeMarkers = (markers: readonly Marker[], camera: { x: number; y:
   const under = (at: Point): Candidate[] | undefined => onScreen.find(([lead]) => lead !== undefined && near(lead.at, at));
   const loose: Candidate[] = [];
   for (const pin of pinned) {
-    const at = under(pin.at) === undefined ? pin.at : clearOf(pin.at, area, [...obstacles, ...taken]);
+    const at = under(pin.at) === undefined ? pin.at : clearOf(pin.at, area, [...obstacles, ...taken], true);
     const host = under(at);
     if (host === undefined) loose.push({ ...pin, at });
     else host.push(pin);
@@ -187,7 +194,7 @@ export const placeMarkers = (markers: readonly Marker[], camera: { x: number; y:
     const findings = group.flatMap((one) => one.marker.findings).sort((a, b) => rank(a.severity) - rank(b.severity));
     return {
       key: `${edge ? 'edge ' : ''}${lead.marker.key}`,
-      x: Math.round(lead.at.x),
+      x: Math.round(findings.length > 1 ? clamp(lead.at.x, half + COUNT_ROOM, area.w - half - COUNT_ROOM) : lead.at.x),
       y: Math.round(lead.at.y),
       count: findings.length,
       severity: group.some((one) => one.marker.severity === 'error') ? 'error' : 'warning',

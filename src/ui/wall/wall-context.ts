@@ -17,7 +17,7 @@ import { pinNumbers } from '../model/comments-model.ts';
 import { inputWords } from '../model/input-words.ts';
 import { liveBudget, pageComments, type Point } from '../model/wall-model.ts';
 import { frameModeOf } from '../model/wall-input.ts';
-import type { Artboard, Board, WallOptions } from './wall-types.ts';
+import type { Artboard, Board, Rect, WallOptions } from './wall-types.ts';
 
 export type WallContext = {
   readonly options: WallOptions;
@@ -32,6 +32,8 @@ export type WallContext = {
   readonly world: HTMLElement;
   readonly labels: HTMLElement;
   readonly overlay: HTMLElement;
+  /** Moves with `world`, over the drawings: the comment pins of a wall. Null on a page and the Present stage. */
+  readonly pinWorld: HTMLElement | null;
 
   // Mutable view state. Controllers read it freely; the wall handle and the owning controller write it.
   detail: DesignDetailResponse;
@@ -50,6 +52,9 @@ export type WallContext = {
   disposed: boolean;
   /** The surface's size in CSS px; the camera controller keeps it current. */
   surfaceSize: { w: number; h: number };
+
+  /** The drawings on show, as boxes in world px: Fit and the map take them in (feature-draw.ts sets it). */
+  drawn: () => readonly Rect[];
 
   readOnly: () => boolean;
   /** The Present stage covers this wall (it is started over it), so none of its frames is in sight. */
@@ -76,6 +81,8 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
   const pageMode = options.presentation !== 'wall';
   const mode: BridgeMode = present ? 'present' : 'edit';
   const world = h('div', { class: 'dc-wall-world' });
+  // The comment pins of a wall, over the drawings (feature-draw.ts puts its layer between the two). A page's pins stay in its board.
+  const pinWorld = pageMode ? null : h('div', { class: 'dc-pin-world' });
   const labels = h('div', { class: 'dc-wall-labels' });
   const overlay = h('div', { class: 'dc-wall-overlay' });
   const surface = h(
@@ -90,6 +97,7 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
       'data-presentation': options.presentation,
     },
     world,
+    pinWorld,
     labels,
     overlay,
   );
@@ -102,6 +110,7 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
     scope: createScope(),
     surface,
     world,
+    pinWorld,
     labels,
     overlay,
     detail: initialDetail,
@@ -115,6 +124,7 @@ export const createWallContext = (options: WallOptions, initialDetail: DesignDet
     screensBusy: null,
     disposed: false,
     surfaceSize: { w: 0, h: 0 },
+    drawn: () => [],
 
     readOnly: () => ctx.version !== null,
     covered: false,

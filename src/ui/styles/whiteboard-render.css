@@ -20,6 +20,16 @@
   box-shadow: inset 0 0 0 2px var(--oc-focus);
 }
 
+/* A clear layer over other content (the drawings on a design canvas): what is under it shows through. */
+.dc-wb-surface[data-clear] {
+  background: transparent;
+}
+
+/* A layer that shares another surface's input: presses are heard there, only the layer's own controls take them here. */
+.dc-wb-surface[data-shared] {
+  pointer-events: none;
+}
+
 .dc-wb-canvas {
   position: absolute;
   inset: 0;

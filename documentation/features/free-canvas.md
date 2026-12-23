@@ -71,7 +71,7 @@ mode, takes no clicks outside its ×, and never moves the boards.
 **A long note.** Text that runs past the end of a note or sticky is cut at the card's edge with a fade and an
 ellipsis (…) at the bottom right. Hover the card to read all of it in the tooltip, or open it to edit.
 
-**The minimap** sits at the bottom right of the wall: a block for every board and note, and a frame for what is on
+**The minimap** sits at the bottom right of the wall: a block for every board, note and drawing, and a frame for what is on
 screen. Press anywhere on it to centre the wall there, or drag the frame to pan. **Hide** (the ×) leaves a small
 **Map** button; the choice is kept per surface (`minimap:page`, `minimap:panel`). It is there at every width; on a wall
 narrower than 400 px it starts as the **Map** button. A phone has it from 400 px only. An empty wall has none; it shows
@@ -108,15 +108,17 @@ New chips), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
 These are drawn on the wall as part of it (they are never design frames and never run anything; link cards, below,
 are the exception). In Edit mode on a
 canvas, on the full-screen page and in the rail of a computer or tablet, they can be added and changed. A phone shows them
-exactly as placed and changes nothing: no Add button, no keys, no editor (the same rule as arranging boards).
+exactly as placed and changes nothing: no bottom row, no keys, no editor (the same rule as arranging boards).
 
-**Adding.** The **Add** button (next to Tidy up on the page, an icon in the rail's tools row) opens a menu: note, sticky, section, arrow (and a link card, below).
-The same entries are on a right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
+**Adding.** The row at the bottom of the wall has Note, Sticky note, Section and Arrow (and **Link card** under **+**); press one, then click the wall.
+The row's other tools are in [Drawing on a canvas](canvas-drawing.md). The same entries are on a right-click on empty wall (the new one lands at the pointer). The keys do it too, with the wall focused: **N** a note,
 **S** a sticky, **Shift+S** a section. A new note opens in place with the cursor in it, in the middle of the view; a new
-note never lands exactly on top of another one. The text size of a new note follows the zoom so it can be read.
+note never lands exactly on top of another one, and the wall moves a little when a new note or sticky would open partly
+off screen. The text size of a new note follows the zoom so it can be read.
 
 **Writing.** Double-click a note (or select it and press Enter) to edit its text where it stands. Ctrl or ⌘+Enter, or
-clicking away, saves it. **Escape** cancels what was typed. A note left empty is removed. Nothing is sent until the note
+clicking away, saves it. **Escape** while a new note, sticky or section is written keeps its words too, as on the whiteboard; while
+an old one is edited it cancels the change. A note left empty is removed. Nothing is sent until the note
 has text, and a note that fails to save opens again with what was typed. The text is plain with a little formatting
 (`**bold**`, `*italic*`, `` `code` ``, `- ` and `1. ` lists, `[a link](https://...)`). It is shown as text, never as
 HTML. A link opens only after "Open this link in your browser?".
@@ -133,8 +135,8 @@ HTML. A link opens only after "Open this link in your browser?".
   move). Resizing a section takes in whatever is inside it afterwards. Select boards first and press Shift+S to wrap them.
   Sections do not nest.
 - **Arrow**: a line with a head between two boards or notes, straight or with right angles, with an optional label.
-  Start one with **Arrow** on a selected note's toolbar, or from the Add menu (with one board or note selected it starts from that one, otherwise click both ends), then click the other end (or use the
-  arrow keys to move through the boards and notes and Enter). Esc cancels. An arrow goes when either end goes.
+  Start one with **Arrow** on a selected note's toolbar, or from the right-click menu (with one board or note selected it starts from that one, otherwise click both ends), then click the other end (or use the
+  arrow keys to move through the boards and notes and Enter). Esc cancels. With **Arrow** in the bottom row, drag from one to the other. An arrow goes when either end goes.
 
 **Changing.** A press on a note selects it and shows its toolbar (Edit, Size or Colour, Arrow, Lock, Remove). Drag to
 move, drag a corner handle to resize (snapping and the 8 px grid as for boards; Ctrl or ⌘ turns snapping off). The arrow
@@ -147,14 +149,33 @@ is left off when the wall is zoomed out so it doesn't cover the note). The user 
 remove it; the change is stored in `layout.json` under `noteEdits` and the agent's file is never touched. From then on
 the agent's own later text or place for that note is ignored, and `design_check` says the user edited it.
 
+**Find and replace in drawings** (`drawings.json`, what the user draws over the screens) covers drawn text, shape labels,
+table cells and connector labels, on this wall or on all walls ("This screen" leaves them out). They are listed as "Drawing on
+<wall>".
+
+- Stepping to one opens its wall, picks the drawing and pans to it without changing the zoom. After Replace, the pick moves
+  on with the list.
+- Words still being saved are saved before the search, and the list is found again when the drawings change.
+- A phone lists and steps through them; nothing there can be replaced. An old version lists no drawings, since none show.
+- Screens, notes and drawings are replaced in one edit: all of it is saved or none of it, with one version and one Undo.
+- Only the found words change in the file. Everything else in it stays as it was written, the agent's own keys included.
+- A locked drawing, or one in a locked group, is found and left as it is. Words in a mention are not searched.
+- If the drawings changed since the search, nothing is replaced and Find asks to search again. Undo needs the files as the
+  Replace left them, so something drawn after it has to be undone first.
+- Refused with a sentence: words longer than their place holds, a drawn text left with no words, a file from a newer version.
+
 **Find and replace** (WP-C6) also searches the text of notes and stickies on the chosen walls (never a section title or
 a note the user deleted). Replace all writes the user's notes in place and the agent's notes as the user's edit
 (`noteEdits`), in the same version and Undo as the screens it changes; a note it would leave empty or make too long
 refuses the whole Replace. A note the agent placed with no wall counts on every wall, as it shows there. Rules:
 `documentation/features/edit-on-canvas.md`, "Links between screens and Find and replace".
 
-**Fit and the minimap** take the notes into account, so a note placed far away is not lost. A wall with no notes fits
-exactly as before.
+**Fit and the minimap** take the notes and the drawings into account, so one placed far away is not lost. A wall with
+neither fits exactly as before.
+
+**In the saved picture of the wall** (Export, Whole wall) a sticky has its colour, and a note's text has the size it has on
+the wall, smaller with the picture but never under 13 px. Notes, stickies and link cards lie over the screens and sections under
+them, as on the wall.
 
 **After Reorder.** Reordering screens on a wall where some boards are arranged moves only the boards that are not
 arranged; the notice says "Order changed. Your arranged boards stayed put."

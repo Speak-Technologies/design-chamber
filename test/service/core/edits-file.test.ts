@@ -157,6 +157,8 @@ describe('parseHandEdit goto and replace-text (WP-C6)', () => {
     assert.equal(parseHandEdit({ ...replaced, find: '' }), null);
     assert.equal(parseHandEdit({ ...replaced, screens: 100_000 }), null);
     assert.equal(parseHandEdit({ ...replaced, count: 1.5 }), null);
+    assert.deepEqual(parseHandEdit({ ...replaced, drawings: 6 }), { ...replaced, drawings: 6 });
+    for (const drawings of [0, 7, '6', null]) assert.equal(parseHandEdit({ ...replaced, drawings }), null, String(drawings));
   });
 });
 

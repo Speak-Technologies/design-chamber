@@ -151,7 +151,7 @@ export const mountFindBar = (handlers: FindHandlers): FindBarHandle => {
     const context = item.kind === 'match' ? contextOf(item.text, item.match) : noteContextOf(item.note, current.query);
     const locked = item.kind === 'match' && item.match.locked;
     const words = h('span', { class: 'dc-find-words' }, h('span', { class: 'dc-find-before' }, context.before), h('mark', { class: 'dc-find-match' }, context.match), h('span', { class: 'dc-find-after' }, context.after));
-    const badge = locked ? h('span', { class: 'dc-find-badge', title: 'In a locked part' }, icon('lock', 12)) : item.kind === 'note' && item.count > 1 ? h('span', { class: 'dc-find-badge dc-find-badge-count' }, `×${item.count}`) : null;
+    const badge = locked ? h('span', { class: 'dc-find-badge', title: item.kind === 'match' && item.drawing !== undefined ? 'Locked drawing' : 'In a locked part' }, icon('lock', 12)) : item.kind === 'note' && item.count > 1 ? h('span', { class: 'dc-find-badge dc-find-badge-count' }, `×${item.count}`) : null;
     return h(
       'div',
       {

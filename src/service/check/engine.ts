@@ -7,7 +7,7 @@ import { lstat, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { ARTIFACT_JSON_MAX_BYTES, CHECK_ARTBOARDS_MAX, CHECK_STATIC_BUDGET_MS, VIEWPORT_ID_PATTERN } from '../../shared/limits.ts';
+import { ARTIFACT_JSON_MAX_BYTES, CHECK_ARTBOARDS_MAX, CHECK_STATIC_BUDGET_MS, DRAWINGS_FILE, VIEWPORT_ID_PATTERN } from '../../shared/limits.ts';
 import type { ArtboardCheck, CheckBrowser, CheckFindingData, CheckReport, CheckReportKind, DesignJson, RenderCheckState, Viewport } from '../../shared/types.ts';
 import { ARTIFACT_JSON_FILE, type ArtifactTypeId, type LookPart } from '../../shared/artifact-types.ts';
 import { readPlainBounded } from '../root.ts';
@@ -16,7 +16,7 @@ import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { BundleMissingEntry, BundleTooLarge, bundleDocument, createLiveFileSource } from '../bundle.ts';
 import { resolvePlainTarget } from '../paths.ts';
 import { removeStaleWorkDirs, thumbWorkParent } from '../thumbnails.ts';
-import { checkBrowserArgs, launchOpenOptions, openCdp } from './cdp.ts';
+import { checkBrowserArgs, launchOpenOptions, openCdp, type OpenBrowserOptions } from './cdp.ts';
 import {
   cleanupRuns,
   createRunDir,
@@ -39,6 +39,8 @@ import { resolveWalls, screensOfWall, type ResolvedWall } from '../../shared/wal
 import type { LayoutJson } from '../../shared/layout-json.ts';
 import { arrangedWidthOf } from '../../shared/sizes.ts';
 import { placeWall } from '../wall-geometry.ts';
+import { drawingsSvg } from '../drawings/picture.ts';
+import { drawingFonts, rasterDrawings } from '../drawings/raster.ts';
 import { normalizeExternalUrl } from '../../shared/checks.ts';
 
 const WORK_PREFIX = 'dc-check-';
@@ -295,6 +297,8 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
   const source = createLiveFileSource(designDir);
   let cached: { file: string; html: string } | null = null;
   const browserPath = input.browserPath;
+  const openBrowser = (launch?: OpenBrowserOptions) =>
+    openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path.join }), launchOpenOptions(launch, BROWSER_START_MS));
 
   const loadDocument = async (file: string): Promise<LoadedDocument> => {
     if (cached?.file === file) return { ok: true, html: cached.html };
@@ -316,8 +320,7 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
 
   try {
     const outcome = await (input.render ?? renderArtboards)({
-      openBrowser: (launch) =>
-        openCdp(browserPath, checkBrowserArgs({ workDir: space.workDir, platform: input.platform, isRoot: input.isRoot, join: path.join }), launchOpenOptions(launch, BROWSER_START_MS)),
+      openBrowser,
       deadlineAt: pictureEligible ? deadlineAt - WALL_PICTURE_BUDGET_MS : deadlineAt,
       plan,
       kind,
@@ -373,7 +376,10 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
       };
       // Phase 4 AD-C2: a wall the user arranged (or with notes) is pictured as placed; otherwise today's rows.
       // One wall per picture (AD-C4): the asked wall, else the first; a group never spans two walls.
-      const placed = staticRun.layout === null && (design.notes ?? []).length === 0 ? null : placeWall(design, staticRun.layout, pictureWall?.id ?? null);
+      const placed =
+        staticRun.layout === null && (design.notes ?? []).length === 0 && staticRun.drawings === null
+          ? null
+          : placeWall(design, staticRun.layout, pictureWall?.id ?? null, NO_CHOICES, staticRun.drawings);
       const rows = wallRowPlans(wallScreens, planWall(wallScreens, design.viewports, NO_CHOICES));
       const picture =
         placed !== null && placed.arranged && input.picturePlan === undefined
@@ -383,7 +389,23 @@ export const runCheck = async (input: RunCheckInput): Promise<RunCheckResult> =>
         note('too-large');
       } else {
         try {
-          const composed = await composeWallPicture(picture, { readPng, deadlineAt, clock: Date.now, ...(input.signal ? { signal: input.signal } : {}) });
+          // Node can't paint SVG, so the drawings are pictured by a browser of their own and laid over.
+          let drawings: Buffer | null = null;
+          const drawnBox = picture.items.find((item) => item.kind === 'drawings')?.box;
+          if (drawnBox !== undefined && placed !== null && placed.drawings !== null) {
+            drawings = await rasterDrawings({
+              svg: drawingsSvg(placed.drawings, await drawingFonts(), { scale: picture.scale }),
+              width: drawnBox.width,
+              height: drawnBox.height,
+              openBrowser,
+              probeSource: input.probeSource,
+              deadlineAt,
+              ...(input.signal ? { signal: input.signal } : {}),
+              ...(input.render !== undefined ? { render: input.render } : {}),
+            });
+            if (drawings === null) findings.push({ code: 'drawings-not-drawn', file: DRAWINGS_FILE, screen: null, viewport: null });
+          }
+          const composed = await composeWallPicture(picture, { readPng, drawings, deadlineAt, clock: Date.now, ...(input.signal ? { signal: input.signal } : {}) });
           if ('error' in composed) note('time');
           else {
             const name = asked === null ? WALL_PICTURE_FILE : wallPictureFileOf(asked.id);

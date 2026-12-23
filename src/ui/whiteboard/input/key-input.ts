@@ -13,7 +13,8 @@ export type KeySink = {
 
 export type BoardKeys = { isMac: boolean; dispose: () => void };
 
-export const createBoardKeys = (element: HTMLElement, sink: KeySink): BoardKeys => {
+/** `shared`: the board is a layer inside a surface with keys of its own, so a key used here must not reach it too. */
+export const createBoardKeys = (element: HTMLElement, sink: KeySink, shared = false): BoardKeys => {
   const nav = element.ownerDocument.defaultView?.navigator;
   const isMac = isMacPlatform(nav?.platform ?? '', nav?.userAgent ?? '');
   let composing = false;
@@ -23,7 +24,7 @@ export const createBoardKeys = (element: HTMLElement, sink: KeySink): BoardKeys 
   const onEnd = (): void => {
     composing = false;
   };
-  const onKey = (e: KeyboardEvent): void => {
+  const act = (e: KeyboardEvent): void => {
     if (e.defaultPrevented) return;
     // A key an input method is taking (Japanese, Chinese, Korean; its first key comes as "Process" or key code 229
     // before composition starts) is never a board shortcut.
@@ -37,6 +38,11 @@ export const createBoardKeys = (element: HTMLElement, sink: KeySink): BoardKeys 
     }
     const action = boardKeyAction({ key: e.key, code: e.code, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, typing, composing: composing || e.isComposing, mac: isMac });
     if (action && sink.action(action, e)) e.preventDefault();
+  };
+  const onKey = (e: KeyboardEvent): void => {
+    act(e);
+    // Whoever used it (the board, a tool, a table's cells, the text field), it is not the surface's key as well.
+    if (shared && (e.defaultPrevented || isTyping(e.target))) e.stopPropagation();
   };
   element.addEventListener('compositionstart', onStart);
   element.addEventListener('compositionend', onEnd);

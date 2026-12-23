@@ -39,6 +39,17 @@ describe('board hit testing (AD-14)', () => {
     assert.equal(hitTest(table, index, { x: 100, y: 20 }, { scale: 0.25 })?.id, 'c');
   });
 
+  test('an empty outline over something else is hit on its line only, a little to both sides; its inside is what lies under it', () => {
+    for (const kind of ['box', 'ellipse', 'diamond'] as const) {
+      const { table, index } = board([item({ id: 'h', x: 0, y: 0, w: 400, h: 200, hit: { kind } })]);
+      const options = { scale: 1, edgeOnly: (id: string) => id === 'h' };
+      for (const x of [-5, 0, 5]) assert.equal(hitTest(table, index, { x, y: 100 }, options)?.id, 'h', `${kind} at ${x}`);
+      for (const x of [-9, 9 + (kind === 'diamond' ? 4 : 0), 200]) assert.equal(hitTest(table, index, { x, y: 100 }, options), null, `${kind} at ${x}`);
+      assert.equal(hitTest(table, index, { x: 20, y: 100 }, { ...options, scale: 0.25 })?.id, 'h', `${kind} far out`);
+      assert.equal(hitTest(table, index, { x: 200, y: 100 }, { scale: 1 })?.id, 'h', `${kind} as the whiteboard hits it`);
+    }
+  });
+
   test('the top-most item wins; a section inside is a weak hit; skipped items are passed through', () => {
     const section = item({ id: 's', type: 'section', x: 0, y: 0, w: 400, h: 300, aabb: { x: 0, y: -24, w: 400, h: 324 }, hit: { kind: 'section', title: { x: 0, y: -24, w: 120, h: 24 } } });
     const a = item({ id: 'a', x: 20, y: 20, parent: 's' });

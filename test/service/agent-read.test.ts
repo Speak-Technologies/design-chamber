@@ -176,6 +176,25 @@ test('dc read leaves the hand-edit ledger exactly as it was, and counts it', asy
   assert.equal((await stat(file)).mtimeMs, before.mtime);
 });
 
+test('dc read counts the hand changes waiting in the drawings ledger, with and without other hand edits', async (t) => {
+  const { tmp, root, dataDir } = await setup(t);
+  const drew = {
+    seq: 1, at: '2026-11-27T09:42:00.000Z', editId: 'e_abcdefgh03', kind: 'board', page: 'main', pageTitle: 'Main', added: [{ id: 'd_1', type: 'sticky', text: 'Bigger' }], addedMore: 0,
+    moved: 0, resized: 0, restyled: 0, text: [], textMore: 0, deleted: [], deletedMore: 0, pages: { added: [], renamed: [], deleted: [] }, imported: null,
+  };
+  await tmp.write('designs/pricing-page/.chamber/drawings-edits.json', { v: 1, seq: 1, dropped: 1, undo: [], ledger: [drew] });
+  const only = await read(root, dataDir, 'pricing-page');
+  assert.ok(only.ok);
+  if (!only.ok) return;
+  assert.deepEqual(only.answer.handEdits, { count: 2, kinds: ['drawings over the screens'] });
+  assert.match(formatReadText(only.answer), /2 [^\n]*drawings over the screens/);
+  const ledger = [{ seq: 1, at: '2026-11-27T09:40:00.000Z', editId: 'e_abcdefgh01', kind: 'text', file: 'screens/home.html', screen: 'Home', before: 'Hi', after: 'Hello' }];
+  await tmp.write('designs/pricing-page/.chamber/edits.json', { v: 1, seq: 1, dropped: 0, undo: [], ledger });
+  const both = await read(root, dataDir, 'pricing-page');
+  assert.ok(both.ok);
+  if (both.ok) assert.deepEqual(both.answer.handEdits, { count: 3, kinds: ['text on Home', 'drawings over the screens'] });
+});
+
 test('view.json: a fresh report names the design, screen, viewport and selection; a viewport the design lacks is dropped', async (t) => {
   const { tmp, root, dataDir } = await setup(t);
   await tmp.write('data/view.json', view('pricing-page'));
