@@ -63,8 +63,14 @@ test('in Chrome: a highlighted element narrowed with its frame leaves nothing to
   await writeFile(page, PAGE(doc.html));
   const cdp = await openCdp(chrome, checkBrowserArgs({ workDir: dir, platform: process.platform, isRoot: process.getuid?.() === 0, join: path.join }), { timeoutMs: 20_000 });
   t.after(() => cdp.close());
-  const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: pathToFileURL(page).href });
+  // Open blank and navigate once attached: a target created with the page's address can be asked while about:blank is
+  // still there, and the page replacing it takes the question's context with it.
+  const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
+  await cdp.send('Page.enable', {}, { sessionId });
+  const loaded = new Promise<void>((resolve) => cdp.on('Page.loadEventFired', () => resolve()));
+  await cdp.send('Page.navigate', { url: pathToFileURL(page).href }, { sessionId });
+  await loaded;
   const expression = "new Promise((done) => { const wait = setInterval(() => { const text = document.getElementById('out')?.textContent; if (text) { clearInterval(wait); done(text); } }, 50); })";
   const answer = await cdp.send<{ result: { value?: string } }>('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, { sessionId, timeoutMs: 30_000 });
   assert.ok(answer.result.value, 'the page reported');
