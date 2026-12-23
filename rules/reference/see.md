@@ -47,6 +47,10 @@ dc look --system <id> [<area>[/<entry id>] | screen:<id>]... [--width wide|narro
 
 Four targets and 12 pictures a call, each at most 1,600 px on a side (a model shrinks anything bigger), at most 6 tiles a target, never below half size. Past a limit look names the next `--from`. It stops after about 60 seconds. With no browser nothing can be pictured: it exits 2 and says so, with the command to run, such as `dc check shop --static` for the file checks.
 
+## Look again
+
+The check finds what is broken, not whether the design is good. Once it passes, open the pictures and judge them against the brief: one focal point should serve the brief, and anything not earning its place should go. Remove one thing, revise, look again at the same size, and say in one line what changed. This sits on top of the technical check, never instead of it.
+
 ## Examples
 
 - `dc look shop checkout --size phone`: the checkout screen at phone size.

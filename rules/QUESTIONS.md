@@ -67,6 +67,10 @@ When the brief leaves the look open (no project system, no preset), offer 2 to 3
 
 After the user picks, build the key screen of each chosen direction as sibling screens (`home-a`, `home-b`) only if they asked to compare; otherwise build the picked one. Never delete an alternate without asking.
 
+### Question the direction first
+
+Before you write HTML, ask whether the colours, type and layout you chose would fit any brief at all: would the same look suit a bank and a bakery? If so, revise the direction once and say why. This covers every type, and never overrides the user's words or the project's design rules.
+
 ## 6. First reply template
 
 ```
