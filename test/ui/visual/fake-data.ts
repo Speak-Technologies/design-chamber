@@ -20,6 +20,7 @@
 // the page's definition, so the page's empty state moves on the way the real one does. Other uploads (a system's
 // brand files) fall through to the fake they belong to.
 
+import { couldNotLoad } from '../../../src/shared/data/query/page.ts';
 import { applyDataEdits, parseDataEditOps } from '../../../src/shared/data/edit-ops.ts';
 import { dataAnchorWords } from '../../../src/shared/data/anchor.ts';
 import type { TypedComment } from '../../../src/shared/artifact-types.ts';
@@ -95,6 +96,8 @@ export type FakeDataHooks = {
   remove: (slug: string) => void;
   /** The agent takes one part off the page (a `files` event); its picture and results are gone from then on. */
   dropPart: (slug: string, part: string) => void;
+  /** These parts can't be drawn: their source, named `title`, has no rows loaded yet. The next query says so. */
+  unload: (slug: string, parts: string[], title: string) => void;
   /** The agent puts dropped parts back, in one save (a `files` event). */
   addParts: (slug: string, parts: string[]) => void;
   /** How many part pictures were drawn (`GET /data/:slug/parts/:part/picture`). */
@@ -714,7 +717,7 @@ const spendDefinition = (): DataJson =>
 // ---------------------------------------------------------------- the fake
 
 type QueryBody = { filters?: Record<string, unknown>; clicks?: { column: string; value: string }[]; parts?: string[]; view?: string; step?: string };
-type Page = { systemTokensCss?: string; title: string; definition: () => DataJson; results: () => PartResult[]; compute?: (body: QueryBody) => DataResultsResponse; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; /** Parts the agent took off the page (`dropPart`). */ droppedParts?: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
+type Page = { systemTokensCss?: string; title: string; definition: () => DataJson; results: () => PartResult[]; compute?: (body: QueryBody) => DataResultsResponse; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; /** Parts the agent took off the page (`dropPart`). */ droppedParts?: Set<string>; /** Parts whose source has no rows loaded (`unload`), by the source's name. */ unloaded?: { parts: Set<string>; title: string }; broken?: boolean; warnings?: { code: string; message: string }[] };
 
 /** A source as the Sources panel lists it. */
 const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
@@ -1011,6 +1014,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       }
       // As the service: no numbers for a part the page no longer has.
       all = all.filter((r) => !page.droppedParts?.has(r.part)).map((r) => afterChange(r, page.change));
+      const { unloaded } = page;
+      if (unloaded !== undefined) all = all.map((r) => (unloaded.parts.has(r.part) ? { ...r, state: 'empty', message: couldNotLoad(unloaded.title, "This data hasn't been loaded yet."), data: null } : r));
       const results = Array.isArray(body.parts) ? all.filter((r) => body.parts?.includes(r.part)) : all;
       return { results, formulas: [], filterOptions: {}, readAloud: slug === 'launch-story' ? readAloudFor(definitionOf(page), all, body.view, body.step) : [], rejected: [] };
     },
@@ -1546,6 +1551,10 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       createFailures = Math.max(0, n);
     },
     log: () => structuredClone(log),
+    unload: (slug, parts, title) => {
+      const page = pages.get(slug);
+      if (page !== undefined) page.unloaded = parts.length === 0 ? undefined : { parts: new Set(parts), title };
+    },
     dropPart: (slug, part) => {
       const page = pages.get(slug);
       if (page === undefined) return;

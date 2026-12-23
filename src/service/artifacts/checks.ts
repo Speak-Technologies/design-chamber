@@ -76,6 +76,11 @@ export const createItemChecks = (ctx: ServiceContext, deps: ItemChecksDeps = {})
     if (event.kind === 'added' || event.kind === 'removed' || event.kind === 'design' || event.kind === 'files') {
       memos.delete(event.slug);
       changedAt.set(event.slug, Date.now());
+    } else if (event.kind === 'data') {
+      // A data page's rows, approvals and runs are announced as `data`, not `files`: its findings are about them, and a
+      // picture made before new rows shows the old ones.
+      memos.delete(event.slug);
+      if (event.dataChange === 'rows') changedAt.set(event.slug, Date.now());
     }
   });
   ctx.onDispose(() => {

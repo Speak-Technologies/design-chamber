@@ -33,6 +33,15 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     const tag = `${s.name}-${s.theme}-data-states`;
     console.log(tag);
     const p = await open(s, STORE, tag);
+    // A card over a source that is loading for the first time: it says so and offers Stop, never a chat turn.
+    await p.host(`${FAKE}.data.unload(${JSON.stringify(STORE)}, ["revenue", "orders-count"], "Quotas"); true`);
+    await call(p, `sources(${JSON.stringify(STORE)}, [{ id: "quotas", title: "Quotas", kind: "agent", status: "refreshing" }])`);
+    const cards = () => p.guest('return [...doc.querySelectorAll(".dc-data-part[data-part=revenue], .dc-data-part[data-part=orders-count]")].map((c) => `${c.querySelector(".dc-data-part-message p")?.textContent}|${[...c.querySelectorAll(".dc-data-part-message button")].map((b) => b.textContent.trim()).join("+")}`).join(" ; ")');
+    await checkSoon(async () => (await cards()) === 'Loading Quotas…|Stop ; Loading Quotas…|Stop', `${tag}: a loading card says so and offers Stop`);
+    await p.shot(`${tag}-00-loading-card`);
+    await press(p, '.dc-data-part[data-part=revenue] button', 'Stop');
+    await checkSoon(async () => (await cards()).startsWith("Couldn't load Quotas"), `${tag}: Stop on the card ends the run (${await cards()})`);
+    await p.host(`${FAKE}.data.unload(${JSON.stringify(STORE)}, [], ""); true`);
     await call(p, `sources(${JSON.stringify(STORE)}, ${JSON.stringify([
       { id: 'quotas', title: 'Quotas', kind: 'agent', status: 'refreshing', acceptedAt: new Date().toISOString() },
       { id: 'costs', title: 'Costs', kind: 'agent', status: 'held', acceptedAt: new Date().toISOString() },

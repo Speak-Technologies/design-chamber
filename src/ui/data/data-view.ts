@@ -44,7 +44,7 @@ import { isBusy, startExport } from '../export/export-jobs.ts';
 import { mountExportNotices } from '../export/export-notices.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
-import { addedLine, lostRuns, pageChip, RESTARTED_LINE, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { addedLine, lostRuns, pageChip, RESTARTED_LINE, runOfSource, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
 import { openDuplicateSheet } from './duplicate-sheet.ts';
 import { DATA_EXPORT_FILTERED_ID, DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, dataExportScopeEntries, dataExportScopeNotes, exportTakesFilters, parseDataExportId, type DataExportChoice, type DataExportInput } from '../model/data-export-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
@@ -53,7 +53,7 @@ import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, refreshOnOpen, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partActionFor, partName, partLink, sourceNeedsAttention, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, loadingSourceOf, loadingWords, partActionFor, partName, partLink, sourceNeedsAttention, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
 import { chipsInUse, chipsOf, columnIndexOf, filterDefsOf, filtersSentence, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, stepChipsOf, valueFormulaOf, wholePageFilters, type FilterChip, type FilterOptions } from '../model/data-filters-model.ts';
 import { mountFilters } from './filters-bar.ts';
 import { openFormulaCard, type FormulaCard } from './formula-card.ts';
@@ -62,6 +62,7 @@ import { stepOwnFilters } from '../../shared/data/step-filters.ts';
 import type { ColumnType, FilterValue, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
 import type { ItemLink } from '../../guest/flows.ts';
+import { liveKinds } from './add-source.ts';
 import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
@@ -1050,6 +1051,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     else if (action === 'reset-filters') filters.reset();
     else if (action === 'show-rows') showPartRows(part);
     else if (action === 'review') openSources();
+    else if (action === 'stop' || action === 'stop-all') void stopLoading(part);
     else void continueChat();
   };
 
@@ -1222,12 +1224,34 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // ---------------------------------------------------------------- Story, Present and Read aloud (WP-D6)
   const noop = (): void => undefined;
+  /** The source a part waits on while it loads, and the run Stop would end: the same runs, and the same Stop, as Sources. */
+  const loadingOf = (part: PlannedPart): { title: string; run: ReturnType<typeof runOfSource> } | null => {
+    const source = loadingSourceOf(part, page?.datasets ?? [], page?.definition);
+    if (source === null) return null;
+    const stoppable = locked() === null && liveKinds[source.kind === 'web' ? 'web' : 'agent'];
+    return { title: source.title, run: stoppable ? runOfSource(page?.runs ?? [], source.id) : null };
+  };
   const partAction = (part: PlannedPart): PartAction | null => {
     const dataset = datasetOfPart(page?.definition, part.id);
     const status = dataset === null ? null : (page?.datasets.find((one) => one.id === dataset)?.status ?? null);
-    return partActionFor(part, status);
+    const loading = loadingOf(part);
+    return partActionFor(part, status, loading === null ? null : { stops: loading.run?.going ?? 0 });
   };
-  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, partAction, onAction, onMenu, onHint: showTip, onLink });
+  const partWords = (part: PlannedPart): string | null => {
+    const loading = loadingOf(part);
+    return loading === null ? null : loadingWords(loading.title);
+  };
+  const stopLoading = async (part: PlannedPart): Promise<void> => {
+    const running = loadingOf(part)?.run;
+    if (!running) return;
+    try {
+      await client.call('DELETE /data/:slug/refresh/:runId', { params: { slug, runId: running.run.id } });
+    } catch (error) {
+      toast('error', `Couldn’t stop the refresh. ${errorText(error)}`);
+    }
+    void load();
+  };
+  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, partAction, partWords, onAction, onMenu, onHint: showTip, onLink });
 
   /** The numbers as one list, the same array until they change (the Story view asks the service again for a new one). */
   let listedFor: Map<string, PartResult> | null = null;

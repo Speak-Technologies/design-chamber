@@ -3,13 +3,14 @@
 // tooltip and keyboard rules. Each test names what it protects; a changed rule turns one red.
 
 import assert from 'node:assert/strict';
+import { couldNotLoad } from '../../../src/shared/data/query/page.ts';
 import { test } from 'node:test';
 
 import type { DataTraceResponse } from '../../../src/shared/api.ts';
 import type { PlannedPart, ViewPlan } from '../../../src/shared/data/view-plan.ts';
 import type { TraceRef } from '../../../src/shared/data/types.ts';
 import { fallbackTable, FALLBACK_ROWS_MAX, resultNotes, sceneInputOf, textNodesOf } from '../../../src/ui/model/data-result-model.ts';
-import { dataLayoutOf, hostPaletteTokens, partActionFor, partAsOf, sourceNeedsAttention, partLink, partMenuEntries, partStateAction, viewStatus, changeAction } from '../../../src/ui/model/data-view-model.ts';
+import { dataLayoutOf, hostPaletteTokens, loadingSourceOf, loadingWords, partActionFor, partAsOf, sourceNeedsAttention, partLink, partMenuEntries, partStateAction, viewStatus, changeAction } from '../../../src/ui/model/data-view-model.ts';
 import { DATA_PART_REF_PATTERN } from '../../../src/shared/limits.ts';
 import { traceView, TRACE_SOURCE_LINES } from '../../../src/ui/model/data-trace-model.ts';
 import { pagesNeeded, rowsCaption, rowsWindow, ROW_HEIGHT } from '../../../src/ui/model/data-rows-model.ts';
@@ -216,6 +217,29 @@ test('a part says its own As of only when it is not the page’s', () => {
   assert.equal(partAsOf(part(), header), null);
   assert.equal(partAsOf(part({ asOf: 'As of 1 Dec 2026, 09:00' }), header), 'As of 1 Dec 2026, 09:00');
   assert.equal(partAsOf(part({ asOf: null }), header), null);
+});
+
+test('while its source loads, a card says so and offers Stop, never a chat turn', () => {
+  const datasets = [
+    { id: 'orders', title: 'Orders', status: 'refreshing' },
+    { id: 'by-region', title: 'By region', status: 'never-loaded' },
+    { id: 'targets', title: 'Targets', status: 'never-loaded' },
+  ] as const;
+  const definition = { datasets: [{ id: 'orders', source: { kind: 'agent' } }, { id: 'by-region', source: { kind: 'calc', from: 'orders' } }, { id: 'targets', source: { kind: 'saved' } }] };
+  const empty = (title: string) => part({ state: 'empty', message: couldNotLoad(title, "This data hasn't been loaded yet.") });
+  // The source itself, and a table worked out from it.
+  for (const title of ['Orders', 'By region']) assert.equal(loadingSourceOf(empty(title), datasets, definition)?.id, 'orders', title);
+  assert.equal(loadingSourceOf(empty('Targets'), datasets, definition), null);
+  assert.equal(loadingSourceOf(part({ state: 'ok' }), datasets, definition), null);
+  assert.equal(loadingSourceOf(empty('Orders'), datasets.map((one) => ({ ...one, status: 'failed' as const })), definition), null);
+  assert.equal(loadingWords('Orders'), 'Loading Orders…');
+  assert.equal(partActionFor(empty('Orders'), 'refreshing', { stops: 1 }), 'stop');
+  assert.equal(partActionFor(empty('Orders'), 'refreshing', { stops: 2 }), 'stop-all');
+  // Nothing to stop yet, or no Stop on this page: no action at all.
+  assert.equal(partActionFor(empty('Orders'), 'refreshing', { stops: 0 }), null);
+  assert.equal(partActionFor(empty('Orders'), 'refreshing'), null);
+  // A headline number over a formula names no dataset of its own.
+  assert.equal(partActionFor(empty('Orders'), null, { stops: 1 }), 'stop');
 });
 
 test('each state that is not ok gives at most one action, and the right one', () => {

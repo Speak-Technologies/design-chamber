@@ -46,6 +46,8 @@ export type PartCardDeps = {
   onAction: (part: PlannedPart, action: PartAction) => void;
   /** The action a part in its state offers; without it, the plan's own (`partStateAction`). */
   partAction?: (part: PlannedPart) => PartAction | null;
+  /** Words that stand in for the part's own message (its source is loading now); null keeps the message. */
+  partWords?: (part: PlannedPart) => string | null;
   onMenu: PartMenuHandler;
   /** Hand edits to the part (the dashboard only): its menu rows, and a double-click on its title or words. */
   editing?: PartEditing;
@@ -435,7 +437,7 @@ export const createPartCard = (first: PlannedPart, deps: PartCardDeps): PartCard
         pending = data;
         if (drawn === null || !shape.startsWith('scene:')) skeleton();
       }
-    } else message(part.message ?? 'Couldn’t draw this part.', deps.partAction === undefined ? partStateAction(part) : deps.partAction(part));
+    } else message(deps.partWords?.(part) ?? part.message ?? 'Couldn’t draw this part.', deps.partAction === undefined ? partStateAction(part) : deps.partAction(part));
     el.setAttribute('aria-busy', part.state === 'loading' || pending !== undefined ? 'true' : 'false');
     nameMarks();
     paintMenu();

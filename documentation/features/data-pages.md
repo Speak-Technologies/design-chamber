@@ -21,7 +21,8 @@ state by state, is in [pages/data-page.md](../pages/data-page.md).
   it is, or the groups in Other, then the dataset, the rows and filters, the formula, the source) and the rows behind
   it.
 - **Says what the last check found**: the Checks badge in the bar, the same one a design's viewer has, from the
-  service's checks routes for the data page (`dc check` writes them).
+  service's checks routes for the data page (`dc check` writes them). The findings are worked out again after rows
+  arrive from any source, and a rendering checked before new rows counts as out of date.
 - **Stays honest about what it shows**: the time the numbers are from, Stale when older numbers are on show, Not all
   shown when the engine left something out, and a plain sentence with one way forward for every state that is not a
   drawing.

@@ -221,8 +221,8 @@ export const runResultOf = (response: ChecksResponse, wall: string | null = null
 
 // ---- live updates ----
 
-const REFRESH_KINDS: ReadonlySet<string> = new Set(['files', 'design', 'checks', 'added']);
+const REFRESH_KINDS: ReadonlySet<string> = new Set(['files', 'design', 'checks', 'added', 'data']);
 
-/** Whether a change batch can change this design's checks: its own files, design.json or check results, a new design, a root change, or a reset. */
+/** Whether a change batch can change this item's checks: its own files, design.json, rows or check results, a new item, a root change, or a reset. */
 export const shouldRefetch = (batch: { reset: boolean; events: ReadonlyArray<{ slug: string | null; kind: string }> }, slug: string): boolean =>
   batch.reset || batch.events.some((event) => (event.slug === slug && REFRESH_KINDS.has(event.kind)) || event.kind === 'root');

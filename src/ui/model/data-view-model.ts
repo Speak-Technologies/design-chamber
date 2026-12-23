@@ -4,7 +4,9 @@
 
 import { chartPalette, systemTokensOfCss, type ChartPalette, type PaletteHostTokens } from '../../shared/data/scene/palette.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
-import type { DatasetStatus } from '../../shared/api.ts';
+import type { DatasetStatus, DatasetView } from '../../shared/api.ts';
+import { shownName } from '../../shared/data/formula/parse.ts';
+import { couldNotLoad } from '../../shared/data/query/page.ts';
 import type { TextNode } from '../../shared/data/types.ts';
 import type { PlannedPart, ViewPlan } from '../../shared/data/view-plan.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
@@ -91,7 +93,7 @@ export const viewStatus = (plan: ViewPlan): string => {
 /** A part's own As of, only when its data is from another time than the page's (the header says the page's). */
 export const partAsOf = (part: Pick<PlannedPart, 'asOf'>, header: ViewPlan['header']): string | null => (part.asOf !== null && part.asOf !== header.asOf ? part.asOf : null);
 
-export type PartAction = 'retry' | 'ask' | 'review' | 'reset-filters' | 'show-rows';
+export type PartAction = 'retry' | 'ask' | 'review' | 'reset-filters' | 'show-rows' | 'stop' | 'stop-all';
 
 export const PART_ACTION_LABEL: Record<PartAction, string> = {
   retry: 'Try again',
@@ -99,6 +101,8 @@ export const PART_ACTION_LABEL: Record<PartAction, string> = {
   review: 'Review',
   'reset-filters': 'Reset filters',
   'show-rows': 'Show rows',
+  stop: 'Stop',
+  'stop-all': 'Stop all',
 };
 
 /** The one action a part's state offers (spec "States"); null when it offers none (drawn, loading, gone, newer). */
@@ -123,9 +127,35 @@ const WAITS_FOR_THE_USER: ReadonlySet<DatasetStatus> = new Set(['never-loaded', 
 /** Whether the Sources button carries its dot for a source in this status. */
 export const sourceNeedsAttention = (status: DatasetStatus): boolean => WAITS_FOR_THE_USER.has(status) || status === 'failed' || status === 'unreadable' || status === 'held';
 
-/** A part whose source waits for the user offers the Sources sheet first, so a look costs no chat turn. */
-export const partActionFor = (part: Pick<PlannedPart, 'state'>, datasetStatus: DatasetStatus | null): PartAction | null =>
-  part.state === 'empty' && datasetStatus !== null && WAITS_FOR_THE_USER.has(datasetStatus) ? 'review' : partStateAction(part);
+/**
+ * The source being loaded now that a part can't be drawn without: the one its "Couldn't load …" names, or, for a
+ * table worked out from another, the one that comes from. A part names at most one dataset of its own, and a number
+ * over a formula none, so the message is what says which. data.json is untrusted.
+ */
+export const loadingSourceOf = <T extends Pick<DatasetView, 'id' | 'title' | 'status'>>(part: Pick<PlannedPart, 'state' | 'message'>, datasets: readonly T[], definition: unknown): T | null => {
+  if (part.state !== 'empty' || typeof part.message !== 'string') return null;
+  const written = (definition as { datasets?: unknown } | null | undefined)?.datasets;
+  const from = (id: string): unknown => (Array.isArray(written) ? (written as ({ id?: unknown; source?: { from?: unknown } } | null)[]).find((one) => one?.id === id)?.source?.from : undefined);
+  const named = datasets.find((one) => part.message?.startsWith(couldNotLoad(one.title, '').slice(0, -1)) === true);
+  const seen = new Set<string>();
+  for (let id: unknown = named?.id; typeof id === 'string' && !seen.has(id); id = from(id)) {
+    seen.add(id);
+    const at = datasets.find((one) => one.id === id);
+    if (at?.status === 'refreshing') return at;
+  }
+  return null;
+};
+
+export const loadingWords = (title: string): string => `Loading ${shownName(title)}…`;
+
+/**
+ * A part whose source waits for the user offers the Sources sheet first, so a look costs no chat turn. While the source
+ * loads, the only action is Stop, where Sources has it (`stops`: how many sources it would end, 0 for no Stop).
+ */
+export const partActionFor = (part: Pick<PlannedPart, 'state'>, datasetStatus: DatasetStatus | null, loading: { stops: number } | null = null): PartAction | null => {
+  if (part.state === 'empty' && (loading !== null || datasetStatus === 'refreshing')) return loading === null || loading.stops === 0 ? null : loading.stops > 1 ? 'stop-all' : 'stop';
+  return part.state === 'empty' && datasetStatus !== null && WAITS_FOR_THE_USER.has(datasetStatus) ? 'review' : partStateAction(part);
+};
 
 export type PartMenuId = 'trace' | 'formula' | 'show-rows' | 'copy-link';
 

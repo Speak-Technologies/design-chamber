@@ -301,7 +301,8 @@ test('a finished run is announced in words', () => {
 
 test('only changes to this design, a root change or a reset refetch the checks', () => {
   const batch = (events: Array<{ slug: string | null; kind: string }>, reset = false) => ({ reset, events });
-  for (const kind of ['files', 'design', 'checks', 'added']) assert.equal(shouldRefetch(batch([{ slug: 'a', kind }]), 'a'), true, kind);
+  // A data page's rows are announced as `data` events: its findings are about those rows.
+  for (const kind of ['files', 'design', 'checks', 'added', 'data']) assert.equal(shouldRefetch(batch([{ slug: 'a', kind }]), 'a'), true, kind);
   for (const kind of ['comments', 'thumb', 'versions', 'removed', 'loose']) assert.equal(shouldRefetch(batch([{ slug: 'a', kind }]), 'a'), false, kind);
   assert.equal(shouldRefetch(batch([{ slug: 'b', kind: 'files' }]), 'a'), false);
   assert.equal(shouldRefetch(batch([{ slug: null, kind: 'root' }]), 'a'), true);
