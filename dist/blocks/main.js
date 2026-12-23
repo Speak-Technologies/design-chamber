@@ -2491,6 +2491,9 @@ ${GUEST_UI_LOOK_CSS}`;
   var DATA_SNAPSHOT_BYTES_MAX = 30 * 1024 * 1024;
   var DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
   var DATA_APPROVAL_COUNTER_BYTES_MAX = 1024 * 1024;
+  var GUARD_HELD_BYTES_MAX = 1024 * 1024;
+  var GUARD_HELD_MS_MAX = 30 * 6e4;
+  var GUARD_QUIET_TURN_MS = 2 * 6e4;
 
   // src/shared/agent/context.ts
   var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });
@@ -2684,6 +2687,9 @@ ${GUEST_UI_LOOK_CSS}`;
     "POST /designs/:slug/references/undo": "P3",
     "POST /designs/:slug/references/told": "P3",
     "POST /capture-check": "P3",
+    // Watch the agent build (part 5); stubs until B3.
+    "GET /designs/:slug/kept": "WATCH",
+    "POST /designs/:slug/kept": "WATCH",
     "POST /artifacts": "P4L",
     "GET /designs/:slug/versions/:vid/layout": "P4L",
     "GET /systems/:id/review-updates": "P4L",
@@ -4925,7 +4931,7 @@ ${GUEST_UI_LOOK_CSS}`;
     // ---- Phase 4 Data (AD-D20, AD-D24): from the code and params only; the part's title travels in `detail` ----
     "data-definition": {
       severity: "warning",
-      sentence: (f) => f.params?.field === "step-filter" ? "A story step filters by a value the data doesn't take, so the step is drawn without it. Write the value exactly as the data has it, then check again." : "Part of data.json was skipped or can't be read. Fix data.json, then check again."
+      sentence: (f) => f.params?.field === "step-filter" ? "A story step filters by a value the data doesn't take, so the step is drawn without it. Write the value exactly as the data has it, then check again." : f.params?.field === "filter-default" ? "A filter starts on a value the data doesn't take, so the page is drawn without it. Write the default exactly as the data has it, then check again." : "Part of data.json was skipped or can't be read. Fix data.json, then check again."
     },
     "data-missing-dataset": { severity: "error", sentence: () => "Something on the page uses a dataset that isn't in data.json. Add it, or point it at one that is." },
     "data-missing-column": { severity: "error", sentence: () => "A part uses a column its dataset doesn't have. Use a column the dataset lists." },

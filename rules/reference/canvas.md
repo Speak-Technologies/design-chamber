@@ -48,8 +48,8 @@ Limits: 120 screens (40 on a wall), 20 walls, 8 viewports, 12 tweaks, 20 screens
 ## Write order
 
 1. Read the project's design rules and any `references/`, then settle the viewports (`reference/questions.md`).
-2. Choose the wall layout (section 7 above), then write design.json.
-3. Write tokens.css and DESIGN.md once, before the second screen, then each screen linking `../tokens.css`.
+2. Choose the wall layout (section 7 above), then write design.json with the full screen list.
+3. Write tokens.css and DESIGN.md once, before the second screen. Write one screen at a time in list order, linking `../tokens.css`. When new, save in 2 to 4 passes, each whole and valid. Small changes: one save. Never wait, split or slow down for show.
 4. Run the check, open the pictures, fix, check again.
 
 ## Layout

@@ -10981,6 +10981,11 @@ button.dc-sp-value:focus-visible {
 .dc-tool-row > .dc-wb-bottom {
   grid-row: 3;
 }
+/* The notices sit over the row on the page too: at the top of the wall they would cover the watch bar. */
+.dc-tool-row[data-layout='page'] .dc-wb-bottom .dc-wb-notices {
+  position: static;
+  transform: none;
+}
 /* While the drawings now are out of sight, nothing here changes them: a notice waits with its Undo until they are back. */
 .dc-tool-row[data-quiet] :is(.dc-wb-notices, .dc-wb-format, .dc-wb-tool, .dc-wb-toolbar > :not(.dc-wb-ask)) {
   display: none;
@@ -13291,6 +13296,34 @@ button.dc-data-fchip-main > svg:last-child:not(:first-child) {
 
 /* ---------------------------------------------------------------- the grid */
 
+/* Holds the scroll area (or the Story view) with the watch bar and the agent's pointer over it. */
+.dc-data-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* While the watch bar shows, the page starts below it: what a save brings first is at the top. */
+.dc-data-body[data-watch-room='true'] > .dc-data-scroll > .dc-data-grid {
+  margin-top: var(--dc-data-watch-room);
+}
+.dc-data-body[data-watch-room='true'] > .dc-story {
+  padding-top: var(--dc-data-watch-room);
+}
+/* A part the agent added that has not had its turn yet: its box only, out of reach (watch.ts). */
+.dc-data-part[data-watch='held'] {
+  visibility: hidden;
+}
+.dc-data-watch-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed color-mix(in srgb, var(--oc-muted) 60%, transparent);
+  border-radius: var(--dc-r-lg);
+  pointer-events: none;
+}
+
 .dc-data-scroll {
   position: relative;
   flex: 1 1 auto;
@@ -13835,6 +13868,12 @@ button.dc-data-fchip-main > svg:last-child:not(:first-child) {
 }
 .dc-data-rows-empty {
   color: var(--oc-muted);
+}
+
+@media (forced-colors: active) {
+  .dc-data-watch-box {
+    border-color: GrayText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -15572,6 +15611,133 @@ button.dc-data-fchip-main > svg:last-child:not(:first-child) {
     border: 1px solid ButtonBorder;
   }
 }
+/* ---- styles/kept.css ---- */
+/*
+ * "Kept 2 of your changes" (documentation/specs/phase-5-watch.md, task C4): the button under the watch bar and the
+ * lines of its drawer. The drawer itself is the kit's sheet, so it slides from its edge as every other one does.
+ */
+.dc-kept-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  max-width: 100%;
+  min-height: var(--dc-s5);
+  padding: var(--dc-s1) var(--dc-s2) var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--oc-border);
+  border-radius: 9999px;
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  color: var(--oc-elevated-fg);
+  font: 500 0.75rem/1.3 var(--oc-font);
+  text-align: left;
+  cursor: pointer;
+  animation: dc-kept-in var(--dc-motion-in-panel) var(--dc-ease-enter) backwards;
+}
+@keyframes dc-kept-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--dc-s2)));
+  }
+}
+.dc-kept-pill:hover {
+  background: color-mix(in srgb, var(--oc-elevated-fg) 7%, var(--oc-elevated));
+}
+.dc-kept-pill:focus-visible {
+  outline: 2px solid var(--oc-primary);
+  outline-offset: 2px;
+}
+.dc-kept-label {
+  min-width: 0;
+}
+.dc-kept-dot {
+  flex: none;
+  width: var(--dc-s2);
+  height: var(--dc-s2);
+  border-radius: 9999px;
+  background: var(--oc-success);
+}
+.dc-kept-pill[data-tone='warning'] .dc-kept-dot {
+  background: var(--oc-warning);
+}
+.dc-kept-chev {
+  display: inline-flex;
+  flex: none;
+  color: var(--oc-muted);
+}
+[data-dc-form='phone'] .dc-kept-pill {
+  min-height: var(--dc-touch);
+}
+
+.dc-kept-sheet .dc-sheet-body {
+  gap: var(--dc-s3);
+}
+.dc-kept-sheet .dc-sheet-body > * {
+  flex: none;
+}
+.dc-kept-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-kept-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: var(--dc-s3) 0;
+  border-top: 1px solid var(--dc-hair);
+}
+.dc-kept-line:focus-visible {
+  outline: 2px solid var(--oc-primary);
+  outline-offset: 2px;
+}
+.dc-kept-text,
+.dc-kept-note,
+.dc-kept-status {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.dc-kept-note {
+  color: var(--oc-muted);
+}
+.dc-kept-line[data-state='lost'] .dc-kept-text {
+  padding-left: var(--dc-s2);
+  border-left: 2px solid var(--oc-warning);
+}
+.dc-kept-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+.dc-kept-sheet .oc-sdk-btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+.dc-kept-sheet .oc-sdk-btn[aria-busy='true'] {
+  cursor: progress;
+}
+.dc-kept-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+}
+[data-dc-form='phone'] .dc-kept-sheet .oc-sdk-btn {
+  min-height: var(--dc-touch);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-kept-pill {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .dc-kept-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}
 /* ---- styles/library-types.css ---- */
 /*
  * Library types (Phase 4 V1): type marks on their plates, the Type column, the "Make something new" tile row, the
@@ -15815,10 +15981,6 @@ button.dc-data-fchip-main > svg:last-child:not(:first-child) {
   cursor: pointer;
   transition: border-color 120ms ease-out, background 120ms ease-out, transform 120ms ease-out;
 }
-/* The one name longer than a tile: shown whole, on a tile a little wider. */
-.dc-make-tile[data-type='blank-whiteboard'] {
-  width: 140px;
-}
 .dc-make-tile:hover {
   border-color: color-mix(in srgb, var(--oc-fg) 26%, transparent);
   background: color-mix(in oklab, var(--oc-sdk-raised-bg, var(--oc-bg)) 94%, var(--oc-fg));
@@ -15946,6 +16108,10 @@ button.dc-data-fchip-main > svg:last-child:not(:first-child) {
 /* ---- the New dialog's Something else: the fields that belong to a type step aside ---- */
 .dc-new-off {
   display: none !important;
+}
+/* The New dialog's footer has a third button on a whiteboard: it wraps under rather than running off a narrow window. */
+.dc-new-foot {
+  flex-wrap: wrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -19978,6 +20144,334 @@ details[data-dc-closing] > summary.dc-checks-group-title::before {
   line-height: 1.4;
   text-align: center;
   text-wrap: balance;
+}
+/* ---- styles/watch-canvas.css ---- */
+/*
+ * Watch the agent build on a canvas (documentation/specs/phase-5-watch.md, C2): a screen not reached yet keeps its
+ * placeholder, with nothing on it to press, and fades in once its frame is ready.
+ */
+.dc-board[data-held='true'] .dc-board-overlay {
+  visibility: hidden;
+}
+.dc-label[data-held='true'] :is(button, [role='button']) {
+  visibility: hidden;
+}
+.dc-board[data-arriving='true'][data-state='ready'] .dc-frame {
+  animation: dc-watch-arrive 400ms var(--dc-ease-enter) backwards;
+}
+@keyframes dc-watch-arrive {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-board[data-arriving='true'][data-state='ready'] .dc-frame {
+    animation: none;
+  }
+}
+/* ---- styles/watch.css ---- */
+/*
+ * Watch the agent build (documentation/specs/phase-5-watch.md): the build strip with playback controls, the agent's
+ * pointer and the ring on what it has just added. The pill is the strip's own (`.dc-build`, styles.css); only what the
+ * strip does not have is here. A view with something of its own at the top of the wall sets --dc-watch-top.
+ */
+.dc-watch {
+  position: absolute;
+  z-index: 1;
+  top: var(--dc-watch-top, var(--dc-s2));
+  right: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--dc-s1);
+  pointer-events: none;
+}
+.dc-watch > .dc-build:not([data-phase='hidden']) {
+  position: relative;
+  top: 0;
+  overflow: hidden;
+  height: calc(var(--dc-s6) + var(--dc-s1));
+  /* The strip's 760px and the room the controls take. */
+  max-width: min(860px, calc(100% - 2 * var(--dc-s4)));
+  margin-inline: 0;
+  animation: dc-watch-in var(--dc-motion-in-panel) var(--dc-ease-enter) backwards;
+}
+@keyframes dc-watch-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--dc-s3)));
+  }
+}
+.dc-watch > .dc-build[data-compact='true']:not([data-phase='hidden']) {
+  height: var(--dc-s6);
+  max-width: calc(100% - 2 * var(--dc-s2));
+}
+.dc-watch [hidden] {
+  display: none;
+}
+
+/* The count drops to a second line, out of sight, before the words are cut. */
+.dc-watch-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--dc-s2);
+  min-width: 0;
+  height: 1.3em;
+  overflow: hidden;
+}
+.dc-watch-words > .dc-build-text {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.dc-watch-count {
+  flex: none;
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--oc-muted);
+}
+/* While something plays the words change every second: the bar keeps its width, so its buttons stay put. */
+.dc-build:is([data-mode='playing'], [data-mode='paused']) :is(.dc-build-main, .dc-watch-words) {
+  flex: 1 1 auto;
+}
+.dc-build:is([data-mode='playing'], [data-mode='paused']):not([data-compact='true']) .dc-build-main {
+  flex: 0 1 auto;
+  width: 22rem;
+}
+.dc-build[data-compact='true']:is([data-mode='playing'], [data-mode='paused']) {
+  width: 100%;
+}
+.dc-build[data-mode='playing'] .dc-build-text {
+  font-weight: 500;
+}
+.dc-watch .dc-build:is([data-mode='paused'], [data-mode='off']) .dc-build-dot {
+  animation: none;
+  background: var(--oc-muted);
+}
+
+.dc-watch-controls {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dc-s1);
+  margin-right: calc(-1 * var(--dc-s1));
+}
+.dc-watch-speed {
+  display: inline-flex;
+}
+/* Pause and Play take the same room. */
+.dc-watch :is([data-watch-control='pause'], [data-watch-control='play']) {
+  min-width: 4.75rem;
+}
+.dc-build:not([data-compact='true']) [data-watch-control='dismiss'] svg {
+  display: none;
+}
+/* The short bar: these are their icons, named by aria-label. */
+.dc-build[data-compact='true'] :is([data-watch-control='open-chat'], [data-watch-control='dismiss'], [data-watch-control='pause'], [data-watch-control='play']) {
+  min-width: 0;
+  width: var(--dc-s5);
+  height: var(--dc-s5);
+  padding: 0;
+  justify-content: center;
+}
+.dc-build[data-compact='true'] :is([data-watch-control='open-chat'], [data-watch-control='dismiss'], [data-watch-control='pause'], [data-watch-control='play']) .dc-btn-label {
+  display: none;
+}
+
+.dc-watch-progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+}
+.dc-watch-line {
+  display: block;
+  height: 100%;
+  background: var(--oc-primary);
+  transform-origin: left;
+  transition: transform 240ms var(--dc-ease-enter);
+}
+.dc-build[data-mode='paused'] .dc-watch-line {
+  background: var(--oc-muted);
+}
+
+/* What hangs under the bar ("Kept 2 of your changes"). */
+.dc-watch-slot {
+  max-width: calc(100% - 2 * var(--dc-s2));
+  pointer-events: auto;
+}
+
+/* A phone: the rail's bar with room for a finger. */
+[data-dc-form='phone'] .dc-watch > .dc-build:not([data-phase='hidden']) {
+  height: calc(var(--dc-touch) + 2px);
+}
+[data-dc-form='phone'] .dc-watch .dc-build :is(.dc-iconbtn, .oc-sdk-btn) {
+  min-width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+/* At that height an outline would fill the bar. */
+[data-dc-form='phone'] .dc-watch .dc-build .oc-sdk-btn {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ------------------------------------------------------------------ the pointer, the ring and the button at the edge */
+
+.dc-agent-layer,
+.dc-agent-drawn,
+.dc-agent-rings {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dc-agent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: 1;
+  transition: opacity var(--dc-motion-in-panel) ease-out;
+  will-change: transform;
+}
+.dc-agent[data-shown='false'] {
+  opacity: 0;
+}
+.dc-agent-mover {
+  position: relative;
+}
+.dc-agent-mover > svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: var(--oc-primary);
+  stroke: var(--oc-bg);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.dc-agent-label {
+  position: absolute;
+  top: var(--dc-s4);
+  left: var(--dc-s4);
+  padding: 1px var(--dc-s2);
+  border-radius: 9999px;
+  background: var(--oc-primary);
+  color: var(--oc-primary-fg);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.dc-agent-ring {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--dc-r);
+  box-shadow:
+    0 0 0 2px var(--oc-primary),
+    0 0 var(--dc-s5) var(--dc-s1) color-mix(in srgb, var(--oc-primary) 35%, transparent);
+  animation: dc-agent-ring 2s ease-in-out both;
+}
+@keyframes dc-agent-ring {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  45% {
+    opacity: 1;
+  }
+}
+.dc-agent-layer > .dc-agent-edge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  height: var(--dc-s5);
+  padding: 0 var(--dc-s2);
+  border: 0;
+  border-radius: 9999px;
+  background: var(--oc-primary);
+  color: var(--oc-primary-fg);
+  font: 600 0.75rem/1.3 var(--oc-font);
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  animation: dc-agent-edge-in var(--dc-motion-in-panel) ease-out backwards;
+}
+@keyframes dc-agent-edge-in {
+  from {
+    opacity: 0;
+  }
+}
+.dc-agent-layer > .dc-agent-edge[hidden] {
+  display: none;
+}
+.dc-agent-edge:focus-visible {
+  outline: 2px solid var(--oc-fg);
+  outline-offset: 2px;
+}
+.dc-agent-edge[data-side='right'] svg {
+  order: 1;
+  transform: rotate(90deg);
+}
+.dc-agent-edge[data-side='bottom'] svg {
+  transform: rotate(180deg);
+}
+.dc-agent-edge[data-side='left'] svg {
+  transform: rotate(-90deg);
+}
+[data-dc-pointer='coarse'] .dc-agent-layer > .dc-agent-edge {
+  height: var(--dc-touch);
+  padding: 0 var(--dc-s4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-watch > .dc-build:not([data-phase='hidden']),
+  .dc-agent-ring,
+  .dc-agent-layer > .dc-agent-edge {
+    animation: none;
+  }
+  .dc-watch-line,
+  .dc-agent {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .dc-watch-line {
+    background: Highlight;
+  }
+  .dc-watch .dc-build-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+  .dc-agent-mover > svg {
+    fill: Highlight;
+    stroke: Canvas;
+  }
+  .dc-app .dc-watch-speed .oc-sdk-btn[aria-pressed='true'],
+  .dc-agent-label,
+  .dc-agent-layer > .dc-agent-edge {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .dc-agent-ring {
+    box-shadow: none;
+    outline: 2px solid Highlight;
+  }
+}
+
+/* A whiteboard's page notices sit under the bar's place. While the agent works they sit above the toolbar, as in the
+   rail, so they cover neither the top of the board nor the bar and what hangs under it (whiteboard/watch.ts). */
+.dc-wb-stage[data-watch-room='true'] .dc-wb-chrome[data-layout='page'] .dc-wb-notices {
+  top: auto;
+  bottom: var(--dc-s2);
 }
 /* ---- styles/whiteboard-diagram.css ---- */
 /* Insert → Diagram or outline, and the menu a pasted diagram opens (whiteboard/diagram-paste.ts). */

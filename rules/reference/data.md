@@ -51,7 +51,7 @@ Sources:
 
 ## Write order
 
-1. artifact.json, then the user's file in sources/, then data.json whole, in one write.
+1. artifact.json, then the user's file in sources/, then data.json. When making something new, save in 2 to 4 passes, each one whole and valid: headline numbers with the full layout, then charts, then tables. Add with an edit, don't rewrite the file. Small changes: one save. Never wait, split or slow down just for show.
 2. Get the data:
    - From a file: copy it into sources/ keeping its name, read the first rows (delimiter, header, decimal comma, date order) and type every column.
 [data-agent]    - From a database or tool: use only tools that read. Query only what the parts need, grouped past a few thousand rows, run it here with your own tool, put the exact text you ran in the source's query and write the rows. Never ask for a password or key.

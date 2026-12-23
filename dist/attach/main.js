@@ -2396,6 +2396,9 @@ ${GUEST_UI_LOOK_CSS}`;
   var DATA_SNAPSHOT_BYTES_MAX = 30 * 1024 * 1024;
   var DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
   var DATA_APPROVAL_COUNTER_BYTES_MAX = 1024 * 1024;
+  var GUARD_HELD_BYTES_MAX = 1024 * 1024;
+  var GUARD_HELD_MS_MAX = 30 * 6e4;
+  var GUARD_QUIET_TURN_MS = 2 * 6e4;
 
   // src/shared/agent/context.ts
   var VIEWPORT_TABLET = Object.freeze({ id: "tablet", label: "Tablet", width: 834, height: 1194 });
@@ -2583,6 +2586,9 @@ ${GUEST_UI_LOOK_CSS}`;
     "POST /designs/:slug/references/undo": "P3",
     "POST /designs/:slug/references/told": "P3",
     "POST /capture-check": "P3",
+    // Watch the agent build (part 5); stubs until B3.
+    "GET /designs/:slug/kept": "WATCH",
+    "POST /designs/:slug/kept": "WATCH",
     "POST /artifacts": "P4L",
     "GET /designs/:slug/versions/:vid/layout": "P4L",
     "GET /systems/:id/review-updates": "P4L",
