@@ -41,7 +41,7 @@ window.__log = [];
 addEventListener('message', (e) => { if (e.data && 'log' in e.data) window.__log.push(e.data.log); });
 </script></body></html>`;
 
-type Entry = { frame?: string; direction?: string; design?: { test: string; left?: number } };
+type Entry = { frame?: string; direction?: string; design?: { test: string; left?: number; type?: string; at?: number } };
 
 const bundle = async (): Promise<string> => {
   const common: BuildOptions & { write: false } = { bundle: true, format: 'iife', platform: 'browser', target: ['es2020'], write: false, logLevel: 'silent', legalComments: 'none' };
@@ -98,14 +98,19 @@ test('present e2e: a touch swipe moves the stage and never navigates the page hi
         await sleep(50);
       }
     };
-    /** A real one-finger swipe: start, eight moves over about 120 ms, end (well inside PRESENT_SWIPE_MAX_MS). */
+    /**
+     * A real one-finger swipe: start, eight moves, end. Each touch carries the time the finger made it, 15 ms apart
+     * (135 ms in all, well inside PRESENT_SWIPE_MAX_MS): every send waits for the page's answer, so on a slow machine
+     * the time between the answers would otherwise pass for a slow finger.
+     */
     const swipe = async (x0: number, y0: number, x1: number, y1: number): Promise<void> => {
-      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }] });
+      const began = Date.now() / 1000;
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y: y0 }], timestamp: began });
       for (let i = 1; i <= 8; i++) {
-        await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + ((x1 - x0) * i) / 8, y: y0 + ((y1 - y0) * i) / 8 }] });
+        await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + ((x1 - x0) * i) / 8, y: y0 + ((y1 - y0) * i) / 8 }], timestamp: began + i * 0.015 });
         await sleep(10);
       }
-      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: began + 0.135 });
       await sleep(900);
     };
     const swipes = (entries: Entry[]): string[] => entries.flatMap((entry) => (entry.frame === 'swipe' && entry.direction ? [entry.direction] : []));

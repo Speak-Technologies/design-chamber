@@ -21,10 +21,11 @@ export const testBrowserFlags = (): string[] => (process.platform === 'linux' &&
 /**
  * A thumbnail of the 1280×800 laptop viewport: 320×200 (THUMB_WIDTH). Chromium on Linux clamps
  * --force-device-scale-factor at 0.5 (measured: Chromium 156, Fedora 44), so there it is 640×400.
+ * Chrome on macOS gives the same 640×400 (measured on the macos-26 CI image).
  */
 export const isLaptopThumbSize = (size: { width?: number; height?: number } | null): boolean =>
   size !== null &&
-  ((size.width === 320 && size.height === 200) || (process.platform === 'linux' && size.width === 640 && size.height === 400));
+  ((size.width === 320 && size.height === 200) || ((process.platform === 'linux' || process.platform === 'darwin') && size.width === 640 && size.height === 400));
 
 export const chromeOrSkip = (t: TestContext): string | null => {
   const browser = findTestBrowser();
