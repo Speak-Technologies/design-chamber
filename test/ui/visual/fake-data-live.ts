@@ -64,6 +64,7 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
   const getPage = handlers['GET /data/:slug'];
   const addFile = handlers['POST /data/:slug/sources'];
   const freeUpload = handlers['DELETE /uploads/:id'];
+  const previewFile = handlers['POST /data/:slug/sources/preview'];
   const pageOf = async (req: Req): Promise<DataPageResponse> => ({ ...live.overlay((await getPage?.(req)) as DataPageResponse), settings: settingsOf(req.params.slug ?? '') });
   handlers['GET /data/:slug'] = pageOf;
   handlers['PATCH /data/:slug/settings'] = (req) => {
@@ -87,9 +88,10 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
   handlers['POST /data/:slug/sources/preview'] = async (req) => {
     const body = req.body as DataPreviewBody;
     if (body.web === undefined) {
-      log.reads.push(body.read);
+      // A fetched answer is read again here; a file upload or a page's own source is the data fake's, as in the service.
       const kept = texts.get(body.uploadId ?? '');
-      if (kept === undefined) throw new ServiceError('not-found', 'That answer is gone. Preview the address again.');
+      if (kept === undefined) return previewFile?.(req);
+      log.reads.push(body.read);
       return read(kept.text, kept.format, body.read ?? {});
     }
     log.fetched.push(body.web);
