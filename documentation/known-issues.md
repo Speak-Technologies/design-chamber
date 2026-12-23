@@ -2557,3 +2557,21 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** it needs the held table to outlive its removal, for a case with four steps in one turn
 **Fix prompt:**
 > In Design Chamber's `src/service/guard/board-adapter.ts`, when `fold` drops a table's want because the user removed the table or its page, keep the values the user had taken out of it on the `gone` want. When the table is added back in the same turn, pass them on, and in `meetTable` answer `lost` when the agent's reshaped table holds one of them. Prove it with a test in `board-adapter.test.ts`.
+
+### KI-594: Behind a link, a folder inside the designs folder can be treated as a project
+🟣 Minor · found 2026-12-23 (linked-folder pass after the data merge) · `src/service/folders.ts:148`, `src/service/instructions.ts:130` and `:141`, `src/service/discovery.ts:436` and `:526` · owner: backend-developer
+**What:** these check "is this project path inside the designs folder" with the designs folder as written. When one of the two paths goes through a link or a Windows short name and the other does not, the answer is no.
+**Who:** someone whose designs folder is reached through a link · **Seen:** silent
+**Happens:** a chat or a pinned design system names a folder inside the designs folder by its other path · edge case · **Effect:** that folder is taken for a project: its files can be read as project design rules, a design system instruction can be written for it, and it can be saved as a library folder's project
+**Why not fixed now:** older code, and it only matters behind a link
+**Fix prompt:**
+> In Design Chamber, make the "inside the designs folder" checks in `src/service/folders.ts` (`normalizeProjectDirectory`), `src/service/instructions.ts` (both loops over pinned and owned systems) and `src/service/discovery.ts` (the project check and `insideDesigns`) compare a resolved path with a resolved path, using `realUserFolder` from `src/service/paths.ts` on both sides. Keep what is stored and used as a key as written. `normalizeProjectDirectory` is synchronous, so resolve in its callers or change them with it. Write the failing tests first with `linkTo` from `test/helpers/tmp-root.ts`. Run the four gates.
+
+### KI-595: At 1000 px wide the canvas minimap covers the end of "Ask the agent"
+🟣 Minor · found 2026-12-23 (watch canvas screenshots) · `src/ui/styles/canvas-tools.css`, `src/ui/wall/minimap.ts` · owner: ui-ux-developer
+**What:** on the full-screen canvas the minimap sits over the right end of the bottom toolbar.
+**Who:** anyone with a window about 1000 px wide · **Seen:** visible
+**Happens:** open a canvas on the full page at 1000 px while the minimap shows · common at that width · **Effect:** the end of the "Ask the agent" button is hidden under the minimap
+**Why not fixed now:** not part of the watch work, and the button can still be read and pressed on its left part
+**Fix prompt:**
+> In Design Chamber's full-screen canvas, at 1000 px wide the minimap (`src/ui/wall/minimap.ts`) covers the end of the toolbar's "Ask the agent" button. In `src/ui/styles/canvas-tools.css`, keep the minimap clear of the tool row on the page, the way the rail rules there already lift or hide it, so no part of the toolbar is under it between 900 and 1200 px. Extend the `canvas-tools` scenario with an `elementFromPoint` check on the button's right end at 1000 px, seen failing first. Run the four gates.
