@@ -68,7 +68,7 @@ const codeSpans = (text: string): string[] => [...text.matchAll(/```(?:json)?\n(
 
 describe('reference/data.md: size, outline and words', () => {
   test('the raw source with its markers, the doc for a build with every source and the doc for this build all fit DATA_GUIDE_TEXT_MAX', () => {
-    // Mutation: add text until the raw doc is over 10,000 characters.
+    // Mutation: add text until the raw doc is over 10,400 characters.
     assert.ok(raw.length <= DATA_GUIDE_TEXT_MAX, `raw ${raw.length} characters; the cap is ${DATA_GUIDE_TEXT_MAX}`);
     assert.ok(full.length <= DATA_GUIDE_TEXT_MAX, `every source shipped: ${full.length}`);
     assert.ok(d1.length <= DATA_GUIDE_TEXT_MAX, `this build: ${d1.length}`);
@@ -129,7 +129,7 @@ describe('reference/data.md: size, outline and words', () => {
     }
   });
 
-  test('the doc for this build names no source this build cannot run: no web address, no query, no incoming/, no approval, no refresh chat', () => {
+  test('a doc built without web and agent names neither: no web address, no query, no incoming/, no approval, no refresh chat', () => {
     for (const word of ['"kind":"web"', '"kind":"agent"', 'incoming/', 'Approval', 'approve', 'Refresh: <title>', 'queryHash', 'rows@1', 'a database or tool']) assert.ok(!d1.includes(word), `${word} is not in the doc for this build`);
     for (const word of ['"kind":"web"', '"kind":"agent"', 'incoming/', 'Approval', 'queryHash', 'rows@1']) assert.ok(full.includes(word), `${word} is in the doc once those sources ship`);
   });
@@ -166,18 +166,17 @@ describe('reference/data.md: every name it uses is one the code has, and the cod
   test('the source kinds it shows are in the parser, and a build names only the kinds it ships', () => {
     const kindsIn = (text: string): string[] => [...new Set([...section(text, 'Sources:').matchAll(/"kind":"([a-z]+)"/g)].map((match) => match[1] ?? ''))].sort();
     assert.deepEqual(kindsIn(full), [...SOURCE_KINDS].sort(), 'with every source shipped the doc shows every kind the parser has');
-    assert.deepEqual(kindsIn(d1), [...DATA_SOURCE_KINDS_SHIPPED].sort(), 'this build shows the kinds it ships');
-    for (const kind of kindsIn(d1)) assert.ok((DATA_SOURCE_KINDS_SHIPPED as readonly string[]).includes(kind), `${kind} is shipped`);
+    assert.deepEqual(kindsIn(d1), ['calc', 'file', 'saved'], 'without web and agent their lines are taken out');
     // The real shipped list decides what the build's own doc says (the same call the build step makes).
     const shipped = shippedTypesOf(typesWith(true), DATA_SOURCE_KINDS_SHIPPED);
-    assert.deepEqual(kindsIn(as(shipped)), kindsIn(d1));
+    assert.deepEqual(kindsIn(as(shipped)), [...DATA_SOURCE_KINDS_SHIPPED].sort(), 'this build shows the kinds it ships');
   });
 
   test('every field it names (a quoted key or a word it lists) is a word in the parser, the types or the rows reader', async () => {
     const vocabulary = (await Promise.all(['data-json.ts', 'types.ts', 'rows.ts'].map((file) => readFile(path.join(ROOT, 'src', 'shared', 'data', file), 'utf8')))).join('\n');
     const words = new Set(vocabulary.match(/[A-Za-z][A-Za-z0-9-]*/g));
     // Words in an example the doc shows (ids, values, a currency), not names of the format.
-    const EXAMPLE_VALUES = new Set(['orders', 'Orders', 'region', 'Region', 'amount', 'EUR', 'revenue', 'Revenue', 'by-week', 'paid', 's1', 'EU', 'a', 'b', 'rev', 'US', 'orders']);
+    const EXAMPLE_VALUES = new Set(['orders', 'Orders', 'region', 'Region', 'amount', 'EUR', 'revenue', 'Revenue', 'by-week', 'paid', 's1', 'EU', 'a', 'b', 'rev', 'US', 'orders', 'since']);
     const quoted = new Set([...full.matchAll(/\\?"([A-Za-z][A-Za-z0-9_-]*)\\?"/g)].map((match) => match[1] ?? ''));
     assert.ok(quoted.size > 60, `${quoted.size} quoted words`);
     for (const word of quoted) assert.ok(EXAMPLE_VALUES.has(word) || words.has(word), `"${word}" is in the code (or add it here when it is only an example value)`);
@@ -406,9 +405,10 @@ describe('what ships when data ships (the real build steps, a scratch dist, both
     assert.ok(!skillOff.includes('data.md') && !skillOff.includes('/data'), 'SKILL.md names no data doc and no /data');
 
     const on = tmp.at('on');
-    await buildDesignChamberSkill({ packageRoot: ROOT, distDir: on, types: only(true), dataSources: [...DATA_SOURCE_KINDS_SHIPPED] });
+    // No `dataSources`, as `scripts/build.mjs` calls it: the default has to be what this build ships.
+    await buildDesignChamberSkill({ packageRoot: ROOT, distDir: on, types: only(true) });
     assert.deepEqual(await buildExamples({ packageRoot: ROOT, distDir: on, types: only(true) }), ['canvas-flow', 'data-kpi', 'deck', 'page-landing']);
-    assert.equal(await readFile(path.join(skillAt(on), 'reference', 'data.md'), 'utf8'), d1, 'the doc for this build, word for word');
+    assert.equal(await readFile(path.join(skillAt(on), 'reference', 'data.md'), 'utf8'), full, 'the doc for this build, word for word');
     assert.equal(await readFile(path.join(skillAt(on), 'reference', 'data-show.md'), 'utf8'), show);
     assert.equal(await readFile(path.join(skillAt(on), 'examples', 'data-kpi', 'sources', 'orders.csv'), 'utf8'), await readFile(path.join(EXAMPLE, 'sources', 'orders.csv'), 'utf8'));
     const skillOn = await readFile(path.join(skillAt(on), 'SKILL.md'), 'utf8');

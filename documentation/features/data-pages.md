@@ -3,7 +3,7 @@
 Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`): the library lists and makes them
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
-the agent (live data) are Phase 5: built, and off until those source kinds are switched on
+the agent (live data) are Phase 5: built and switched on
 ([data-sources-and-refresh.md](data-sources-and-refresh.md)). Filters, saved-row editing, hand edits, comments and XLSX
 import (Phase 5, owner, 2026-12-21) are built. The exports (PNG, PDF, a single
 file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are

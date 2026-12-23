@@ -15,7 +15,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 
 import type { LookPart } from '../../../src/shared/artifact-types.ts';
-import { parseCheckReportText } from '../../../src/shared/checks.ts';
+import { parseCheckReportText, severityOf } from '../../../src/shared/checks.ts';
 import { DATA_CHECK_STAND_IN_TOKENS } from '../../../src/shared/data/chrome-tokens.ts';
 import { planDataView, planFingerprint } from '../../../src/shared/data/view-plan.ts';
 import { DATA_CHECK_PNGS_MAX, DATA_CHECK_RENDER_BUDGET_MS, DATA_STORY_STEPS_MAX, LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
@@ -312,6 +312,17 @@ describe('static', () => {
     const stale = findings.find((one) => one.code === 'data-stale');
     assert.equal(stale?.params?.field, 'failed');
     assert.ok(stale?.detail?.startsWith('Orders'));
+  });
+
+  test('a live source the user has not approved is a note that says which', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = definitionWith();
+    const rates = { id: 'rates', title: 'Rates', columns: [{ name: 'rate', type: 'number' }], source: { kind: 'web', url: 'https://example.com/rates.csv', format: 'csv' } };
+    const dir = await writePage(tmp, { ...definition, datasets: [...definition.datasets, rates] });
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const waiting = findings.filter((one) => one.code === 'data-stale' && one.params?.field === 'unapproved');
+    assert.deepEqual(waiting.map((one) => one.detail), ['Rates: not approved yet']);
+    assert.equal(severityOf('data-stale', { field: 'unapproved' }), 'info');
   });
 
   test('more than five of one code at one view and width: five and an "and N more" at that same place', async (t) => {

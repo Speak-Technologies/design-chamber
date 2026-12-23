@@ -2,7 +2,7 @@
 
 **What it does:** a data page can get rows from a web address, or from a query the user's own agent runs. Neither runs
 until the user has read it word for word and approved it. This page describes what is built so far: approvals,
-refreshing web addresses, asking the agent through the refresh chat, reading the rows it writes, and held rows. None of these sources is offered until its kind is switched on in this build.
+refreshing web addresses, asking the agent through the refresh chat, reading the rows it writes, and held rows. Web addresses and queries through the agent are both switched on (`DATA_SOURCE_KINDS_SHIPPED`).
 
 ## Approving a source
 - **What is approved.** The exact query and its tool and language, or the exact address, format and JSON path, with every
@@ -212,8 +212,7 @@ a source's card in the [Sources panel](../pages/data-page.md) opens it.
 - **Refresh now** is ticked to start with. It loads the web addresses just approved.
 
 ## Adding a web address by hand
-Off until web addresses ship (`DATA_SOURCE_KINDS_SHIPPED`); the Sources panel then says **Add source…** instead of **Add
-file…**. It asks which kind: a file, or a public web address. **Through your agent** joins them when that ships.
+In the Sources panel, **Add source…** asks which kind: a file, a public web address, or **Through your agent**.
 
 1. Type the address. The format is taken from it and can be changed; JSON also asks where the rows are.
 2. The sheet shows exactly what will be fetched. That text is what is hashed and sent. A name in another alphabet reads as

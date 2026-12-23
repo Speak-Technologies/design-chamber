@@ -42,6 +42,7 @@ Sources:
 - File: `{"kind":"file","path":"sources/x.csv"}`, with "jsonPath" (dotted, to the rows) for nested JSON. Delimiter, header, decimal mark and date order are guessed; fix a wrong guess with `"read":{"delimiter":";","decimal":",","dateOrder":"dmy"}`.
 [data-web] - Web address: `{"kind":"web","url":"https://...","format":"csv"}`. Public addresses only.
 [data-agent] - Through you: `{"kind":"agent","tool":"<your tool>","language":"sql","query":"<the exact query>"}`; language is sql, tool or script.
+[data-agent]   A value that changes goes in the query source's `"params":[{"name":"since","type":"date","default":"2026-01-01"}]` (date, number, text, or choice with "choices"), passed to your tool as a parameter, never pasted into the text. A default is part of what the user approves, and a certified query (one the project lists) still needs approval.
 - Saved rows: `{"kind":"saved"}` with the columns listed.
 - Calculation: `{"kind":"calc","from":"orders","where":"status = \"paid\"","groupBy":[{"column":"date","bucket":"week"}],"measures":[{"name":"revenue","expr":"sum(amount)"}],"sort":{"by":"revenue","dir":"desc"},"limit":8}`, with `"columns":[]`. Filters on `from` apply first.
 

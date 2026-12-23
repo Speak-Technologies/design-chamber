@@ -158,6 +158,7 @@ export const buildDesignChamberSkill = async ({ packageRoot, distDir, types, dat
     typeDocOutlineProblem,
   } = await import('../src/shared/agent/skill-doc.ts');
   const { shippedTypesOf } = await import('../src/shared/agent/type-filter.ts');
+  const { DATA_SOURCE_KINDS_SHIPPED } = await import('../src/shared/data/types.ts');
   const { parsePreset } = await import('../src/shared/agent/presets.ts');
   const { SKILL_NAME } = await import('../src/shared/agent/guide.ts');
   const rules = (...parts) => path.join(packageRoot, 'rules', ...parts);
@@ -182,7 +183,7 @@ export const buildDesignChamberSkill = async ({ packageRoot, distDir, types, dat
   const waysOut = await readRule('WAYS-OUT.md');
   const chooser = await readRule('CHOOSER.md');
   const reference = await readTypeReference(packageRoot);
-  const shipped = shippedTypesOf(types, dataSources);
+  const shipped = shippedTypesOf(types, dataSources ?? DATA_SOURCE_KINDS_SHIPPED);
 
   let skill;
   let references;

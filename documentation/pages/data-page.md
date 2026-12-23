@@ -10,7 +10,7 @@ and on a phone. What a data page is and the rules it keeps are in [Data pages](.
 and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). A build from before that
 release shows a data folder as a card from a newer Design Chamber and refuses its routes with 409. The visual harness
 answers the same routes from its fake (`test/ui/visual/fake-data.ts`). Not yet seen on a real host: a folder install,
-a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21), and off until those kinds are switched on. Filters, saved rows, hand edits, comments and XLSX import are built. See "Wired and fake" below.
+a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21), and switched on since its T20. Filters, saved rows, hand edits, comments and XLSX import are built. See "Wired and fake" below.
 
 ## What the user sees
 
@@ -295,8 +295,8 @@ words ("1 column.", "1 thing to check."). A failed action says so on its own car
 Escape closes the panel and focus goes back to Sources. No sources: "No sources yet. Add a CSV, TSV or JSON file and
 the agent can build charts from it." with Add file… as the one action.
 
-**Live sources** are not offered yet: they show once web addresses are switched on in this build. Add file… then becomes
-**Add source…** (a file or a public web address), and a web address or a query through the agent gets a card of its own:
+**Live sources** (web addresses and queries through the agent) are on. The panel's button is
+**Add source…**, and a web address or a query through the agent gets a card of its own:
 
 - **What a card says:** its name and status chip; its kind and how old its rows are ("Web address · Refreshed 2 days ago");
   where it comes from, with its rows and size; and a sentence for the status, with one button. The rest is in **⋯**: Show

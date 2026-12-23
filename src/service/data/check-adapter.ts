@@ -20,8 +20,8 @@
 //   the static estimate for the same view and width.
 //
 // This module writes nothing: the engine writes the PNGs and check.json under `<dir>/.chamber/` through output.ts. It
-// never fetches, never starts a refresh and never reads a row file a later version adds (web and agent sources are
-// not shipped in this build, so the check has no approval key to read).
+// never fetches and never starts a refresh. A live source is drawn from the rows the window has, and the check says
+// which ones aren't approved or changed outside.
 
 import path from 'node:path';
 
@@ -58,8 +58,8 @@ import { dataStaticIssues, type DataIssue } from './check.ts';
 import { windowDateOrder } from './date-order.ts';
 import { createDataEngine, type DataEngine } from './engine.ts';
 import { dataKeyFilePath } from './key.ts';
-import { readPageLive } from './live.ts';
-import type { SourceKind } from '../../shared/data/types.ts';
+import { approvalState, readPageLive, type LiveRecord } from './live.ts';
+import { DATA_SOURCE_KINDS_SHIPPED, type SourceKind } from '../../shared/data/types.ts';
 import { pageDatasets, readPage, type PageDataset, type PageFiles } from './page.ts';
 import { setImmediateYield } from './store.ts';
 
@@ -493,7 +493,10 @@ export const readDataFacts = async (dir: string): Promise<{ datasets: number; pa
   return { datasets: definition.datasets.length, parts: definition.parts.length, steps: (definition.story ?? []).length };
 };
 
-type Loaded = { key: string; slug: string; page: PageFiles; datasets: PageDataset[] };
+/** Why a live source doesn't refresh, as the check's detail says it. */
+const UNAPPROVED_WORDS = { pending: 'not approved yet', changed: 'changed since it was approved', declined: 'the user declined it' } as const;
+
+type Loaded = { key: string; slug: string; page: PageFiles; datasets: PageDataset[]; live: LiveRecord };
 type Stashed = { plan: ViewPlan; screen: string; viewport: DataViewport; width: DataLookWidth; titles: Map<string, string>; kinds: Map<string, string>; estimates: ReturnType<typeof dataViewEstimates> };
 
 const LAYOUT_CODES: ReadonlySet<CheckCode> = new Set<CheckCode>(['data-label-cut', 'data-axis-unreadable', 'data-table-clipped', 'data-number-clipped']);
@@ -609,9 +612,10 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     // results without changing a file, so it is part of the key.
     const order = deps.locale !== undefined ? (localeDateOrderOf(deps.locale) ?? undefined) : await windowDateOrder(viewFile);
     const again = async () => (await readPageLive(dir, slug, keyFile)).live;
-    const datasets = await pageDatasets(page, order, { live: await again(), again, now, ...(deps.kinds === undefined ? {} : { kinds: deps.kinds }) });
+    const live = await again();
+    const datasets = await pageDatasets(page, order, { live, again, now, ...(deps.kinds === undefined ? {} : { kinds: deps.kinds }) });
     const key = JSON.stringify([page.sha, order ?? null, datasets.map((one) => (one.source === null ? `x:${one.failed ?? ''}` : [one.source.key, one.asOf, one.stale]))]);
-    return { key, slug, page, datasets };
+    return { key, slug, page, datasets, live };
   };
 
   type Saved = { themes: ViewThemes; locale: string; localeStandIn: null | 'none' | 'unsupported' };
@@ -674,13 +678,26 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     for (const one of loaded.datasets) {
       const title = one.dataset.title || one.id;
       let failed = one.source === null ? (one.failed ?? 'it has no rows yet') : null;
+      let outside = false;
       if (one.source !== null) {
         const read = await engine.store.load(one.source);
-        if (!read.ok) failed = read.message;
+        if (!read.ok) {
+          failed = read.message;
+          outside = read.outside === true;
+        }
       }
       stopIfAborted(signal);
-      if (failed !== null) findings.push({ code: 'data-stale', file: 'data.json', screen: null, viewport: null, params: { field: 'failed' }, ...(detailOf(`${title}: ${failed}`) !== undefined ? { detail: detailOf(`${title}: ${failed}`) } : {}) });
-      else if (one.stale) findings.push({ code: 'data-stale', file: 'data.json', screen: null, viewport: null, params: { field: 'stale' }, ...(detailOf(title) !== undefined ? { detail: detailOf(title) } : {}) });
+      const say = (field: string, words: string): void => {
+        const detail = detailOf(words);
+        findings.push({ code: 'data-stale', file: 'data.json', screen: null, viewport: null, params: { field }, ...(detail !== undefined ? { detail } : {}) });
+      };
+      if (failed !== null) say(outside ? 'outside' : 'failed', `${title}: ${failed}`);
+      else if (one.stale) say('stale', title);
+      const source = one.dataset.source;
+      if ((source.kind === 'web' || source.kind === 'agent') && (deps.kinds ?? DATA_SOURCE_KINDS_SHIPPED).includes(source.kind)) {
+        const state = approvalState(source, loaded.live.approvals[one.id]);
+        if (state !== 'approved') say('unapproved', `${title}: ${UNAPPROVED_WORDS[state]}`);
+      }
     }
     const dashboard: ViewPlanView = { kind: 'dashboard' };
     const partResults = await resultsFor(loaded, dashboard);

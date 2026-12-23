@@ -96,7 +96,7 @@ test('certified: any change drops the label, and a missing folder says nothing',
   await rm(path.join(made.dir, '.design-chamber'), { recursive: true });
   const view = await page(r);
   assert.equal(view.datasets[0]?.certifiedIn, null);
-  assert.deepEqual(view.warnings.map((warning) => warning.code), ['data-source-not-shipped']);
+  assert.deepEqual(view.warnings, []);
 });
 
 test('certified: links are not followed, big files and files past 200 are not read, and nothing inside the designs folder counts', async (t) => {
@@ -174,7 +174,7 @@ test('duplicate: the copy holds the data and no approval, comment, version, inco
   assert.equal(view.datasets[0]?.rows, 1);
   assert.equal(view.datasets[0]?.status, 'not-approved');
   assert.equal(view.settings.refreshOnOpen, false);
-  assert.deepEqual(view.warnings.map((warning) => warning.code), ['data-source-not-shipped']);
+  assert.deepEqual(view.warnings, []);
   assert.equal(await stateIn(r, slug), 'pending');
   const live = await liveOf(r, slug);
   assert.deepEqual({ ...live.approvals }, {});
