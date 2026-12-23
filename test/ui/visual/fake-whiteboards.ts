@@ -38,8 +38,8 @@ export type FakeWhiteboardsDeps = {
 };
 
 export type FakeWhiteboardHooks = WhiteboardFakes & {
-  /** Link a board to a chat, as the service keeps it. */
-  link: (slug: string, sessionId: string) => void;
+  /** Link a board to a chat, as the service keeps it; with the chat's project folder, its activity is followed too. */
+  link: (slug: string, sessionId: string, projectDirectory?: string) => void;
   /** List the sample boards: a retro board, an empty one, one not written yet, a broken one, a newer one, a huge one and the 3,000-item reference board. */
   seed: () => void;
   /** The board as the fake holds it now, parsed (null when not written or not JSON). */
@@ -222,10 +222,10 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
   const creates: CreateArtifactBody[] = [];
   let createFailure: string | null = null;
 
-  const setLink = (slug: string, sessionId: string): void => {
+  const setLink = (slug: string, sessionId: string, projectDirectory?: string): void => {
     const summary = summaries.get(slug);
     if (summary === undefined) return;
-    const next = { ...summary, sessionId };
+    const next = { ...summary, sessionId, ...(projectDirectory === undefined ? {} : { projectDirectory }) };
     summaries.set(slug, next);
     deps.updateArtifact(next);
   };
@@ -299,7 +299,7 @@ export const createFakeWhiteboards = (deps: FakeWhiteboardsDeps): { handlers: Pa
       return answer;
     };
   }
-  // New ▾ → Blank whiteboard, as the real route: the first free slug, one empty page, no chat.
+  // New dialog → Create blank, as the real route: the first free slug, one empty page, no chat.
   ownHandlers['POST /artifacts'] = (req) => {
     const body = req.body as CreateArtifactBody;
     creates.push(body);

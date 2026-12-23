@@ -27,7 +27,7 @@ import { DATA_SAVED_BYTES_MAX, DATA_SAVED_ROWS_MAX, DATA_UNDO_MS } from '../../s
 import { ApiError } from '../http.ts';
 import { replaceFileIfHashUnchanged, resolvePlainTarget, samePath } from '../paths.ts';
 import { recordOwnWrite } from '../self-writes.ts';
-import { recordDataEdits } from './edits.ts';
+import { noteSaved, recordDataEdits, type SavedNote } from './edits.ts';
 import { ensurePlainFolder, FolderRefusedError, readPlainBytes } from './files.ts';
 import { DATA_NEWER_WRITE } from './live.ts';
 import { dataJsonText, readPage } from './page.ts';
@@ -57,8 +57,8 @@ const sweep = (undos: SavedUndos, now: number): void => {
   for (const [id, undo] of undos) if (undo.until < now) undos.delete(id);
 };
 
-/** The file as the routes see it: its root object, its rows list, which of them the reader kept, and its sha. */
-type SavedRead = { sha: string; root: Rec; rows: unknown[]; live: (string | null)[]; response: SavedRowsResponse['rows'] };
+/** The file as the routes see it: its text ('' when missing), its root object, its rows list, which of them the reader kept, and its sha. */
+type SavedRead = { sha: string; text: string; root: Rec; rows: unknown[]; live: (string | null)[]; response: SavedRowsResponse['rows'] };
 
 const relOf = (datasetId: DataId): string => `${SAVED_DIR}/${datasetId}.json`;
 
@@ -76,7 +76,7 @@ const savedDataset = async (slug: string, dir: string, datasetId: DataId, forWri
 /** Reads `saved/<dataset>.json` (none yet is an empty table with sha ''). Refuses a file it must not write over. */
 const readSaved = async (dir: string, datasetId: DataId, forWrite: boolean): Promise<SavedRead> => {
   const read = await readPlainBytes(dir, [SAVED_DIR, `${datasetId}.json`], DATA_SAVED_BYTES_MAX);
-  if (read.kind === 'missing') return { sha: '', root: { schema: DATA_SAVED_SCHEMA, dataset: datasetId, rows: [] }, rows: [], live: [], response: [] };
+  if (read.kind === 'missing') return { sha: '', text: '', root: { schema: DATA_SAVED_SCHEMA, dataset: datasetId, rows: [] }, rows: [], live: [], response: [] };
   if (read.kind === 'link') throw new ApiError('invalid', SAVED_SENTENCES.linked);
   if (read.kind === 'too-large') throw new ApiError('conflict', `The saved rows file is larger than ${DATA_SAVED_BYTES_MAX / (1024 * 1024)} MB, so Design Chamber won't change it. Ask the agent to make it smaller.`);
   if (read.kind !== 'ok') throw new ApiError('conflict', SAVED_SENTENCES.unreadable);
@@ -92,7 +92,7 @@ const readSaved = async (dir: string, datasetId: DataId, forWrite: boolean): Pro
     const at = parsed.at[n];
     if (at !== undefined) live[at] = row.id;
   });
-  return { sha: read.sha, root, rows, live, response: parsed.file.rows.map((row) => ({ id: row.id, values: row.values })) };
+  return { sha: read.sha, text, root, rows, live, response: parsed.file.rows.map((row) => ({ id: row.id, values: row.values })) };
 };
 
 /** The answer for the file as it now is. */
@@ -148,6 +148,7 @@ export const patchSaved = async (deps: SourceDeps, undos: SavedUndos, slug: stri
   }
   if (typeof body.baseSha !== 'string' || !SHA_PATTERN.test(body.baseSha)) throw new ApiError('bad-request', 'Say which saved rows you saw with "baseSha".');
   const baseSha = body.baseSha;
+  let saved: SavedNote | null = null;
   const result = await deps.versions.userEdit(slug, 'user-edit', {
     staleMessage: SAVED_SENTENCES.stale,
     precheck: async () => {
@@ -165,6 +166,7 @@ export const patchSaved = async (deps: SourceDeps, undos: SavedUndos, slug: stri
       } finally {
         done(deps, slug, datasetId);
       }
+      saved = { base: read.sha, before: read.text, bytes };
       const { added, changed, deleted } = applied.counts;
       if (added + changed + deleted > 0) await recordDataEdits(deps.ctx, slug, dir, [{ kind: 'saved-rows', dataset: datasetId, added, changed, deleted }], now);
       let undoId: string | null = null;
@@ -177,6 +179,7 @@ export const patchSaved = async (deps: SourceDeps, undos: SavedUndos, slug: stri
       return { response: undoId, written: [[relOf(datasetId), bytes]] };
     },
   });
+  await noteSaved(deps, slug, relOf(datasetId), saved);
   return answerOf(await readSaved(dir, datasetId, false), result.response);
 };
 
@@ -187,6 +190,7 @@ export const undoSaved = async (deps: SourceDeps, undos: SavedUndos, slug: strin
   sweep(undos, deps.now());
   const undo = undos.get(undoId);
   if (undo === undefined || undo.slug !== slug || undo.dataset !== datasetId || !samePath(undo.root, deps.ctx.settings.root())) throw new ApiError('not-found', SAVED_SENTENCES.undoGone);
+  let saved: SavedNote | null = null;
   try {
     await deps.versions.userEdit(slug, 'user-edit', {
       staleMessage: SAVED_SENTENCES.stale,
@@ -216,6 +220,7 @@ export const undoSaved = async (deps: SourceDeps, undos: SavedUndos, slug: strin
         } finally {
           done(deps, slug, datasetId);
         }
+        saved = { base: read.sha, before: read.text, bytes };
         await recordDataEdits(deps.ctx, slug, dir, [{ kind: 'saved-rows', dataset: datasetId, added: back, changed: 0, deleted: 0 }], new Date(deps.now()).toISOString());
         return { response: null, written: [[relOf(datasetId), bytes]] };
       },
@@ -225,5 +230,6 @@ export const undoSaved = async (deps: SourceDeps, undos: SavedUndos, slug: strin
     if (!(error instanceof ApiError && error.message === SAVED_SENTENCES.undoGone) && !undos.has(undoId) && undo.until >= deps.now()) undos.set(undoId, undo);
     throw error;
   }
+  await noteSaved(deps, slug, relOf(datasetId), saved);
   return answerOf(await readSaved(dir, datasetId, false), null);
 };

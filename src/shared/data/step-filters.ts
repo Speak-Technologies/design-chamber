@@ -41,7 +41,8 @@ export const planSaying = (input: PlanDataViewInput & { definition: DataJson }, 
     const filter = definition.filters?.find((one) => one.id === id);
     if (filter === undefined) return FILTER_GONE_TEXT;
     const listed = filter.kind === 'select' || filter.kind === 'multi' ? (known[id]?.values ?? []) : null;
-    return fallsBack(filter.default, asked[id], listed) ? `${FILTER_GONE_TEXT}, showing ${fallback}` : FILTER_GONE_TEXT;
+    // With nothing asked of it, what was refused is the default itself: nothing to fall back to.
+    return Object.hasOwn(asked, id) && fallsBack(filter.default, asked[id], listed) ? `${FILTER_GONE_TEXT}, showing ${fallback}` : FILTER_GONE_TEXT;
   };
   return { ...plan, header: { ...plan.header, filters: plan.header.filters.map((chip) => (refused.has(chip.id) ? { ...chip, value: words(chip.id, chip.value) } : chip)) } };
 };

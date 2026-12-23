@@ -431,12 +431,15 @@ export type BrowserSource = 'setting' | 'detected' | 'none';
  * None of these but `page-state` changes design data.
  * `data`: a data page's service-owned state changed (Phase 4 Data AD-D11; `dataChange` says what, never a value);
  * the guest re-reads `GET /data/:slug` and queries again.
+ * `kept`: the list of the user's edits kept while the agent works changed (Watch the agent build, part 5; no data in the
+ * event); the bar re-reads `GET /designs/:slug/kept`. The file a put-back wrote sends its own `files` event.
  */
 export type ChangeKind =
   | 'added' | 'removed' | 'design' | 'files' | 'thumb' | 'versions' | 'comments' | 'root' | 'loose' | 'checks' | 'open' | 'activity' | 'page-state'
   | 'system' | 'folders'
   | 'references'
-  | 'data';
+  | 'data'
+  | 'kept';
 
 /** What changed on a data page (Phase 4 Data AD-D11): accepted rows, held-back rows, approvals, refresh runs or settings. */
 export type DataChangeReason = 'rows' | 'held' | 'approvals' | 'runs' | 'settings';
@@ -446,6 +449,21 @@ export type DataChangeReason = 'rows' | 'held' | 'approvals' | 'runs' | 'setting
  * `comments` (system-builder-depth Phase 3, T20): a board comment was created, changed, deleted or marked sent. Nothing drawn changed, so no render cache drops on it.
  */
 export type SystemChangeKind = 'added' | 'removed' | 'files' | 'state' | 'versions' | 'checks' | 'build' | 'living-page' | 'proposal' | 'comments';
+
+/**
+ * One of the user's edits that met an agent's save while a turn ran (Watch the agent build, part 5): `kept` = put back,
+ * `lost` = its place was rewritten or removed.
+ */
+export type KeptEntry = {
+  /** The hand edit's id (`EDIT_ID_PATTERN`). */
+  id: string;
+  at: IsoDate;
+  state: 'kept' | 'lost';
+  /** The slots of our own sentences: cleaned, `KEPT_WORDS_MAX` characters at most. */
+  what: { kind: 'item' | 'text' | 'style' | 'token' | 'part'; where: string; words: string; /** The user's change was taking it away. */ removed?: true };
+  /** Whether "Use the agent's" can still be done. */
+  canUseAgents: boolean;
+};
 
 export type ChangeEvent = {
   seq: number;

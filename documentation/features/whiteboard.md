@@ -758,6 +758,43 @@ What Arrange and the minimap do and the rules they keep. Screen walk-through: `d
 - **Edge cases:** a templates folder or file that is a link is refused, never followed or deleted through. A file there
   that isn't a template is left out of the list and stays on disk.
 
+# Whiteboard: watching the agent build
+
+Watching plays each of the agent's saves to a board back step by step, with the same bar, pointer and kept list as a
+canvas and a data page. The full rules and wording are in [Watching the agent build](watch.md). The board's own part:
+
+- **The bar.** It takes the build strip's place over the board: full on the page, short in the rail and on a phone.
+  While the agent writes `board.json` the bar says `Writing board.json`, and there is no place for the pointer while
+  the agent writes because a board is one file. Playback starts when a good read of the save arrives.
+- **Order.** Sections first (a nested one after the one it is in), then what is in each section top to bottom, left to
+  right, then loose items, then arrows. An arrow comes after both ends; nothing comes before the section or group that
+  holds it. A new mind map is one step; topics added to an existing map are one step per parent topic. A new group
+  comes with the first new thing in it, or is one `Adding an item` step when it was made of items already there.
+- **What is held.** A held item is not drawn, cannot be clicked, picked by a marquee or taken by Select all. Find,
+  Layers, a link, the outline, a search or an edit that touches it (or something that holds it) shows it at once. A
+  held item is not the `hidden` key: it is never written to the board, exported or sent to the agent, and `dc look`,
+  saves, comments and checks see the whole page.
+- **What plays.** Only the board page on show plays. What the agent added to another page shows at once, with the
+  usual notice. A changed item shows its new look at once and the pointer visits it. Removed items are gone at once,
+  and the bar says `Removed 3 items`. A page where over 80% of the items are gone and as many are new plays one note,
+  `Redrew the page`, with no playback. The "agent changed N items" notice waits until playback ends, then shows with
+  its Undo; a clash notice shows at once.
+- **Your edits.** A change the user makes on the board appears at once and is released from the held set. While a turn
+  runs, the guard keeps what the user changed on the board, and on a canvas's `drawings.json`, against the agent's
+  saves. A change the agent rewrote or removed is listed as lost. Use the agent's has no Undo; the user's words are in
+  Versions. The rules for the kept list and for the other files are in
+  [watch.md](watch.md#your-edits-stay-while-the-turn-runs).
+- **Pressed while holding.** Watch again leaves the user's own changes, selection, open text editor and anything they
+  are typing in where it is. Present shows everything. Reduced motion jumps the pointer and shows items with no fade.
+
+The guard's known gaps on boards are logged in [known-issues.md](../known-issues.md): KI-591 (a note in a hidden
+inner section, dragged before the outer new section appears, is saved in the outer section), and KI-596 to KI-598 (rare
+cases where a lost change is not in Versions, or has no line).
+
+Code: `src/ui/whiteboard/watch.ts`, `src/ui/whiteboard/editor/board-editor.ts`, `src/ui/whiteboard/render/board-surface.ts`,
+`src/ui/model/board/commit-ops.ts`, `src/guest/whiteboard/doc.ts`. Tests: `test/guest/whiteboard/watch.test.ts`,
+`test/ui/visual/scenarios/watch-board.mjs`.
+
 ## Not built yet
 These four are planned for Phase 5 and are not in this branch, so nothing here should be read as if they were:
 - Quick create from an edge handle (drag from a side of an item to make the next one).

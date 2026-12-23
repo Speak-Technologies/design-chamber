@@ -667,6 +667,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
         box = around;
         members = [...picked];
       } else {
+        arrange.reachHeld([], box);
         const inside = keysInside(box, [...arrange.tops().map((top) => ({ key: top.key, box: top.box })), ...noteBoxes()]);
         members = inside;
       }
@@ -916,6 +917,8 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       return false;
     }
     const resize = current.corner !== null;
+    // A section takes its screens along, those the watch playback has not shown yet too.
+    if (note.kind === 'section') arrange.reachHeld(note.members, boxOfNote(current.key));
     const members = resize ? { notes: [], boards: [] } : membersOf(note);
     const lockedMember = [...members.notes, ...members.boards].some((key) => isLocked(key) || arrange.tops().some((top) => top.key === key && top.locked));
     if (lockedMember) {
@@ -1016,6 +1019,7 @@ export const createNotesLayer = (ctx: WallContext, deps: NotesDeps): NotesSeam =
       // A section that grew or shrank takes in the boards and notes whose centre is now inside it.
       const one = userNoteOf(layout, placed.id);
       if (placed.kind === 'section' && one?.kind === 'section') {
+        arrange.reachHeld([], box);
         const members = keysInside(box, [...arrange.tops().map((top) => ({ key: top.key, box: top.box })), ...noteBoxes()]);
         ops[0] = { set: ['notes', placed.id], value: { ...one, ...box, members } };
       }

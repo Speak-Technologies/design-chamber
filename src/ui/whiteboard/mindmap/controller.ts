@@ -211,6 +211,7 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
   const setFocus = (next: MapFocus | null): void => {
     const same = (focus === null && next === null) || (focus !== null && next !== null && focus.map === next.map && focus.topic === next.topic);
     focus = next;
+    if (next !== null) view.reach?.([next.topic]);
     view.requestOverlay();
     scheduleChrome();
     if (!same) notify();
@@ -582,7 +583,10 @@ export const createMindMap = (deps: MindMapDeps): MindMapController => {
       const s = view.toScreen(at);
       if (Math.hypot(s.x - screen.x, s.y - screen.y) <= TOGGLE_PX + 3) toggle = topic;
     }
-    return { item, geo, topic: topicAt(geo, world, slop), badge: badgeAt(geo, world, slop), toggle };
+    const topic = topicAt(geo, world, slop);
+    // One the agent has added and the playback has not reached is not there to be pressed.
+    if (topic !== null && view.isHeld?.(topic.id) === true) return { item, geo, topic: null, badge: null, toggle };
+    return { item, geo, topic, badge: badgeAt(geo, world, slop), toggle };
   };
 
   const toggleBranch = (item: BoardItem, topic: TopicGeo): void => {

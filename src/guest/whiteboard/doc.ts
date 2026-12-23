@@ -28,10 +28,11 @@
 // One thing runs at a time (`pump`): a read or a save, never both, so a merge never meets a save in flight.
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
-import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff } from '../../shared/board/diff.ts';
+import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff, type BoardDiff } from '../../shared/board/diff.ts';
 import { applyOps, applyWithInverse, itemKey, opEntities, pageKey } from '../../shared/board/ops.ts';
 import { parseBoard, parseOps, utf8Length } from '../../shared/board/parse.ts';
 import { missingPlacementOps } from '../../shared/board/placement.ts';
+import { unseenMoves } from '../../shared/board/present.ts';
 import { indexBoard, rebase, renameOp, useMineOps, type BoardClash, type BoardIndex, type PendingTx } from '../../shared/board/rebase.ts';
 import type { BoardFile, BoardOp, EntityKey } from '../../shared/board/schema.ts';
 import { serializeBoard } from '../../shared/board/serialize.ts';
@@ -67,6 +68,11 @@ export type DocDraftStore = { get(key: string): Promise<unknown>; set(key: strin
 /** Use mine on a change that still cannot be applied (the nesting limit, a loop): nothing changes and it stays listed. */
 export const USE_MINE_STILL_BLOCKED = "That change still doesn't fit the board as it is now, so it stays listed.";
 
+/**
+ * A change someone else than this user made, as it reached the board: the view before and after, and what differs. An
+ * item of the user's own that had to take another id is not among the additions.
+ */
+export type BoardDocForeign = { before: BoardFile; after: BoardFile; diff: BoardDiff };
 /** Which file a doc keeps open: how it is read and saved, and what is said about it. A whiteboard's board.json by default. */
 export type BoardSource = BoardFileClient & {
   /** The file a change event names (exactly as the service writes it). */
@@ -116,6 +122,14 @@ export type BoardDocOptions = {
    * on arrives. Asked often: it must change and say nothing, and be null once the field has closed.
    */
   typed?: () => TypedWords | null;
+  /**
+   * The agent changed the board (watch the agent build). Called before any listener hears of it, so what is to appear
+   * step by step is held back before it is ever drawn. Never for this user's own change (this view's or another's), a
+   * restored version, the first load, or a feed that started over (whose change it was is not known then).
+   */
+  onForeign?: (change: BoardDocForeign) => void;
+  /** Asked at each merge: true while a turn runs, when the user's unsaved edits win over what was saved under them. */
+  keepMine?: () => boolean;
 };
 
 // ---- what the editor and the chrome see ----
@@ -377,6 +391,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   /** Shas another view of this user wrote, and whether a restore's event came: the next merge of those is quiet. */
   const quietShas: string[] = [];
   let quietNext = false;
+  /** The feed started over: the next merge may hold anyone's changes, so none are handed on as the agent's. */
+  let resetNext = false;
+  /** The agent's change of the merge just made, for `onForeign`. */
+  let foreignChange: BoardDocForeign | null = null;
   let draftLoaded = false;
   let draftChain: Promise<void> = Promise.resolve();
   /** Whether this view's own key holds something. */
@@ -420,7 +438,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
    * Where the agent's change is: the page that is still there with the most of it. When every page it touched is gone
    * (the agent removed the page), that page, named by its old title (`gone`), with nothing to show.
    */
-  const agentPlace = (record: AgentRecord): { pageId: string; ids: string[]; count: number; gone: string | null } => {
+  const agentPlace = (record: AgentRecord): { pageId: string; ids: string[]; count: number; added: number; gone: string | null } => {
     const ids = new Set<string>();
     let best: { pageId: string; ids: string[] } | null = null;
     let removed: { pageId: string; size: number } | null = null;
@@ -431,9 +449,11 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       } else if (record.titles.has(pageId) && (removed === null || set.size > removed.size)) removed = { pageId, size: set.size };
     }
     const count = ids.size > 0 ? ids.size : record.pageChanges;
-    if (best === null && removed !== null) return { pageId: removed.pageId, ids: [], count, gone: record.titles.get(removed.pageId) ?? '' };
+    const had = new Set(record.mine.pages.flatMap((page) => page.items.map((item) => item.id)));
+    const added = [...ids].filter((id) => !had.has(id)).length;
+    if (best === null && removed !== null) return { pageId: removed.pageId, ids: [], count, added, gone: record.titles.get(removed.pageId) ?? '' };
     const first = current?.pages[0]?.id ?? '';
-    return { pageId: best?.pageId ?? first, ids: best?.ids ?? [], count, gone: null };
+    return { pageId: best?.pageId ?? first, ids: best?.ids ?? [], count, added, gone: null };
   };
 
   const noticeOf = (record: NoticeRecord): DocNotice => {
@@ -445,6 +465,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       kind: 'agent-change',
       id: record.id,
       count: place.count,
+      ...(place.added > 0 ? { added: place.added } : {}),
       pageId: place.pageId,
       pageTitle: place.gone ?? pageOf(place.pageId)?.title ?? '',
       clashes: clashEntries(record.clashes, record.mine, now),
@@ -711,11 +732,40 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     writeDraft();
   };
 
+  /** A callback of the view's: one that throws must never stop the board from being read or saved. */
+  const asked = <T>(ask: () => T, otherwise: T): T => {
+    try {
+      return ask();
+    } catch (error) {
+      console.error('Design Chamber: watching the agent build failed on this board', error);
+      return otherwise;
+    }
+  };
+
+  /** `merged` with the user's side of every clash put back as unsaved changes. What still does not fit stays a clash. */
+  const withMine = (merged: ReturnType<typeof rebased>): ReturnType<typeof rebased> => {
+    const { clashes } = merged.result;
+    if (clashes.length === 0 || options.keepMine === undefined || !asked(options.keepMine, false)) return merged;
+    let at = merged.board;
+    const made: { clash: BoardClash; tx: PendingTx }[] = [];
+    for (const clash of clashes) {
+      const done = applyWithInverse(at, useMineOps([clash]));
+      if (done.board === at) continue;
+      const skipped = new Set(done.skipped.map((entry) => entry.index));
+      made.push({ clash, tx: { id: `t${(txCount += 1)}`, ops: clash.useMine.filter((_, index) => !skipped.has(index)) } });
+      at = done.board;
+    }
+    if (made.length === 0) return merged;
+    const kept = checkBoard(at).ok ? { board: at, txs: made.map((entry) => entry.tx) } : keepValid(merged.board, made.map((entry) => entry.tx));
+    const settled = new Set(made.filter((entry) => kept.txs.includes(entry.tx)).map((entry) => entry.clash));
+    return { ...merged, board: kept.board, txs: [...merged.txs, ...kept.txs], result: { ...merged.result, clashes: clashes.filter((clash) => !settled.has(clash)) } };
+  };
+
   const merge = (theirs: BoardFile, sha: string, quiet: boolean): ReadonlySet<EntityKey> => {
     // `base` and `current` are set whenever a board is open; this runs only then.
     const from = base as BoardFile;
     const before = current as BoardFile;
-    const { result, board, txs, left, reason } = rebased(from, theirs, pending);
+    const { result, board, txs, left, reason } = withMine(rebased(from, theirs, pending));
     base = theirs;
     baseSha = sha;
     pending = txs;
@@ -746,31 +796,47 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     } else if (!isEmptyDiff(diff) || clashes.length > 0) {
       const summary = summarizeDiff(diff, before, board);
       const inverse = invertDiff(before, board);
+      // Places dropped by an older copy of the file, with everything drawn as it was, are not a change to tell of.
+      const still = unseenMoves(before, board, diff.items.changed);
+      for (const ref of [...diff.topics.added, ...diff.topics.removed, ...diff.topics.changed]) still.delete(ref.map);
+      const seen = summary.pages.map((entry) => ({ page: entry.page, ids: entry.ids.filter((id) => !still.has(id)) })).filter((entry) => entry.ids.length > 0);
       let record = records.find((entry): entry is AgentRecord => entry.kind === 'agent');
-      if (record === undefined) {
+      if (record === undefined && (seen.length > 0 || summary.pageChanges > 0 || diff.board.length > 0 || clashes.length > 0)) {
         record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), titles: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false, undoGone: false, redo: [] };
         addNotice(record);
       }
-      for (const entry of summary.pages) {
-        const set = record.pages.get(entry.page) ?? new Set<string>();
-        for (const id of entry.ids) set.add(id);
-        record.pages.set(entry.page, set);
-        if (!record.titles.has(entry.page)) {
-          const was = before.pages.find((page) => page.id === entry.page);
-          if (was !== undefined) record.titles.set(entry.page, typeof was.title === 'string' ? was.title : '');
+      if (record !== undefined) {
+        for (const entry of seen) {
+          const set = record.pages.get(entry.page) ?? new Set<string>();
+          for (const id of entry.ids) set.add(id);
+          record.pages.set(entry.page, set);
+          if (!record.titles.has(entry.page)) {
+            const was = before.pages.find((page) => page.id === entry.page);
+            if (was !== undefined) record.titles.set(entry.page, typeof was.title === 'string' ? was.title : '');
+          }
         }
+        record.pageChanges += summary.pageChanges;
+        record.inverse = record.undoGone ? [] : [...inverse, ...record.inverse];
+        if (record.inverse.length > BOARD_PATCH_OPS_MAX) {
+          record.inverse = [];
+          record.undoGone = true;
+        }
+        record.clashes = [...record.clashes.filter((old) => !clashes.some((clash) => clash.entity === old.entity)), ...clashes];
+        record.prunedUndo = record.prunedUndo || pruned;
+        // A new change after the agent's was taken back: the "undone" line is about the older one.
+        dropNotices(isKind('agent-undone'));
       }
-      record.pageChanges += summary.pageChanges;
-      record.inverse = record.undoGone ? [] : [...inverse, ...record.inverse];
-      if (record.inverse.length > BOARD_PATCH_OPS_MAX) {
-        record.inverse = [];
-        record.undoGone = true;
-      }
-      record.clashes = [...record.clashes.filter((old) => !clashes.some((clash) => clash.entity === old.entity)), ...clashes];
-      record.prunedUndo = record.prunedUndo || pruned;
-      // A new change after the agent's was taken back: the "undone" line is about the older one.
-      dropNotices(isKind('agent-undone'));
     }
+    if (!quiet && !resetNext && options.onForeign !== undefined && !isEmptyDiff(diff)) {
+      const own = new Set(result.renamed.map((entry) => entry.to));
+      const others = <T extends { id: string }>(refs: readonly T[]): T[] => refs.filter((ref) => !own.has(ref.id));
+      foreignChange = {
+        before,
+        after: board,
+        diff: own.size === 0 ? diff : { ...diff, items: { ...diff.items, added: others(diff.items.added) }, topics: { ...diff.topics, added: others(diff.topics.added) }, pages: { ...diff.pages, added: diff.pages.added.filter((id) => !own.has(id)) } },
+      };
+    }
+    resetNext = false;
     afterQueueChange();
     return changed;
   };
@@ -913,7 +979,10 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const quiet = quietNext || quietShas.includes(read.sha);
     // Whatever the quiet event was about has been read now, changed or not.
     quietNext = false;
-    if (read.sha === baseSha) return wasBroken ? null : new Set();
+    if (read.sha === baseSha) {
+      resetNext = false;
+      return wasBroken ? null : new Set();
+    }
     return merge(read.board, read.sha, quiet);
   };
 
@@ -948,7 +1017,12 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       readFailed = false;
       if (save.kind === 'failed' && pending.length > 0) setSave({ kind: 'saving' });
     }
-    emit(await takeRead(read));
+    const changed = await takeRead(read);
+    const foreign = foreignChange;
+    foreignChange = null;
+    if (disposed) return;
+    if (foreign !== null) asked(() => options.onForeign?.(foreign), undefined);
+    emit(changed);
   };
 
   // ---- saving ----
@@ -1273,6 +1347,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const onChanges = (batch: { reset: boolean; events: readonly ChangeEvent[] }): void => {
     if (disposed) return;
     let foreign = batch.reset;
+    if (batch.reset) resetNext = true;
     let rules = false;
     for (const event of batch.events) {
       if (event.slug === slug && event.files !== undefined && source.rulesFrom?.some((file) => event.files?.includes(file)) === true) rules = true;
@@ -1341,7 +1416,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // What this undo took away, to bring back with Redo: the newest undo's ops go first.
       if (outcome.inverse !== undefined) record.redo = [...outcome.inverse, ...record.redo];
       if (scope !== null) for (const set of record.pages.values()) for (const id of scope) set.delete(id);
-      if (record.inverse.length === 0) {
+      // What is left may be only places nobody can see (`unseenMoves`): then all there was to tell of is undone.
+      const told = record.pageChanges > 0 || [...record.pages.values()].some((set) => set.size > 0) || record.inverse.some((op) => op.op === 'board-set');
+      if (record.inverse.length === 0 || !told) {
         dropNotices((entry) => entry === record);
         addNotice({ kind: 'plain', notice: { kind: 'agent-undone', id: record.id, count: scope === null ? count : scope.size }, redo: record.redo });
       }

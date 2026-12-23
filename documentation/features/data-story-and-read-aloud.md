@@ -54,6 +54,8 @@ once, and the chart colours that follow the theme. The screen itself, state by s
   filter (everything, with no default), an export's header says the same, and `dc check` reports it. When the rows fell back to the filter's default the
   warning names it ("Region: No longer available, showing EU"). `dc check` says nothing about a step value when the
   source to find it in has no rows yet, since that is reported on its own.
+- **A filter's own default the data doesn't take** is handled the same way: its chip and an export's header say "No
+  longer available" rather than naming it, the numbers are everything, and `dc check` reports it when the source has rows.
 - **Present is for looking.** Pressing a number or a part's ⋯ in Present opens nothing under the stage; Esc leaves.
 - **The choice of view is kept** per page and surface (host storage). A page with no story still opens its Story tab and
   says "No story yet. Ask the agent to write one." with an Ask the agent button.

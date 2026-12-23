@@ -55,12 +55,14 @@ export type CommitInput = {
   table: ItemTable;
   /** The page's items as stored, by id. */
   raw: ReadonlyMap<string, BoardItem>;
+  /** Sections not on screen yet (watch the agent build): nothing is dropped into one the user can't see. */
+  undrawn?: ReadonlySet<string>;
 };
 
-export const opsForCommit = ({ commit, table, raw }: CommitInput): BoardOp[] => {
+export const opsForCommit = ({ commit, table, raw, undrawn }: CommitInput): BoardOp[] => {
   const ops: BoardOp[] = [];
   const moving = new Set(commit.frames.keys());
-  const sections = sectionsOf(table);
+  const sections = sectionsOf(table).filter((id) => undrawn?.has(id) !== true);
   for (const [id, frame] of commit.frames) {
     const item = raw.get(id);
     const start = commit.starts.get(id);

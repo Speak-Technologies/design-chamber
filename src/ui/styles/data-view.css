@@ -111,6 +111,34 @@
 
 /* ---------------------------------------------------------------- the grid */
 
+/* Holds the scroll area (or the Story view) with the watch bar and the agent's pointer over it. */
+.dc-data-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* While the watch bar shows, the page starts below it: what a save brings first is at the top. */
+.dc-data-body[data-watch-room='true'] > .dc-data-scroll > .dc-data-grid {
+  margin-top: var(--dc-data-watch-room);
+}
+.dc-data-body[data-watch-room='true'] > .dc-story {
+  padding-top: var(--dc-data-watch-room);
+}
+/* A part the agent added that has not had its turn yet: its box only, out of reach (watch.ts). */
+.dc-data-part[data-watch='held'] {
+  visibility: hidden;
+}
+.dc-data-watch-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed color-mix(in srgb, var(--oc-muted) 60%, transparent);
+  border-radius: var(--dc-r-lg);
+  pointer-events: none;
+}
+
 .dc-data-scroll {
   position: relative;
   flex: 1 1 auto;
@@ -655,6 +683,12 @@
 }
 .dc-data-rows-empty {
   color: var(--oc-muted);
+}
+
+@media (forced-colors: active) {
+  .dc-data-watch-box {
+    border-color: GrayText;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -162,7 +162,8 @@ export type PanelView = {
   renderLine: RenderLine | null;
   /** What to do when the files are clean but the rendering is not known: a sentence, or null. */
   nextStep: string | null;
-  ask: { disabled: boolean };
+  /** `hidden`: a data page's rows are on their way, so asking now would spend a chat turn on findings about to change. */
+  ask: { disabled: boolean; hidden: boolean };
   /** Which button is the filled one: the next step. Fixing when there is something to fix, otherwise checking the rendering. */
   primary: 'ask' | 'run' | null;
   run: { visible: boolean; label: string; busy: boolean };
@@ -179,7 +180,7 @@ const summaryOf = (response: ChecksResponse): string => {
   return notes > 0 ? `${head}. ${plural(notes, 'note')}.` : `${head}.`;
 };
 
-export const panelOf = (response: ChecksResponse | null, error: string | null, running: boolean, nowMs: number, locale: string, noun: RenderNoun = 'artboard', wall: string | null = null): PanelView => {
+export const panelOf = (response: ChecksResponse | null, error: string | null, running: boolean, nowMs: number, locale: string, noun: RenderNoun = 'artboard', wall: string | null = null, refreshing = false): PanelView => {
   if (response === null) {
     return {
       phase: error === null ? 'loading' : 'error',
@@ -188,7 +189,7 @@ export const panelOf = (response: ChecksResponse | null, error: string | null, r
       groups: [],
       renderLine: null,
       nextStep: null,
-      ask: { disabled: true },
+      ask: { disabled: true, hidden: refreshing },
       primary: null,
       run: { visible: false, label: 'Check rendering', busy: false },
     };
@@ -204,8 +205,8 @@ export const panelOf = (response: ChecksResponse | null, error: string | null, r
     // The person pressed the button before the service has said "running": the line already says so.
     renderLine: busy ? { text: wall === null ? 'Checking the rendering…' : `Checking the rendering of ${theWall(wall)}…`, tone: 'busy' } : renderLineOf(response, nowMs, locale, noun, wall),
     nextStep: groups.length === 0 && response.canRun && !busy && (rendering === 'none' || rendering === 'stale') ? 'Check rendering to look at every screen at its size.' : null,
-    ask: { disabled: issueCount(response) === 0 },
-    primary: issueCount(response) > 0 ? 'ask' : response.canRun && !busy ? 'run' : null,
+    ask: { disabled: issueCount(response) === 0, hidden: refreshing },
+    primary: issueCount(response) > 0 && !refreshing ? 'ask' : response.canRun && !busy ? 'run' : null,
     run: { visible: response.canRun || busy, label: response.render.state === 'none' || busy ? 'Check rendering' : 'Check again', busy },
   };
 };
@@ -221,8 +222,11 @@ export const runResultOf = (response: ChecksResponse, wall: string | null = null
 
 // ---- live updates ----
 
-const REFRESH_KINDS: ReadonlySet<string> = new Set(['files', 'design', 'checks', 'added']);
+const REFRESH_KINDS: ReadonlySet<string> = new Set(['files', 'design', 'checks', 'added', 'data']);
 
-/** Whether a change batch can change this design's checks: its own files, design.json or check results, a new design, a root change, or a reset. */
+/** Whether a change batch can change this item's checks: its own files, design.json, rows or check results, a new item, a root change, or a reset. */
 export const shouldRefetch = (batch: { reset: boolean; events: ReadonlyArray<{ slug: string | null; kind: string }> }, slug: string): boolean =>
   batch.reset || batch.events.some((event) => (event.slug === slug && REFRESH_KINDS.has(event.kind)) || event.kind === 'root');
+
+/** The button that takes focus when the panel opens: the first one that can be pressed. A hidden one can't hold focus. */
+export const firstPressable = <T extends { hidden: boolean; disabled: boolean }>(buttons: readonly T[]): T | null => buttons.find((button) => !button.hidden && !button.disabled) ?? null;

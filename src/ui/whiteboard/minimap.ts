@@ -38,6 +38,8 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
   let on = mapShown({ startsClosed: narrow || docked(), wanted, visit });
   let content: Box | null = null;
   let drawnPage: unknown = null;
+  /** What was held back when the marks were read (watch the agent build): left out of the map until it is shown. */
+  let drawnHeld: ReadonlySet<string> | undefined;
   let drawnSelection = '';
   let frame = 0;
   let lastPlan: MapPlan | null = null;
@@ -115,7 +117,10 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
       if (f === undefined || !Number.isFinite(f.x) || !Number.isFinite(f.y)) continue;
       marks.push({ id: item.id, box: { x: f.x, y: f.y, w: f.w, h: f.h }, section: item.type === 'section' });
     }
+    // The map keeps the scale of the whole page while items come in, so it does not zoom at every step.
     content = unionBox(marks.map((entry) => entry.box));
+    drawnHeld = view.held?.();
+    marks = marks.filter((entry) => drawnHeld?.has(entry.id) !== true);
   };
 
   let drawnBase: { page: unknown; plan: MapPlan; mode: string } | null = null;
@@ -181,11 +186,16 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
     settleTimer = setTimeout(redraw, SETTLE_MS);
   };
 
+  const stale = (): boolean => view.page() !== drawnPage || view.held?.() !== drawnHeld;
+
   /** The map: the items layer when it is out of date, then the selected ones on their own layer. */
   const drawItems = (): void => {
     const page = view.page();
     const picked = new Set(host.selection());
-    if (page !== drawnPage) marksOf(page?.items ?? []);
+    if (stale()) {
+      marksOf(page?.items ?? []);
+      drawnBase = null;
+    }
     // A board with nothing on it has nothing to map: the frame alone would fill the whole panel. Hidden by visibility,
     // so the panel keeps the size the plan is made for.
     panel.dataset.empty = String(marks.length === 0);
@@ -231,7 +241,7 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
     if (!on) return;
     // The items are drawn again only when the page or the selection changed, or the view left what the map showed
     // (the plan then moved with it). A pan or a zoom inside the board only moves the frame. A drag keeps its plan.
-    if (view.page() !== drawnPage || host.selection().join(',') !== drawnSelection) drawItems();
+    if (stale() || host.selection().join(',') !== drawnSelection) drawItems();
     else if (drag !== null) {
       moveFrame(drag.plan);
       return;
@@ -343,7 +353,7 @@ export const mountMinimap = (host: OrganiseHost): MinimapPart => {
     },
     update: () => {
       // The page, or what is selected on it, changed: draw the items again.
-      if (on && (view.page() !== drawnPage || host.selection().join(',') !== drawnSelection)) schedule();
+      if (on && (stale() || host.selection().join(',') !== drawnSelection)) schedule();
     },
     follow: () => {
       // Cheap: the frame only (see `paint`).

@@ -195,8 +195,9 @@ export const createBoardTools = (deps: BoardToolsDeps): BoardTools => {
     const out: ToolItem[] = [];
     page.items.forEach((item, z) => {
       const frame = view.itemFrame(item.id);
-      if (frame === undefined) return;
-      out.push({ id: item.id, type: item.type, frame, z, locked: item.lock === true, parent: typeof item.in === 'string' && ids.has(item.in) ? item.in : null, ...(item.type === 'shape' && typeof item.shape === 'string' ? { shape: item.shape } : {}), ...(item.type === 'section' && item.hidden === true ? { collapsed: true } : {}) });
+      // What the agent added and the playback has not reached is not there to connect to, snap to or be put into.
+      if (frame === undefined || view.isHeld?.(item.id) === true) return;
+      out.push({ id: item.id, type: item.type, frame, z, locked: item.lock === true, parent: typeof item.in === 'string' && ids.has(item.in) && view.isHeld?.(item.in) !== true ? item.in : null, ...(item.type === 'shape' && typeof item.shape === 'string' ? { shape: item.shape } : {}), ...(item.type === 'section' && item.hidden === true ? { collapsed: true } : {}) });
     });
     return out;
   };

@@ -69,7 +69,7 @@ const codeSpans = (text: string): string[] => [...text.matchAll(/```(?:json)?\n(
 
 describe('reference/data.md: size, outline and words', () => {
   test('the raw source with its markers, the doc for a build with every source and the doc for this build all fit DATA_GUIDE_TEXT_MAX', () => {
-    // Mutation: add text until the raw doc is over 10,800 characters.
+    // Mutation: add text until the raw doc is over 11,000 characters.
     assert.ok(raw.length <= DATA_GUIDE_TEXT_MAX, `raw ${raw.length} characters; the cap is ${DATA_GUIDE_TEXT_MAX}`);
     assert.ok(full.length <= DATA_GUIDE_TEXT_MAX, `every source shipped: ${full.length}`);
     assert.ok(d1.length <= DATA_GUIDE_TEXT_MAX, `this build: ${d1.length}`);

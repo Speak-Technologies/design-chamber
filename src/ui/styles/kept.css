@@ -1,0 +1,126 @@
+/*
+ * "Kept 2 of your changes" (documentation/specs/phase-5-watch.md, task C4): the button under the watch bar and the
+ * lines of its drawer. The drawer itself is the kit's sheet, so it slides from its edge as every other one does.
+ */
+.dc-kept-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  max-width: 100%;
+  min-height: var(--dc-s5);
+  padding: var(--dc-s1) var(--dc-s2) var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--oc-border);
+  border-radius: 9999px;
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  color: var(--oc-elevated-fg);
+  font: 500 0.75rem/1.3 var(--oc-font);
+  text-align: left;
+  cursor: pointer;
+  animation: dc-kept-in var(--dc-motion-in-panel) var(--dc-ease-enter) backwards;
+}
+@keyframes dc-kept-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--dc-s2)));
+  }
+}
+.dc-kept-pill:hover {
+  background: color-mix(in srgb, var(--oc-elevated-fg) 7%, var(--oc-elevated));
+}
+.dc-kept-pill:focus-visible {
+  outline: 2px solid var(--oc-primary);
+  outline-offset: 2px;
+}
+.dc-kept-label {
+  min-width: 0;
+}
+.dc-kept-dot {
+  flex: none;
+  width: var(--dc-s2);
+  height: var(--dc-s2);
+  border-radius: 9999px;
+  background: var(--oc-success);
+}
+.dc-kept-pill[data-tone='warning'] .dc-kept-dot {
+  background: var(--oc-warning);
+}
+.dc-kept-chev {
+  display: inline-flex;
+  flex: none;
+  color: var(--oc-muted);
+}
+[data-dc-form='phone'] .dc-kept-pill {
+  min-height: var(--dc-touch);
+}
+
+.dc-kept-sheet .dc-sheet-body {
+  gap: var(--dc-s3);
+}
+.dc-kept-sheet .dc-sheet-body > * {
+  flex: none;
+}
+.dc-kept-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-kept-line {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: var(--dc-s3) 0;
+  border-top: 1px solid var(--dc-hair);
+}
+.dc-kept-line:focus-visible {
+  outline: 2px solid var(--oc-primary);
+  outline-offset: 2px;
+}
+.dc-kept-text,
+.dc-kept-note,
+.dc-kept-status {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.dc-kept-note {
+  color: var(--oc-muted);
+}
+.dc-kept-line[data-state='lost'] .dc-kept-text {
+  padding-left: var(--dc-s2);
+  border-left: 2px solid var(--oc-warning);
+}
+.dc-kept-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+.dc-kept-sheet .oc-sdk-btn[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: default;
+}
+.dc-kept-sheet .oc-sdk-btn[aria-busy='true'] {
+  cursor: progress;
+}
+.dc-kept-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+}
+[data-dc-form='phone'] .dc-kept-sheet .oc-sdk-btn {
+  min-height: var(--dc-touch);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-kept-pill {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .dc-kept-dot {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+}

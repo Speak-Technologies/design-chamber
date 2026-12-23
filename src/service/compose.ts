@@ -13,6 +13,7 @@ import { createChatClaims } from './chat-claims.ts';
 import { unavailable, type Logger, type ServiceContext } from './context.ts';
 import { createDesignIndex } from './design-index.ts';
 import { ensureHandoffSessions } from './handoff/record.ts';
+import { ensureGuard } from './guard/guard.ts';
 import { createHostCalls } from './host-calls.ts';
 import { createRouter, registerHealthRoute, type Router } from './http.ts';
 import { findSkillReferenceDir, instructionsFileOf, startInstructions } from './instructions.ts';
@@ -38,6 +39,7 @@ import { registerExportRoutes } from './routes/export.ts';
 import { registerExportJobRoutes } from './routes/export-jobs.ts';
 import { registerFoldersRoutes } from './routes/folders.ts';
 import { registerHandoffRoutes } from './routes/handoff.ts';
+import { registerKeptRoutes } from './routes/kept.ts';
 import { registerMembershipsRoutes } from './routes/memberships.ts';
 import { registerSystemRegisterRoutes } from './routes/system-register.ts';
 import { ensureFoldersService } from './folders.ts';
@@ -68,6 +70,7 @@ import { registerViewRoutes, viewFilePath } from './routes/view.ts';
 import { registerWhiteboardImportsRoutes } from './routes/whiteboard-imports.ts';
 import { registerWhiteboardMediaRoutes } from './routes/whiteboard-media.ts';
 import { registerWhiteboardsRoutes } from './routes/whiteboards.ts';
+import { keepRunningTurns, runningTurnsPath } from './running-turns.ts';
 import { writeRuntimeRecord } from './runtime-record.ts';
 import { createSelfWrites } from './self-writes.ts';
 import { createSessionMarks } from './session-marks.ts';
@@ -140,6 +143,9 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   const turnItems = async (): Promise<{ slug: string; sessionId: string | null }[]> => (await artifactVersionTarget(ensureArtifactStore(ctx), hub).list()).map(({ key, sessionId }) => ({ slug: key, sessionId }));
   const designIndex = createDesignIndex({ store, hub, log, handoffSessions: ensureHandoffSessions(store), turnItems });
 
+  // The turns a stopped service left running, read before any event, save or folder change is looked at.
+  const turns = await keepRunningTurns(createActivityTracker(), { file: runningTurnsPath(options.env, options.homeDir), log });
+
   const ctx: ServiceContext = {
     packageRoot,
     version: options.version,
@@ -154,7 +160,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
     thumbnails: unavailable('thumbnails'),
     designIndex,
     hostCalls: createHostCalls({ env: options.env ?? process.env, log }),
-    activity: createActivityTracker(),
+    activity: turns.activity,
     selfWrites,
     // Replaced as soon as the watcher it slows has started.
     pace: unavailable('quiet mode'),
@@ -163,6 +169,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
     },
   };
   ctx.onDispose(() => designIndex.dispose());
+  ctx.onDispose(() => turns.idle());
   // Eager, so the versions service (created with the render service) takes quiet-period
   // snapshots from the first content event on, and the routes share these same instances.
   ctx.renders = ensureRenderService(ctx);
@@ -179,7 +186,10 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   // Eager, so expired and over-the-cap build tickets are swept at service start (Phase 2.5 §2.12).
   ensureBuildTickets(ctx);
 
-  const watcher = startWatcher({ settings, hub, log, selfWrites, ...options.watch });
+  // Before the watcher: an agent's save is settled against the user's edits before anyone hears of it (phase-5-watch.md, part 5).
+  const guard = ensureGuard(ctx, { activity: turns.forGuard });
+  ctx.guard = guard;
+  const watcher = startWatcher({ settings, hub, log, selfWrites, settle: (slug, files) => guard.settle(slug, files), ...options.watch });
   ctx.onDispose(() => watcher.stop());
 
   // Quiet mode (native-extras §4.3): with no window asking for changes, the watcher's backstop
@@ -279,6 +289,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
     // Phase 2.5 §8.5: the systems linked to the chat get their turn snapshot too.
     systemVersions: { turn: (sessionId) => ensureSystemVersions(ctx).turn(sessionId), any: () => systemStore.index().length > 0 },
     activity: ctx.activity,
+    guard,
     hub,
     log,
   });
@@ -355,6 +366,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerHandoffRoutes(router, ctx);
   registerReferencesRoutes(router, ctx);
   registerCaptureRoutes(router, ctx);
+  // Watch the agent build (documentation/specs/phase-5-watch.md, part 5): the list of what the guard kept.
+  registerKeptRoutes(router, ctx);
   // Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §E). `POST /artifacts`
   // is a T0 stub until WP-L1; the layout and system stubs register with their lanes (versions, systems).
   registerArtifactsRoutes(router, ctx);
@@ -364,8 +377,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerWhiteboardMediaRoutes(router, ctx);
   registerBoardTemplatesRoutes(router, ctx);
   registerWhiteboardImportsRoutes(router, ctx);
-  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4). Duplicate answers "Not built yet." behind the bearer
-  // check and the data guard until its work package. Refreshes run from here on a click only, and stop with the service.
+  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4), every route behind the bearer check and the data
+  // guard. Refreshes run from here on a click only, and stop with the service.
   // The refresh chat hears its turns through `turnEvents`, and the watcher says when an agent left rows in a page's
   // `incoming/`. The data key lives beside settings.json (AD-D8), so DC_SETTINGS_PATH moves it too.
   registerDataRoutes(router, ctx, {

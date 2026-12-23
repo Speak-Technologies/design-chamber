@@ -90,7 +90,7 @@ import { mountMakeRow } from './make-row.ts';
 
 export type LibraryOptions = {
   actions: ActionContext;
-  /** Start a new item of a type (a tile, New ▾, an empty state), a blank whiteboard, or Something else (`any`). */
+  /** Start a new item of a type (a tile, New ▾, an empty state), or Something else (`any`). */
   /** `prefill`: a file dropped on a type's tile (the Data tile takes one). */
   onNew: (type: NewId, prefill?: NewPrefill) => void;
   onSettings: () => void;

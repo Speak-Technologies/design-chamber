@@ -12,7 +12,7 @@ import { test, type TestContext } from 'node:test';
 import { createChangeHub } from '../../../src/service/changes.ts';
 import type { Logger, SelfWrites, SettingsStore } from '../../../src/service/context.ts';
 import { createSelfWrites } from '../../../src/service/self-writes.ts';
-import { startWatcher, type Watcher } from '../../../src/service/watch.ts';
+import { startWatcher, type Watcher, type WatcherOptions } from '../../../src/service/watch.ts';
 import type { ChangeEvent } from '../../../src/shared/types.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 
@@ -37,7 +37,7 @@ type Rig = {
  * A watcher whose fs.watch only reports what the test fires (so a doubled event and a late poll
  * are deterministic) and whose poll timer never runs on its own (`pollNow` drives it).
  */
-const setup = async (t: TestContext): Promise<Rig> => {
+const setup = async (t: TestContext, settle?: (rig: () => Rig) => WatcherOptions['settle']): Promise<Rig> => {
   const tmp = await useTmpRoot(t);
   await tmp.writeDesign('art', { 'index.html': '<h1>one</h1>', 'design.json': '{"version":1,"kind":"page","title":"A"}\n', 'DESIGN.md': '# notes' });
   const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -61,10 +61,10 @@ const setup = async (t: TestContext): Promise<Rig> => {
     return fake as unknown as FSWatcher;
   }) as unknown as typeof import('node:fs').watch;
   const selfWrites = createSelfWrites();
-  const watcher = startWatcher({ settings, hub, log, debounceMs: DEBOUNCE_MS, pollMs: 600_000, watchImpl, selfWrites });
+  const watcher = startWatcher({ settings, hub, log, debounceMs: DEBOUNCE_MS, pollMs: 600_000, watchImpl, selfWrites, settle: settle?.(() => rig) });
   t.after(() => watcher.stop());
   await watcher.ready;
-  return {
+  const rig: Rig = {
     tmp,
     events,
     watcher,
@@ -79,6 +79,7 @@ const setup = async (t: TestContext): Promise<Rig> => {
       await writeFile(tmp.at(`art/${rel}`), text);
     },
   };
+  return rig;
 };
 
 const seqOf = (rig: Rig): number => rig.events.at(-1)?.seq ?? 0;
@@ -205,4 +206,35 @@ test('a new folder with an agent file in it still shows, the folder and that fil
   await rig.watcher.pollNow({ all: true });
   const events = await rig.settle(mark);
   assert.deepEqual(events.map((event) => [event.kind, event.files]), [['files', ['img/', 'img/agent.png']]]);
+});
+
+test('one agent save told twice, the second time while the guard puts the user’s change back, is one event', async (t) => {
+  const settled: string[] = [];
+  const rig = await setup(t, (own) => async () => {
+    settled.push('begin');
+    await sleep(DEBOUNCE_MS * 3);
+    await own().userWrite('index.html', 'the agent’s, with the user’s change back');
+    settled.push('end');
+  });
+  const mark = seqOf(rig);
+  await writeFile(rig.tmp.at('art/index.html'), 'the agent’s');
+  rig.fire('art/index.html');
+  await sleep(DEBOUNCE_MS * 1.5);
+  assert.deepEqual(settled, ['begin'], 'the first is still waiting');
+  rig.fire('art/index.html');
+  await sleep(DEBOUNCE_MS * 6);
+  assert.deepEqual((await rig.settle(mark)).map((event) => [event.kind, event.files]), [['files', ['index.html']]]);
+  assert.deepEqual(settled, ['begin', 'end']);
+});
+
+test('a second save of the agent’s while the first waits is told after it', async (t) => {
+  const rig = await setup(t, () => () => sleep(DEBOUNCE_MS * 3));
+  const mark = seqOf(rig);
+  await writeFile(rig.tmp.at('art/index.html'), 'first');
+  rig.fire('art/index.html');
+  await sleep(DEBOUNCE_MS * 1.5);
+  await writeFile(rig.tmp.at('art/index.html'), 'the second');
+  rig.fire('art/index.html');
+  await sleep(DEBOUNCE_MS * 8);
+  assert.equal((await rig.settle(mark)).length, 2);
 });

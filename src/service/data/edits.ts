@@ -16,7 +16,7 @@
 // one dataset, the same layout phrase), so a session of typing is one line, not thirty. The joined entry takes a NEW
 // seq: a message built before the join clears up to the old seq, and the later changes must survive that clear.
 
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import { applyDataEdits, DATA_LAYOUT_WHAT_PATTERN, parseDataEditOps, type DataLedgerEdit } from '../../shared/data/edit-ops.ts';
@@ -26,6 +26,8 @@ import type { HandEdit, IsoDate } from '../../shared/types.ts';
 import type { Logger, ServiceContext } from '../context.ts';
 import { clearLedger, EDITS_FILE_SEGMENTS, serializeEditsFile, type LedgerFile } from '../edits/file.ts';
 import { createQueueFile, type QueueFileStore } from '../edits/queue-file.ts';
+import { dataEditOf } from '../guard/data-adapter.ts';
+import { savedEditOf } from '../guard/saved-adapter.ts';
 import { ApiError } from '../http.ts';
 import { DATA_JSON_FILE, readPage } from './page.ts';
 import { definitionBytes, forgetPage, PAGE_CHANGED, rawDefinitionOf, writeDefinition, type SourceDeps } from './sources.ts';
@@ -179,6 +181,16 @@ const planEdits = async (slug: string, dir: string, baseSha: string, ops: Return
   return { page, edits: applied.edits, bytes: applied.edits.length === 0 ? null : definitionBytes(applied.raw) };
 };
 
+/** A save, and the file's text before it ('' when there was none). */
+export type SavedNote = { base: string; before: string; bytes: Buffer };
+/** While the agent's turn runs, what the user just changed is kept (guard/guard.ts). Outside the versions chain. */
+export const noteSaved = async (deps: SourceDeps, slug: string, rel: string, saved: SavedNote | null): Promise<void> => {
+  if (saved === null) return;
+  const { base, before, bytes } = saved;
+  const editOf = rel === DATA_JSON_FILE ? dataEditOf : savedEditOf;
+  await deps.ctx.guard?.note(slug, rel, () => editOf(`e_${randomBytes(10).toString('hex')}`, Date.now(), before, bytes.toString('utf8')), { base, sha: createHash('sha256').update(bytes).digest('hex'), bytes });
+};
+
 /** Route 20: hand edits to data.json, compare-and-swapped on `baseSha`. */
 export const editData = async (deps: SourceDeps, slug: string, dir: string, body: { baseSha: unknown; ops: unknown }): Promise<void> => {
   if (typeof body.baseSha !== 'string' || !SHA_PATTERN.test(body.baseSha)) throw new ApiError('bad-request', 'Say which data.json you saw with "baseSha".');
@@ -189,6 +201,7 @@ export const editData = async (deps: SourceDeps, slug: string, dir: string, body
   // the page changed since the caller read it, or when this build can't change it.
   const first = await planEdits(slug, dir, baseSha, ops);
   if (first.bytes === null) return;
+  let saved: SavedNote | null = null;
   await deps.versions.userEdit(slug, 'user-edit', {
     staleMessage: PAGE_CHANGED,
     precheck: () => planEdits(slug, dir, baseSha, ops),
@@ -199,8 +212,10 @@ export const editData = async (deps: SourceDeps, slug: string, dir: string, body
       } finally {
         forgetPage(deps, page, [DATA_JSON_FILE]);
       }
+      if (page.data.kind === 'ok') saved = { base: page.sha, before: page.data.bytes.toString('utf8'), bytes };
       await recordDataEdits(deps.ctx, slug, dir, edits, new Date(deps.now()).toISOString());
       return { response: null, written: [[DATA_JSON_FILE, bytes]] };
     },
   });
+  await noteSaved(deps, slug, DATA_JSON_FILE, saved);
 };

@@ -16,6 +16,7 @@ import { liveKinds } from '../../../src/ui/data/add-source.ts';
 import { openApprovalSheet } from '../../../src/ui/data/approval-sheet.ts';
 import { dataTypeView } from '../../../src/ui/data/type-view.ts';
 import { installFakeHost } from './fake-host.ts';
+import { installWatchBench } from './watch-bench.ts';
 
 // `?ship=whiteboard`: the registry's type shows for this run only (the board editor scenario), as it will once the
 // main agent flips `shipped`. The registry array is frozen; its entries are plain objects, so the flag can change here.
@@ -59,3 +60,4 @@ if (sourcesOn === 'live' || sourcesOn === 'all') {
 const hybrid = installFakeHost(connectHost());
 const guestHost = createGuestHost(hybrid);
 startApp(guestHost, createServiceClient(hybrid));
+installWatchBench();

@@ -913,10 +913,10 @@ export const REVIEW_UPDATES_ROWS = 60;
 export const REVIEW_UPDATES_APPLY_MAX = 200;
 /**
  * `dist/panel/main.js` in bytes (build plan C11). A drift alarm, not a host limit: raised only by the
- * main agent with the measured size in the PR text. Measured 2,636,208 bytes with the whiteboard
- * work and the borrowed features merged so far on 0.10.3; the cap is that plus 10%, rounded up to the next 10,000.
+ * main agent with the measured size in the PR text. Measured 2,918,641 bytes with data pages, canvas
+ * tools and watching the agent build joined; the cap is that plus 10%, rounded up to the next 10,000.
  */
-export const PANEL_BUNDLE_MAX_BYTES = 2_900_000;
+export const PANEL_BUNDLE_MAX_BYTES = 3_220_000;
 
 // ---- end Phase 4: library and canvas ----
 
@@ -1217,7 +1217,7 @@ export const DATA_CHECK_COMPUTE_MS = 20_000;
 export const DATA_CHECK_RENDER_BUDGET_MS = 60_000;
 export const DATA_CHECK_THEME_BYTES_MAX = 2_048;
 /** `rules/reference/data.md`. */
-export const DATA_GUIDE_TEXT_MAX = 10_800;
+export const DATA_GUIDE_TEXT_MAX = 11_000;
 
 // ---- end Phase 4: Data ----
 
@@ -1226,3 +1226,24 @@ export const DATA_GUIDE_TEXT_MAX = 10_800;
 export const DATA_SAVED_OPS_MAX = 50;
 /** `POST /data/:slug/edits`: hand-edit ops per body. */
 export const DATA_EDIT_OPS_MAX = 20;
+
+// ---- Watch the agent build: the guard (documentation/specs/phase-5-watch.md, part 5) ----
+
+/** The user's edits held for one item (`.chamber/held.json`), as edits and as bytes; past either the oldest go. */
+export const GUARD_HELD_EDITS_MAX = 500;
+export const GUARD_HELD_BYTES_MAX = 1024 * 1024;
+/** Held edits older than this are emptied, never applied (a stopped turn sends no event). */
+export const GUARD_HELD_MS_MAX = 30 * 60_000;
+/** Without a linked chat, the turn lasts this long after the agent's last save. */
+export const GUARD_QUIET_TURN_MS = 2 * 60_000;
+/** How long the watcher waits for a put-back before the agent's `files` event goes out. */
+export const GUARD_SETTLE_MS = 1_500;
+/** Put-backs per item per turn; then the guard stops for that turn. */
+export const GUARD_PUT_BACKS_MAX = 20;
+/** Tries at one put-back whose file changed right before the rename, one per flush. */
+export const GUARD_WRITE_TRIES_MAX = 3;
+/** Entries `GET /designs/:slug/kept` answers (the rest are counted), and the characters of each of an entry's words. */
+export const KEPT_LIST_MAX = 100;
+export const KEPT_WORDS_MAX = 80;
+
+// ---- end Watch the agent build ----

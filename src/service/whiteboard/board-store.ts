@@ -332,6 +332,8 @@ export type BoardStoreDeps = {
   uploads: Pick<UploadStore, 'take'>;
   log: Logger;
   ledger?: BoardLedgerStore;
+  /** Told of each save that happened, with the board before it (the guard holds it while a turn runs). `save`: the file's sha256 before and after, and its bytes. Never throws. */
+  note?: (slug: string, file: string, before: BoardFile, ops: readonly BoardOp[], save: { base: string; sha: string; bytes: Buffer }) => Promise<void>;
   /** Test seams. */
   now?: () => number;
   memoMs?: number;
@@ -356,7 +358,7 @@ const stateOf = (read: Exclude<BoardFileRead, { kind: 'ok' }>): Exclude<BoardRea
   read.kind === 'missing' ? 'missing' : read.kind === 'link' ? 'link' : read.kind === 'too-large' ? 'too-large' : 'invalid';
 
 export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
-  const { versions, selfWrites, hub, uploads, log } = deps;
+  const { versions, selfWrites, hub, uploads, log, note } = deps;
   const rules = deps.rules ?? WHITEBOARD_FILE_RULES;
   const { words, pastVersions } = rules;
   const ledger = deps.ledger ?? createBoardLedger({ log });
@@ -561,6 +563,8 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
     if (plan.unchanged) return { sha: input.base, version: version === null ? null : toSummary(version) };
 
     // The file is saved; what follows only describes it, so a failure here is logged and never fails the save.
+    // First, held for the rest of the agent's turn, if one runs: its next save may be a moment away. Never throws.
+    await note?.(board.slug, rules.file, plan.before, ops, { base: input.base, sha: plan.sha, bytes: plan.bytes });
     const at: IsoDate = new Date(now()).toISOString();
     try {
       const edits = boardHandEdits(withSavedPlacement(plan.before, ops), plan.after);
@@ -619,7 +623,14 @@ const instances = new WeakMap<ServiceContext, BoardStore>();
 export const ensureBoardStore = (ctx: ServiceContext): BoardStore => {
   const existing = instances.get(ctx);
   if (existing !== undefined) return existing;
-  const created = createBoardStore({ versions: ensureArtifactVersions(ctx), selfWrites: ctx.selfWrites, hub: ctx.hub, uploads: ctx.uploads, log: ctx.log });
+  const created = createBoardStore({
+    versions: ensureArtifactVersions(ctx),
+    selfWrites: ctx.selfWrites,
+    hub: ctx.hub,
+    uploads: ctx.uploads,
+    log: ctx.log,
+    note: (...saved) => ctx.guard?.noteBoard(...saved) ?? Promise.resolve(),
+  });
   instances.set(ctx, created);
   return created;
 };

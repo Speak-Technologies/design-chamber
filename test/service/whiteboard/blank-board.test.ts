@@ -1,4 +1,4 @@
-// A board the person made with New ▾ → Blank whiteboard (`POST /artifacts`, no brief) waits for nobody and, made with no
+// A board the person made with New dialog → Create blank (`POST /artifacts`, no brief) waits for nobody and, made with no
 // project open, belongs to none: the host then reports its own chat folder, which is not a project. A board asked of the
 // agent in words still waits until it has something on it.
 

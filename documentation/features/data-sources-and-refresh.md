@@ -74,6 +74,9 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
   "This data changed outside Design Chamber. Refresh to load it again."
 - **Stop** drops the connection. Once the rows are being saved, they finish saving. Changing the designs folder stops every
   refresh, and a restart forgets them.
+- **While it loads.** A card whose source has no rows yet says "Loading <source>…" with Stop (Stop all when the run
+  covers more sources), the same Stop as in Sources. It offers no "Ask the agent", so a second turn isn't started by
+  mistake. This holds for a refresh through the agent too.
 - **Age.** The source's own setting, then the page's, then `cacheAge` in `data.json`, then one hour.
 - **Not agent writing.** Rows arriving make no version, no "Agent is working" line and no unread mark. Restoring a version
   keeps today's rows. The ZIP holds them as `rows/<source>.json`, and CSV has them too.

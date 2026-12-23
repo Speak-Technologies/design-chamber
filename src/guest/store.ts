@@ -493,9 +493,21 @@ export const createStore = ({ client }: StoreDeps): Store => {
             break;
           case 'open':
           case 'activity':
+          case 'kept':
             // No design data changed: the rail takes open requests itself (flows.watchOpenRequests),
-            // and agent activity is read by the frames that show it.
+            // and agent activity and the kept edits are read by the frames that show them.
             break;
+          case 'checks':
+          case 'page-state':
+          case 'system':
+          case 'folders':
+          case 'references':
+          case 'data':
+            // Nothing this store holds: each has its own reader.
+            break;
+          default:
+            // A new ChangeKind fails typecheck here until it is placed above.
+            event.kind satisfies never;
         }
       }
 

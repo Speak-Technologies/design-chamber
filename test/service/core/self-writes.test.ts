@@ -37,6 +37,16 @@ describe('self-writes: the last-bytes rule', () => {
     assert.equal(await self.isEcho('demo', 'index.html', dir), true);
   });
 
+  test('a write recorded while an older one is being judged is judged too, so its record is not forgotten', async (t) => {
+    const tmp = await useTmpRoot(t);
+    const dir = await tmp.writeDesign('demo', { 'index.html': 'second' });
+    const self = createSelfWrites();
+    self.record('demo', 'index.html', sha256('first!'), 'first!'.length);
+    const judged = self.isEcho('demo', 'index.html', dir);
+    self.record('demo', 'index.html', sha256('second'), 'second'.length);
+    assert.equal(await judged, true);
+  });
+
   test('a later record replaces the earlier one (last bytes win)', async (t) => {
     const tmp = await useTmpRoot(t);
     const dir = await tmp.writeDesign('demo', { 'index.html': 'second' });

@@ -40,6 +40,7 @@ import type {
   IsoDate,
   JsonObject,
   JsonValue,
+  KeptEntry,
   LivingPageView,
   LooseHtmlFile,
   Outbox,
@@ -1251,6 +1252,23 @@ export type CaptureCheckBody = { url: string };
 /** A pure check (DNS only, no page load): `confirm-local` asks the user before a localhost capture. */
 export type CaptureCheckResponse = { verdict: 'ok' | 'confirm-local' | 'refused'; url: string; message: string | null };
 
+// ---- Watch the agent build (documentation/specs/phase-5-watch.md, part 5) ----
+
+/**
+ * The user's edits kept or lost while the agent worked (≤ `KEPT_LIST_MAX`); `more` counts the ones left out. The two flags
+ * are about the whole turn, can both be true, and can be true with no entries. `dismiss-all` and the next turn clear them.
+ */
+export type KeptResponse = {
+  entries: KeptEntry[];
+  more: number;
+  /** `GUARD_PUT_BACKS_MAX` was reached: nothing more is put back this turn. Dismissing it does not start the guard again. */
+  stopped: boolean;
+  /** Held edits went over `GUARD_HELD_EDITS_MAX` or `GUARD_HELD_BYTES_MAX`: the oldest are no longer protected. */
+  dropped: boolean;
+};
+/** Strict keys. `use-agents` is a user's edit of its own: version first, `origin: 'user'`, no longer held. */
+export type KeptBody = { id: string; action: 'use-agents' | 'dismiss' } | { action: 'dismiss-all' };
+
 // ---- The route table ----
 
 // ---- Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §A.5, §E) ----
@@ -1877,6 +1895,10 @@ export interface ApiRoutes {
   'POST /capture-check': Route<NoQuery, CaptureCheckBody, CaptureCheckResponse>;
   // ---- end Phase 3 ----
 
+  // ---- Watch the agent build (documentation/specs/phase-5-watch.md, part 5) ----
+  'GET /designs/:slug/kept': Route<NoQuery, undefined, KeptResponse>;
+  'POST /designs/:slug/kept': Route<NoQuery, KeptBody, KeptResponse>;
+
   // ---- Phase 4: library and canvas (§E) ----
   'POST /artifacts': Route<NoQuery, CreateArtifactBody, CreateArtifactResponse>;
   'GET /designs/:slug/versions/:vid/layout': Route<NoQuery, undefined, VersionLayoutResponse>;
@@ -1972,6 +1994,7 @@ export type RouteResponse<K extends RouteKey> = ApiRoutes[K]['response'];
  * `SBD`: the system-builder-depth Phase 2 task that fills the route (documentation/specs/system-builder-depth.md §13).
  * `SBD3`: the system-builder-depth Phase 3 task that fills the route (T19 export, T20 comments; same spec §13).
  * `P3`: the Phase 3 ways-out package that fills the route (documentation/specs/phase-3-technical.md §18).
+ * `WATCH`: watch the agent build, task B3 (documentation/specs/phase-5-watch.md §10).
  * `P4L`: the Phase 4 library and canvas package that fills the route (documentation/specs/phase-4-library-and-canvas-technical.md §E).
  * `P4W`: the Phase 4 whiteboard slice that fills the route (documentation/specs/phase-4-whiteboard-technical.md §5).
  * `P4D`: the Phase 4 Data work package that fills the route (documentation/specs/phase-4-data-technical.md §4).
@@ -2099,6 +2122,9 @@ export const ROUTE_OWNERS = {
   'POST /designs/:slug/references/undo': 'P3',
   'POST /designs/:slug/references/told': 'P3',
   'POST /capture-check': 'P3',
+  // Watch the agent build (part 5); stubs until B3.
+  'GET /designs/:slug/kept': 'WATCH',
+  'POST /designs/:slug/kept': 'WATCH',
   'POST /artifacts': 'P4L',
   'GET /designs/:slug/versions/:vid/layout': 'P4L',
   'GET /systems/:id/review-updates': 'P4L',
@@ -2158,7 +2184,7 @@ export const ROUTE_OWNERS = {
   'GET /designs/:slug/drawings': 'DRAW',
   'GET /designs/:slug/drawings/chunk': 'DRAW',
   'POST /designs/:slug/drawings/patch': 'DRAW',
-} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W' | 'P4D' | 'DRAW'>;
+} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W' | 'P4D' | 'DRAW' | 'WATCH'>;
 
 export const ROUTE_KEYS = Object.keys(ROUTE_OWNERS) as RouteKey[];
 

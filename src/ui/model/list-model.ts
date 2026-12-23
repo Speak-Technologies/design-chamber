@@ -8,7 +8,7 @@ import { isChatFolder, sameDirectory } from '../../shared/path-compare.ts';
 import type { ArtifactSummary, KnownArtifactSummary, ProjectMembersView, UnknownArtifactSummary } from '../../shared/api.ts';
 import type { DesignKind, DesignSummary, SystemSummary } from '../../shared/types.ts';
 import { plural } from './format.ts';
-import { BLANK_WHITEBOARD, type NewId } from './new-model.ts';
+import type { NewId } from './new-model.ts';
 
 /**
  * The Type filter's value (the field keeps its old name, `tab`, from the kind tabs it replaced): All types, one
@@ -1085,7 +1085,7 @@ export const emptyStateOf = (input: {
       body: typeId === 'whiteboard' ? 'Start one and draw on it yourself, or ask your agent to fill it in.' : 'Start one, and your agent writes it. It shows up here as it works.',
       action: 'new-type',
       actionLabel: `New ${TYPE_WORDS[typeId].one}`,
-      ...(spec ? { type: spec.id === 'whiteboard' ? BLANK_WHITEBOARD : spec.id } : {}),
+      ...(spec ? { type: spec.id } : {}),
       chips: [],
     };
   }

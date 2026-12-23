@@ -133,6 +133,19 @@ export type BoardSet = BoardLookup & {
   queueSync: () => void;
   /** Present stage: the boards loaded beside the one on show (hidden, inert); a reload or a version change reaches them too. */
   spares: () => Board[];
+  /**
+   * Watch the agent build: boards (by `a:` key) that keep today's placeholder until their step. Their frames load as ever;
+   * nothing on them can be pressed, hovered, picked, snapped to or listed.
+   */
+  setHeld: (keys: ReadonlySet<string>) => void;
+  isHeld: (board: Board) => boolean;
+  heldKeys: () => ReadonlySet<string>;
+  /** A board by its `a:` key, held or not. */
+  byKey: (key: string) => Board | undefined;
+  /** The user reached for these boards (centred, found, moved, asked about): the held ones are reported to `onReach`. */
+  reach: (boards: Iterable<Board>) => void;
+  onReach: (listener: (keys: readonly string[]) => void) => () => void;
+  onHeld: (listener: () => void) => () => void;
   /** Present stage: every board that is not the one on show (the old screen while it is held or fades, and the spares). */
   offStage: () => Board[];
   /**
@@ -320,6 +333,21 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   let baseHeads = new Map<string, Rect>();
   let fresh: ReadonlySet<string> = new Set();
   const laidOut = createListeners();
+
+  // Watch the agent build: what is held back, and who hears that the user reached for one of them.
+  let held: ReadonlySet<string> = new Set();
+  const reached = createListeners<[readonly string[]]>();
+  const heldChanged = createListeners();
+  const keyOfArt = (art: Artboard): string | null => (art.screen === null ? null : boardKeyOf(art.screen.id, art.viewport.id));
+  const isHeld = (board: Board): boolean => {
+    const key = keyOfArt(board.art);
+    return key !== null && held.has(key);
+  };
+  const reach = (wanted: Iterable<Board>): void => {
+    if (held.size === 0) return;
+    const keys = [...wanted].flatMap((board) => (isHeld(board) ? [keyOfArt(board.art) ?? ''] : []));
+    if (keys.length > 0) reached.emit(keys);
+  };
 
   // Present stage only (documentation/features/present.md, "Moving between screens"). `boards` holds the one board on show;
   // these hold the rest, never in `boards`, so hit tests, pins, the live budget and every caller of `values()` see one board.
@@ -516,9 +544,13 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
   };
 
   const paintPlaceholder = (board: Board): void => {
-    const state = board.main.state();
+    // A held board shows the loading placeholder until its step, however far its frame has got.
+    const held = isHeld(board);
+    const state = held && board.main.state() === 'ready' ? 'loading' : board.main.state();
     const file = ctx.fileOf(board.screenId);
     board.placeholder.replaceChildren();
+    if (held) board.root.dataset.held = 'true';
+    else delete board.root.dataset.held;
     board.placeholder.dataset.state = board.live ? state : 'idle';
     const inner = h('div', { class: 'dc-placeholder-inner' });
     if (!board.live || state === 'idle') {
@@ -639,6 +671,11 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       append(board.labelStatus, h('span', { class: 'dc-status dc-status-spin', role: 'status', 'aria-label': 'Working on this screen' }));
     }
     paintLabelMenu(board);
+    // A held board has no buttons and is not dragged; its name stays.
+    if (isHeld(board)) {
+      board.label.dataset.held = 'true';
+      board.label.dataset.draggable = 'false';
+    } else delete board.label.dataset.held;
   };
 
   /**
@@ -787,6 +824,23 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
     paintLabel(board);
   };
 
+  const setHeld = (next: ReadonlySet<string>): void => {
+    if (next.size === held.size && [...next].every((key) => held.has(key))) return;
+    const was = held;
+    held = next;
+    for (const board of boards.values()) {
+      const key = keyOfArt(board.art);
+      if (key === null || was.has(key) === next.has(key)) continue;
+      // It fades in once its frame is ready, now or later (watch-canvas.css).
+      if (next.has(key)) delete board.root.dataset.arriving;
+      else board.root.dataset.arriving = 'true';
+      paint(board);
+    }
+    // What lists or snaps to the boards reads them again.
+    laidOut.emit();
+    heldChanged.emit();
+  };
+
   // ---------------------------------------------------------------- boards
 
   const sizeBoard = (board: Board): void => {
@@ -903,6 +957,9 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       deps.onFrameMessage(board, message);
     });
     root.append(board.main.iframe, placeholder, overlayLayer);
+    root.addEventListener('animationend', (event) => {
+      if (event.animationName === 'dc-watch-arrive') delete root.dataset.arriving;
+    });
     ctx.world.append(root);
     ctx.pinWorld?.append(pinHost);
     ctx.labels.append(label);
@@ -1450,6 +1507,8 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       if (moved) sizeBoard(board);
     }
     layout = { ...layout, boards: layout.boards.map((art) => boards.get(art.id)?.art ?? art) };
+    // The user is moving it: nothing of theirs waits for the playback.
+    if (moves !== null) reach([...boards.values()].filter((board) => board.art !== baseArt.get(board.art.id)));
     let headsMoved = false;
     const nextHeads = new Map<string, Rect>();
     for (const [rowId, box] of baseHeads) {
@@ -1558,7 +1617,7 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
 
   return {
     values,
-    at: (point: Point) => boardAt(camera.get(), [...boards.values()].map((entry) => ({ rect: entry.art.rect, board: entry })), point)?.board ?? null,
+    at: (point: Point) => boardAt(camera.get(), [...boards.values()].filter((entry) => !isHeld(entry)).map((entry) => ({ rect: entry.art.rect, board: entry })), point)?.board ?? null,
     get: (id) => boards.get(id),
     first: () => boards.values().next().value,
     shownScreen: () => {
@@ -1640,6 +1699,13 @@ export const createBoardSet = (ctx: WallContext, deps: BoardSetDeps): BoardSet =
       requestAnimationFrame(syncLive);
     },
     spares: () => [...spares.values()],
+    setHeld,
+    isHeld,
+    heldKeys: () => held,
+    byKey: (key) => [...boards.values()].find((board) => keyOfArt(board.art) === key),
+    reach,
+    onReach: reached.add,
+    onHeld: heldChanged.add,
     offStage,
     arrangement: () => arrangement,
     preview,

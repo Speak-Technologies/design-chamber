@@ -83,7 +83,8 @@ export const serveData = async (t: TestContext, options: { linked?: boolean; shi
   // This build's types with the real data adapter; `shipped: false` is a build from before data pages shipped.
   if (options.shipped !== false) {
     const types = shippedTypes();
-    configureArtifactRegistry(ctx, createArtifactRegistry(types, [createDataAdapter({ types }), fakeAdapter(types, 'whiteboard')]));
+    // The check reads approvals with the same key as the routes, as in the service; no saved themes to read.
+    configureArtifactRegistry(ctx, createArtifactRegistry(types, [createDataAdapter({ types, check: { keyFile, viewFile: null } }), fakeAdapter(types, 'whiteboard')]));
   } else configureArtifactRegistry(ctx, beforeDataRegistry());
   const dir = await tmp.writeDesign(SLUG, { 'artifact.json': ARTIFACT });
   if (options.definition !== null) await tmp.write(`${SLUG}/data.json`, options.definition ?? definitionWith());

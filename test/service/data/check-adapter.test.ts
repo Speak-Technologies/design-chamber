@@ -330,6 +330,29 @@ describe('static', () => {
     assert.match(right, />250</, 'the EU rows alone add up to 250');
   });
 
+  test("a filter's own default the data does not take is a finding and is not named; with no rows it is left alone", async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const filters = [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' }, default: 'Atlantis' }];
+    const dir = await writePage(tmp, { ...definitionWith(), filters });
+    const checked = adapter();
+    const { findings } = await checked.check.static(dir, SIGNAL);
+    const refused = findings.filter((one) => one.params?.field === 'filter-default');
+    assert.equal(refused.length, 1);
+    assert.equal(refused[0]?.code, 'data-definition');
+    assert.match(refused[0]?.detail ?? '', /^Region can't start as "Atlantis"/);
+    const planned = await checked.check.plan(dir, SIGNAL, null);
+    assert.ok(!('refused' in planned));
+    const first = planned.parts[0];
+    assert.ok(first !== undefined);
+    const { html } = await checked.renderTrusted(dir, SIGNAL, first);
+    assert.match(html, /Region: No longer available(?!, showing)/);
+    assert.doesNotMatch(html, /Region: Atlantis/);
+
+    const rowless = await writePage(tmp, { ...definitionWith('sources/missing.csv'), filters });
+    const without = await adapter().check.static(rowless, SIGNAL);
+    assert.deepEqual(without.findings.filter((one) => one.params?.field === 'filter-default'), []);
+  });
+
   test('a step value is not blamed when the rows it would be found in are not there', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-data-check-');
     const base = definitionWith('sources/missing.csv');

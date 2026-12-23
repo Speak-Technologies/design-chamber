@@ -2530,3 +2530,103 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** a smaller sticky could not be read while it is typed at that zoom. It needs the wall to come closer when typing starts, as shapes and tables do, and that changes how every new note opens
 **Fix prompt:**
 > In Design Chamber, cap a new sticky's and note's size in `newBox` (`src/ui/model/note-model.ts`) at about twice `NEW_BOX`, and bring the wall closer when its editor opens with `readableScale` and `revealCamera` (`src/ui/model/board/text/edit-box.ts`), as `drawing-layer.ts` does for shapes. Check `walk-edge` in `canvas-tools.mjs` and `free-canvas-notes.mjs`.
+
+### KI-591: A note in a hidden inner section is saved in the outer section during playback
+🟣 Minor · found 2026-12-23 (watch board) · `src/ui/model/board/commit-ops.ts` (`opsForCommit`, `dropContainer`) · owner: ui-ux-developer
+**What:** during playback `opsForCommit` decides a moved item's `in` from `dropContainer` over `sectionsOf(table)` minus `undrawn`, and only keeps the current `in` when `still && next === null`. An item whose current section is hidden (not a drop target: held by playback or collapsed) can have its centre still inside that section while `dropContainer` returns the drawn outer section. `next !== current` and `next !== null`, so `props.in` is set to the outer section even though the item never left its inner one.
+**Who:** end user on a whiteboard while the agent's save plays back · **Seen:** silent until the board is saved or reopened
+**Happens:** a note sits in an inner section that is hidden, and the user drags it before the outer new section is shown or while the inner section is still not a drop target; the outer section is on screen · edge case · **Effect:** the note is saved in the outer section instead of the inner one
+**Why not fixed now:** narrow playback-time case, logged for the board UI owner
+**Fix prompt:**
+> In Design Chamber's `src/ui/model/board/commit-ops.ts`, in `opsForCommit`, if the item's current section (`current`) is a section that is not in `sections` (held by playback, hidden or collapsed) and the box is still inside that section's stored frame (`boxContains(container.frame, centre)`), do not change `props.in` to an outer section. Only drop the item out of its current section when its centre leaves that section's box, or when it has no current section. Add failing tests in `test/ui/board/input-commit.test.ts`: a note in an inner section that is excluded from drop targets (for example `undrawn` holds the inner section while the outer section is drawn, or the inner section is collapsed) dragged a little within its box must keep `in` (no `in` prop or the inner id), and dragged outside the inner box clears or sets `in` as before. Run the four gates.
+
+### KI-592: An edit to a screen the user moved to the trash and brought back is no longer protected
+🟣 Minor · found 2026-12-23 (code review of the watch guard for screens) · `src/service/edits/pipeline.ts` (trash-screen and its Undo) · owner: backend-developer
+**What:** moving a screen to the trash ends the guard's hold on it, and Undo brings back the file but not the hold.
+**Who:** end user during a running turn · **Seen:** silent
+**Happens:** they change words on a screen, move it to the trash, undo that, and the agent then saves its older copy of the screen · edge case · **Effect:** the agent's copy stays and nothing is listed; the user's words are in Versions only if a version was taken in between
+**Why not fixed now:** the hold would have to be kept beside the trashed file for as long as its Undo lasts
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts`, when a held file goes to the trash, keep its held edits aside by the trash edit's id instead of dropping them, and hand them back when that edit is undone in the same turn (`src/service/edits/pipeline.ts`). Drop them when the turn ends. Prove it in `test/service/guard/guard-owned.test.ts`: change words, trash the screen, undo, save the old copy, and expect the user's words back in the file.
+
+### KI-593: A table column the user removed can come back after they undo removing its page
+🟣 Minor · found 2026-12-23 (watch guard, random test: 1 in 90,000 turns) · `src/service/guard/board-adapter.ts` (`fold`) · owner: backend-developer
+**What:** adding a table back holds it as a new table, so the rows and columns the user had taken out of it before are no longer known.
+**Who:** end user during a running turn · **Seen:** visible
+**Happens:** they remove a column, remove the page, undo that, and the agent then saves a copy from before all of it with a row added · edge case · **Effect:** the old column is back in the table, with no line; no current words are lost
+**Why not fixed now:** it needs the held table to outlive its removal, for a case with four steps in one turn
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/board-adapter.ts`, when `fold` drops a table's want because the user removed the table or its page, keep the values the user had taken out of it on the `gone` want. When the table is added back in the same turn, pass them on, and in `meetTable` answer `lost` when the agent's reshaped table holds one of them. Prove it with a test in `board-adapter.test.ts`.
+
+### KI-594: Behind a link, a folder inside the designs folder can be treated as a project
+🟣 Minor · found 2026-12-23 (linked-folder pass after the data merge) · `src/service/folders.ts:148`, `src/service/instructions.ts:130` and `:141`, `src/service/discovery.ts:436` and `:526` · owner: backend-developer
+**What:** these check "is this project path inside the designs folder" with the designs folder as written. When one of the two paths goes through a link or a Windows short name and the other does not, the answer is no.
+**Who:** someone whose designs folder is reached through a link · **Seen:** silent
+**Happens:** a chat or a pinned design system names a folder inside the designs folder by its other path · edge case · **Effect:** that folder is taken for a project: its files can be read as project design rules, a design system instruction can be written for it, and it can be saved as a library folder's project
+**Why not fixed now:** older code, and it only matters behind a link
+**Fix prompt:**
+> In Design Chamber, make the "inside the designs folder" checks in `src/service/folders.ts` (`normalizeProjectDirectory`), `src/service/instructions.ts` (both loops over pinned and owned systems) and `src/service/discovery.ts` (the project check and `insideDesigns`) compare a resolved path with a resolved path, using `realUserFolder` from `src/service/paths.ts` on both sides. Keep what is stored and used as a key as written. `normalizeProjectDirectory` is synchronous, so resolve in its callers or change them with it. Write the failing tests first with `linkTo` from `test/helpers/tmp-root.ts`. Run the four gates.
+
+### KI-595: At 1000 px wide the canvas minimap covers the end of "Ask the agent"
+🟣 Minor · found 2026-12-23 (watch canvas screenshots) · `src/ui/styles/canvas-tools.css`, `src/ui/wall/minimap.ts` · owner: ui-ux-developer
+**What:** on the full-screen canvas the minimap sits over the right end of the bottom toolbar.
+**Who:** anyone with a window about 1000 px wide · **Seen:** visible
+**Happens:** open a canvas on the full page at 1000 px while the minimap shows · common at that width · **Effect:** the end of the "Ask the agent" button is hidden under the minimap
+**Why not fixed now:** not part of the watch work, and the button can still be read and pressed on its left part
+**Fix prompt:**
+> In Design Chamber's full-screen canvas, at 1000 px wide the minimap (`src/ui/wall/minimap.ts`) covers the end of the toolbar's "Ask the agent" button. In `src/ui/styles/canvas-tools.css`, keep the minimap clear of the tool row on the page, the way the rail rules there already lift or hide it, so no part of the toolbar is under it between 900 and 1200 px. Extend the `canvas-tools` scenario with an `elementFromPoint` check on the button's right end at 1000 px, seen failing first. Run the four gates.
+
+### KI-596: After a service restart in the middle of a turn, words a board can't take back are not in Versions
+🟣 Minor · found 2026-12-23 (watch guard) · `src/service/guard/guard.ts` (`keepLastSave`), `src/service/guard/held-file.ts` · owner: backend-developer
+**What:** the user's last save (`state.saves`) is held in memory only, while the held edits are in `held.json`. After a restart the edits are still put back, but when one has no place in the agent's board, or the board does not open, there are no bytes to make a version from.
+**Who:** end user during a running turn · **Seen:** the change is listed as lost, and Versions does not have it
+**Happens:** the service restarts between the user's save and an agent's save that can't take the change · rare · **Effect:** those words have to be typed again
+**Why not fixed now:** it needs the user's last board on disk beside `held.json`, a new file with its own size cap
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/`, keep the bytes of `state.saves` across a restart: written with `held.json` as a blob of its own, contained and capped as the held blobs are, and removed when the turn ends or the version is taken. Failing test first in `test/service/guard/guard-words.test.ts`: the user edits, the service restarts, the agent leaves half a file, the turn ends, and a version holds the user's board. Run all four gates.
+
+### KI-597: Once the guard has stopped for a turn, later edits to a board that the agent saves over are not in Versions
+🟣 Minor · found 2026-12-23 (watch guard) · `src/service/guard/guard.ts` (`note`, `tryPutBack`) · owner: backend-developer
+**What:** after 20 put-backs `state.off` is true, and `note` returns before it remembers the user's save, so no version is taken when the agent saves over it. The list says "Your earlier versions are in Versions", which is not true of what was typed after the stop.
+**Who:** end user during a running turn · **Seen:** the stopped message shows; the missing version does not
+**Happens:** the agent saves over the user's changes 20 times in one turn and the user then edits more · rare · **Effect:** the words typed after the stop have to be typed again
+**Why not fixed now:** the guard for screens and data pages (`feat/watch-guard2`) handles this with its own path; boards are best moved to it once that is merged
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts`, once `state.off` is true keep holding a board's edits and its last save, and when the agent's save lacks them take the version (`keepLastSave`) without writing to the board, as the adapters with `owed` do. Failing test first in `test/service/guard/guard-composed.test.ts`: after 20 put-backs the user edits a note, the agent saves over it, and Versions holds the user's board. Run all four gates.
+
+### KI-598: On a board with no linked chat, changes lost to a file that does not open are not listed
+🟣 Minor · found 2026-12-23 (watch guard, by reading) · `src/service/guard/guard.ts` (`check`, `finish`) · owner: backend-developer
+**What:** held edits for a board that does not open are listed as lost at the last check of a turn (`finish`), because before that the agent may be half way through the file. With no linked chat there is no such check: the turn ends when 2 minutes pass with no save.
+**Who:** end user on a board with no linked chat · **Seen:** the board says it can't be opened; no line in the kept list
+**Happens:** no linked chat, the user edits within 2 minutes of an agent's save, and the agent then leaves a broken file · edge case · **Effect:** no line; the user's board is in Versions
+**Why not fixed now:** no words are lost, and it needs a timer for the end of such a turn
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts`, when `check` finds that a turn with no session is over, list what is held for a file that does not open (`adapter.lose`) before `endTurn`, and make that check run once `GUARD_QUIET_TURN_MS` has passed with no save. Test it with the clock in `test/service/guard/guard.test.ts`. Run all four gates.
+
+### KI-599: After a change was lost on a board, the turn's version can be named "Before your edits"
+🟣 Minor · found 2026-12-23 (watch guard review) · `src/service/guard/guard.ts` (`keepLastSave`) · owner: backend-developer
+**What:** when a held change has no place in the agent's board, and the user then saves once more before the turn ends, the last check of the turn takes a `user-edit` version of the user's last save. That is the file as it is on disk, so the turn's own version has nothing new in it and is not made.
+**Who:** end user · **Seen:** in Versions the newest version says "Before your edits", and that turn has no "After agent turn"
+**Happens:** a turn with a lost table change where the user, not the agent, saved last · edge case · **Effect:** a wrong name only; the version holds the right board and can be restored
+**Why not fixed now:** nothing is lost, and the version itself is right
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts` `keepLastSave`, when there is nothing to write and the file on disk is the user's last save (`read.was === last.sha`), return without a version and leave `state.saves` as it is, so a later save of the agent's still finds it. Failing test first in `test/service/guard/guard-words.test.ts`: the user changes a table cell, the agent saves the table with a column of its own, the user edits a note, the turn ends, and the newest version's reason is `turn`. The other tests in that file must stay green. Run all four gates.
+
+### KI-600: A replaced product can get the old one's edit
+🟣 Minor · found 2026-12-23 (canvas and data page guard review) · `src/shared/watch/place-splice.ts` (`isOwnRow`) · owner: backend-developer
+**What:** `isOwnRow` accepts a section recognised only by its class (a class or id none beside it has) without checking its heading or first text.
+**Who:** end user who changed something while the agent worked · **Seen:** visible
+**Happens:** they change a price in a section such as `<section class="featured">`, and the agent then puts another product in that same section · edge case · **Effect:** the new product gets the old one's price
+**Why not fixed now:** passed review as minor
+**Fix prompt:**
+> In Design Chamber's `src/shared/watch/place-splice.ts`, in `isOwnRow`, where a level is taken by its class or id name alone (`was.slot`), also check the section's heading or first text (`was.label`) is still there, allowing for one the user changed. Write the failing test first in `test/service/guard/text-cards.test.ts`: the user changes a price in a section with its own class, the agent replaces the product in it and keeps the class, the edit is listed as lost and the agent's file is left as it is. Run the guard history tests and the four gates.
+
+
+### KI-601: An edit of the user's saved in the same moment as the agent's can be told as the agent's
+🟣 Minor · found 2026-12-23 (Windows CI, by reading) · `src/service/whiteboard/board-store.ts`, `src/service/edits/execute.ts`, `src/service/data/{saved,sources}.ts` · owner: backend-developer
+**What:** a save records its bytes as our own before it writes them. If the watcher judges an earlier save of the agent's between the two, it reads the agent's bytes and forgets the record, so the user's save is then told as the agent's. The guard's put-back records its bytes again once they are there; the other writers do not.
+**Who:** end user editing while the agent saves the same file · **Seen:** one "agent changed" step or notice too many
+**Happens:** both saves within a few milliseconds, longer on Windows when another program holds the file · rare · **Effect:** no words are lost
+**Why not fixed now:** several writers share the pattern, and nothing is lost
+**Fix prompt:**
+> In Design Chamber, make every writer that calls `recordOwnWrite` or `selfWrites.record` before a write record the same bytes again right after the write lands, as `write` in `src/service/guard/guard.ts` does. Test it as "a watcher that judges the agent’s bytes while a put-back is being written" in `test/service/guard/guard.test.ts` does. Run all four gates.

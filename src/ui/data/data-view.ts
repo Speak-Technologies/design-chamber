@@ -44,7 +44,7 @@ import { isBusy, startExport } from '../export/export-jobs.ts';
 import { mountExportNotices } from '../export/export-notices.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
-import { addedLine, lostRuns, pageChip, RESTARTED_LINE, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { addedLine, lostRuns, pageChip, RESTARTED_LINE, runOfSource, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
 import { openDuplicateSheet } from './duplicate-sheet.ts';
 import { DATA_EXPORT_FILTERED_ID, DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, dataExportScopeEntries, dataExportScopeNotes, exportTakesFilters, parseDataExportId, type DataExportChoice, type DataExportInput } from '../model/data-export-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
@@ -53,7 +53,7 @@ import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, refreshOnOpen, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partActionFor, partName, partLink, sourceNeedsAttention, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, loadingSourceOf, loadingWords, partActionFor, partName, partLink, sourceNeedsAttention, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
 import { chipsInUse, chipsOf, columnIndexOf, filterDefsOf, filtersSentence, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, stepChipsOf, valueFormulaOf, wholePageFilters, type FilterChip, type FilterOptions } from '../model/data-filters-model.ts';
 import { mountFilters } from './filters-bar.ts';
 import { openFormulaCard, type FormulaCard } from './formula-card.ts';
@@ -62,6 +62,7 @@ import { stepOwnFilters } from '../../shared/data/step-filters.ts';
 import type { ColumnType, FilterValue, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
 import type { ItemLink } from '../../guest/flows.ts';
+import { liveKinds } from './add-source.ts';
 import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
@@ -79,6 +80,7 @@ import { createPartEditor } from './part-menu.ts';
 import { createPinLayer } from './pin-layer.ts';
 import { createReadAloud, type ReadAloud } from './read-aloud.ts';
 import { createStoryView, type StoryView } from './story-view.ts';
+import { mountDataWatch, type DataWatch } from './watch.ts';
 import { markOf } from './render/scene-dom.ts';
 import { markRefKey } from '../model/data-marks-model.ts';
 import { foldBlock } from '../components/motion.ts';
@@ -195,6 +197,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const note = h('p', { class: 'dc-data-note', hidden: true });
   const screen = h('div', { class: 'dc-data-screen', hidden: true });
   const scroll = h('div', { class: 'dc-data-scroll' }, grid, note, screen);
+  // The scroll area (and the Story view in its place): the watch bar and the agent's pointer are laid over it.
+  const area = h('div', { class: 'dc-data-body' }, scroll);
   const tipLabel = h('span', { class: 'dc-data-tip-label' });
   const tipValue = h('span', { class: 'dc-data-tip-value' });
   const tipHint = h('span', { class: 'dc-data-tip-hint', hidden: true });
@@ -209,7 +213,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
   // What the service says about data.json: the broken-file banner, or the notices about parts it left out.
   const problems = h('div', { class: 'dc-banner dc-data-problems', hidden: true });
-  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, exportNotices.el, problems, filtersSlot, status, scroll, tip, picker, dropCover);
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, exportNotices.el, problems, filtersSlot, status, area, tip, picker, dropCover);
   // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own). The
   // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
   for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
@@ -329,6 +333,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   let present: DataPresent | null = null;
   let readAloud: ReadAloud | null = null;
   let trace: TraceCard | null = null;
+  /** Watch the agent build (watch.ts). */
+  let watch: DataWatch | null = null;
   let said = '';
   /** data.json can't be drawn now: the service's sentence. `page` keeps the last good page, drawn dimmed. */
   let broken: string | null = null;
@@ -519,6 +525,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
    * offers the trace and the rows too, so the two never fight.
    */
   const onMark = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart, how: 'press' | 'menu'): void => {
+    watch?.touch(part.id);
     // A step with filters of its own is held as the agent set it: a press there traces.
     const targets = button.closest('.dc-story-step[data-filtered]') === null ? filters.targetsOf(mark.ref, mark.value) : [];
     // Comments are pinned on the dashboard only; the Story view's numbers trace and filter as before.
@@ -559,6 +566,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const showPointRows = (mark: SceneMark, part: PlannedPart, under: Record<string, FilterValue>): void => rowsFor(mark.ref, null, `Rows behind ${mark.value}`, `${partName(part)} · ${mark.label}`, part.id, under);
 
   const onMenu = (part: PlannedPart, id: PartMenuId, anchor: HTMLElement): void => {
+    watch?.touch(part.id);
     if (id === 'copy-link') {
       void copyPartLink(part);
       return;
@@ -628,8 +636,10 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   };
 
   const draw = (): void => {
+    checks.holdAsk(page?.datasets.some((one) => one.status === 'refreshing') === true);
     drawView();
     syncView();
+    watch?.paint();
     followTrace();
     pins.place();
     paintActionsLater();
@@ -752,6 +762,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
             onMenu,
             editing: editor,
             onChanged: () => {
+              watch?.touch(part.id);
               if (!disposed && phase.kind === 'ready' && broken === null) void query(null);
             },
             say: sayAgain,
@@ -946,16 +957,20 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       if (disposed || seq !== loadSeq || mine !== fullSeq) return;
       if (isServiceError(error, 'not-found')) {
         phase = { kind: 'gone' };
-      } else if (results === null || parts !== null) {
-        // No numbers yet (or the retried part failed again): each part says so, with Try again.
-        const failed: PartResult[] = (plan?.parts ?? []).filter((p) => parts === null || parts.includes(p.id)).map((p) => ({ part: p.id, state: 'error', message: `${QUERY_FAILED} ${errorText(error)}`, asOf: null, stale: false, data: null }));
-        merge(failed, parts ?? failed.map((r) => r.part));
       } else {
-        void host.toast({ kind: 'error', message: `${QUERY_FAILED} The numbers on show are from before. ${errorText(error)}` });
+        const kept = parts === null && results !== null;
+        // Each part with no numbers to keep (or a retried one that failed again) says so, with Try again. That counts as
+        // loaded, so a part the agent just added isn't waited for while it plays.
+        const failed: PartResult[] = (plan?.parts ?? [])
+          .filter((p) => (parts === null ? results?.has(p.id) !== true : parts.includes(p.id)))
+          .map((p) => ({ part: p.id, state: 'error', message: `${QUERY_FAILED} ${errorText(error)}`, asOf: null, stale: false, data: null }));
+        merge(failed, failed.map((r) => r.part));
+        if (kept) void host.toast({ kind: 'error', message: `${QUERY_FAILED} The numbers on show are from before. ${errorText(error)}` });
       }
     }
     settled();
     draw();
+    watch?.contentReady();
     present?.update();
     if (answered) void explainMissing();
   };
@@ -997,8 +1012,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       // A data.json that can't be drawn keeps the last good page on show (dimmed); there are no numbers to ask for.
       if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) {
         noticeLost(page, answer);
+        // Before it is drawn: what the agent added waits its turn (never on the first reading of the page).
+        if (broken !== null) watch?.stop();
+        else if (page !== null) watch?.save(page.definition, answer.definition);
         page = answer;
-      }
+      } else watch?.stop();
       repaintPaletteIfChanged();
       filters.setDefinition(page.definition);
       filters.setSource(page);
@@ -1034,6 +1052,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     else if (action === 'reset-filters') filters.reset();
     else if (action === 'show-rows') showPartRows(part);
     else if (action === 'review') openSources();
+    else if (action === 'stop' || action === 'stop-all') void stopLoading(part);
     else void continueChat();
   };
 
@@ -1097,6 +1116,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const pageChanged = (next: DataPageResponse): void => {
     if (disposed) return;
     noticeLost(page, next);
+    watch?.own(page?.definition, next.definition);
     page = next;
     repaintPaletteIfChanged();
     filters.setDefinition(next.definition);
@@ -1205,12 +1225,34 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // ---------------------------------------------------------------- Story, Present and Read aloud (WP-D6)
   const noop = (): void => undefined;
+  /** The source a part waits on while it loads, and the run Stop would end: the same runs, and the same Stop, as Sources. */
+  const loadingOf = (part: PlannedPart): { title: string; run: ReturnType<typeof runOfSource> } | null => {
+    const source = loadingSourceOf(part, page?.datasets ?? [], page?.definition);
+    if (source === null) return null;
+    const stoppable = locked() === null && liveKinds[source.kind === 'web' ? 'web' : 'agent'];
+    return { title: source.title, run: stoppable ? runOfSource(page?.runs ?? [], source.id) : null };
+  };
   const partAction = (part: PlannedPart): PartAction | null => {
     const dataset = datasetOfPart(page?.definition, part.id);
     const status = dataset === null ? null : (page?.datasets.find((one) => one.id === dataset)?.status ?? null);
-    return partActionFor(part, status);
+    const loading = loadingOf(part);
+    return partActionFor(part, status, loading === null ? null : { stops: loading.run?.going ?? 0 });
   };
-  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, partAction, onAction, onMenu, onHint: showTip, onLink });
+  const partWords = (part: PlannedPart): string | null => {
+    const loading = loadingOf(part);
+    return loading === null ? null : loadingWords(loading.title);
+  };
+  const stopLoading = async (part: PlannedPart): Promise<void> => {
+    const running = loadingOf(part)?.run;
+    if (!running) return;
+    try {
+      await client.call('DELETE /data/:slug/refresh/:runId', { params: { slug, runId: running.run.id } });
+    } catch (error) {
+      toast('error', `Couldn’t stop the refresh. ${errorText(error)}`);
+    }
+    void load();
+  };
+  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, partAction, partWords, onAction, onMenu, onHint: showTip, onLink });
 
   /** The numbers as one list, the same array until they change (the Story view asks the service again for a new one). */
   let listedFor: Map<string, PartResult> | null = null;
@@ -1318,6 +1360,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     viewName = next;
     viewTabs.update({ activeId: next });
     readAloud?.stop();
+    watch?.stop();
     keepState((now) => viewStateWith(now, next));
     draw();
     if (showingStory) story?.focus();
@@ -1393,7 +1436,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     },
     onReading: (reading) => {
       if (showingStory && story !== null) story.setReading(readStep, reading === null ? false : reading.part);
-      else for (const [id, card] of cards) card.el.toggleAttribute('data-reading', reading !== null && reading.part === id);
+      else {
+        // A part being read out is shown, not left as a box.
+        if (reading !== null && reading.part !== null) watch?.reach([reading.part]);
+        for (const [id, card] of cards) card.el.toggleAttribute('data-reading', reading !== null && reading.part === id);
+      }
     },
     nameOf: (reading) => {
       if (reading === null) return null;
@@ -1435,6 +1482,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     readAloud?.stop();
     trace?.close();
     hideTip();
+    watch?.stop();
     present = mountDataPresent({
       surface: ctx.surface === 'page' ? 'page' : 'rail',
       slug,
@@ -1625,6 +1673,40 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     () => (compact ? dataExportNotes(exportInput()) : {}),
   );
 
+  /** The parts the user is in or has something on: Watch again leaves them where they are. */
+  const partsInUse = (): ReadonlySet<string> => {
+    const ids = new Set<string>();
+    const focused = document.activeElement?.closest<HTMLElement>('[data-part]')?.dataset.part;
+    if (focused !== undefined) ids.add(focused);
+    if (traceOn !== null) ids.add(traceOn.partId);
+    // From the pin layer, not `page.comments`: a new comment is read by the pins without the page being read again.
+    for (const id of pins.partIds()) ids.add(id);
+    return ids;
+  };
+
+  watch = mountDataWatch({
+    slug,
+    area,
+    scroll,
+    grid,
+    compact,
+    partEl: (id) => cards.get(id)?.el ?? savedTables.get(id)?.table.el ?? null,
+    drawPart: (id) => void cards.get(id)?.drawNow(),
+    loaded: (id) => results?.has(id) ?? false,
+    inUse: partsInUse,
+    source: () => {
+      const item = store.getState().designs.data?.artifacts?.find((entry) => entry.slug === slug);
+      if (item === undefined || item.type === 'unknown') return null;
+      return { sessionId: item.sessionId, projectDirectory: item.projectDirectory, pending: false, created: item.created, screensWritten: 0, screensTotal: 0, isCanvas: false };
+    },
+    onSource: (listener) => store.subscribe(listener),
+    // The chosen view, not the one on screen: an empty page shows the dashboard until the parts arrive and Story covers it.
+    away: () => present !== null || viewName === 'story',
+    showDashboard: () => setView('dashboard'),
+    openChat: () => void continueChat(),
+    onMoved: () => pins.place(),
+  });
+
   void load();
   queueMicrotask(measure);
 
@@ -1634,6 +1716,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     startPresent: () => startPresentNow(),
     dispose: () => {
       disposed = true;
+      watch?.dispose();
       readAloud?.dispose();
       present?.dispose();
       story?.dispose();

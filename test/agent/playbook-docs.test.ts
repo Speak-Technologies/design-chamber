@@ -86,7 +86,7 @@ describe('the type docs (B.2, B.5)', () => {
     assert.equal(typeDocOutlineProblem('page.md', full.replace('## See it', '```\n## See it\n```\n## Before')), 'reference/page.md needs the heading "## See it" after "## Common mistakes".');
   });
 
-  test('every doc is within 12 000 characters and all of them within 145 000, with no em dash (add one and this goes red)', () => {
+  test('every doc is within 12 000 characters and all of them within 145 500, with no em dash (add one and this goes red)', () => {
     for (const [label, , docs] of builds) {
       let total = 0;
       for (const doc of docs) {

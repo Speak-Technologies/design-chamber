@@ -104,6 +104,30 @@ pure rules in `src/ui/model/arrange-model.ts` and `snap-model.ts` (`test/ui/arra
 New chips), `free-canvas-surfaces.mjs` (rail, phone, empty wall),
 `free-canvas-perf.mjs` (80 boards and 500 notes; frame times printed).
 
+## Watching the agent build
+
+A canvas wall plays each of the agent's saves back screen by screen, with the same bar, pointer and kept list as a
+board and a data page. The full rules and wording are in [Watching the agent build](watch.md).
+
+- **Which screens.** Only screens on the open wall play. A screen the agent lists with no file written yet has no step.
+  A new screen takes the first step at its first size, in the list order, then one step for each other size:
+  `Adding the Checkout screen`, then `Adding Checkout, Phone`. A changed screen is `Updating the Checkout screen`.
+  Drawings and notes the agent adds to the canvas are one step at the end, `Adding notes to the canvas`, with nothing
+  held.
+- **How a screen arrives.** A held screen keeps its frame's place with today's placeholder and fades in once its frame
+  is ready. A paused, missing or failed frame is shown as it is. The frame loads at its normal turn under the live
+  screen budget; playback never loads a frame the budget would not. A held board counts in that budget like any other.
+- **While the agent writes.** When the linked chat (or its running helper) has an `edit` or `write` call naming a
+  screen's file on the open wall, the pointer waits beside that screen's name until a save lands.
+- **What holds nothing.** Present, Play, compare and an old version show everything. A page design keeps today's
+  build strip, with no pointer and no playback. A canvas keeps working as usual during playback: arranging, editing,
+  exporting, checks and versions see every screen.
+- **Your edits.** A board the user reaches for or works on is not taken from them: its step plays and it stays on the
+  wall. A change made in the arrangement is the user's and appears at once. On the canvas's `drawings.json`, and on a
+  whiteboard's `board.json`, the guard keeps what the user changed during a turn against the agent's saves; the kept
+  list hangs under the bar, and Use the agent's has no Undo. The user's last save is kept in Versions. The rules are
+  in [watch.md](watch.md#your-edits-stay-while-the-turn-runs).
+
 ## Notes, stickies, sections and arrows
 These are drawn on the wall as part of it (they are never design frames and never run anything; link cards, below,
 are the exception). In Edit mode on a

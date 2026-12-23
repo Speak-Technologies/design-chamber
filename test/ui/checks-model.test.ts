@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { ChecksRenderState, ChecksResponse, ChecksSummary } from '../../src/shared/api.ts';
 import { countFindings, withMessage } from '../../src/shared/checks.ts';
 import type { CheckFindingData } from '../../src/shared/types.ts';
-import { badgeOf, groupsOf, issueCount, panelOf, renderLineOf, rendersCounted, runResultOf, shouldRefetch } from '../../src/ui/model/checks-model.ts';
+import { badgeOf, firstPressable, groupsOf, issueCount, panelOf, renderLineOf, rendersCounted, runResultOf, shouldRefetch } from '../../src/ui/model/checks-model.ts';
 
 const NOW = Date.parse('2026-11-08T12:00:00.000Z');
 const finding = (code: CheckFindingData['code'], over: Partial<CheckFindingData> = {}) => withMessage({ code, file: 'index.html', screen: null, viewport: null, ...over });
@@ -301,7 +301,8 @@ test('a finished run is announced in words', () => {
 
 test('only changes to this design, a root change or a reset refetch the checks', () => {
   const batch = (events: Array<{ slug: string | null; kind: string }>, reset = false) => ({ reset, events });
-  for (const kind of ['files', 'design', 'checks', 'added']) assert.equal(shouldRefetch(batch([{ slug: 'a', kind }]), 'a'), true, kind);
+  // A data page's rows are announced as `data` events: its findings are about those rows.
+  for (const kind of ['files', 'design', 'checks', 'added', 'data']) assert.equal(shouldRefetch(batch([{ slug: 'a', kind }]), 'a'), true, kind);
   for (const kind of ['comments', 'thumb', 'versions', 'removed', 'loose']) assert.equal(shouldRefetch(batch([{ slug: 'a', kind }]), 'a'), false, kind);
   assert.equal(shouldRefetch(batch([{ slug: 'b', kind: 'files' }]), 'a'), false);
   assert.equal(shouldRefetch(batch([{ slug: null, kind: 'root' }]), 'a'), true);
@@ -314,4 +315,21 @@ test('a data page’s rendering line counts pictures, not artboards (round 4 P3)
   assert.equal(renderLineOf(response({ state: 'fresh', artboards: 1 }), NOW, 'en', 'picture').text, 'Rendered 1 picture 4 min. ago.');
   assert.equal(renderLineOf(response({ state: 'fresh', artboards: 4 }), NOW, 'en').text, 'Rendered 4 artboards 4 min. ago.', 'designs keep artboards');
   assert.equal(panelOf(response({ state: 'fresh', artboards: 2 }), null, false, NOW, 'en', 'picture').renderLine?.text, 'Rendered 2 pictures 4 min. ago.');
+});
+
+test('while a data refresh runs the panel offers no ask: the rows it is about are on their way', () => {
+  const answer = response({ state: 'none', static: [NOTE], counted: [NOTE] });
+  assert.equal(panelOf(answer, null, false, NOW, 'en').ask.hidden, false);
+  const held = panelOf(answer, null, false, NOW, 'en', 'artboard', null, true);
+  assert.equal(held.ask.hidden, true);
+  assert.notEqual(held.primary, 'ask');
+});
+
+test('the panel opens on the first button that can be pressed, never a hidden one', () => {
+  // A data page during a refresh: Ask the agent to fix is enabled but hidden, so focus goes to Check again.
+  const ask = { hidden: true, disabled: false };
+  const run = { hidden: false, disabled: false };
+  assert.equal(firstPressable([ask, run]), run);
+  assert.equal(firstPressable([{ hidden: false, disabled: false }, run])?.hidden, false);
+  assert.equal(firstPressable([ask, { hidden: false, disabled: true }]), null);
 });
