@@ -2540,6 +2540,15 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber's `src/ui/model/board/commit-ops.ts`, in `opsForCommit`, if the item's current section (`current`) is a section that is not in `sections` (held by playback, hidden or collapsed) and the box is still inside that section's stored frame (`boxContains(container.frame, centre)`), do not change `props.in` to an outer section. Only drop the item out of its current section when its centre leaves that section's box, or when it has no current section. Add failing tests in `test/ui/board/input-commit.test.ts`: a note in an inner section that is excluded from drop targets (for example `undrawn` holds the inner section while the outer section is drawn, or the inner section is collapsed) dragged a little within its box must keep `in` (no `in` prop or the inner id), and dragged outside the inner box clears or sets `in` as before. Run the four gates.
 
+### KI-592: An edit to a screen the user moved to the trash and brought back is no longer protected
+🟣 Minor · found 2026-12-23 (code review of the watch guard for screens) · `src/service/edits/pipeline.ts` (trash-screen and its Undo) · owner: backend-developer
+**What:** moving a screen to the trash ends the guard's hold on it, and Undo brings back the file but not the hold.
+**Who:** end user during a running turn · **Seen:** silent
+**Happens:** they change words on a screen, move it to the trash, undo that, and the agent then saves its older copy of the screen · edge case · **Effect:** the agent's copy stays and nothing is listed; the user's words are in Versions only if a version was taken in between
+**Why not fixed now:** the hold would have to be kept beside the trashed file for as long as its Undo lasts
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts`, when a held file goes to the trash, keep its held edits aside by the trash edit's id instead of dropping them, and hand them back when that edit is undone in the same turn (`src/service/edits/pipeline.ts`). Drop them when the turn ends. Prove it in `test/service/guard/guard-owned.test.ts`: change words, trash the screen, undo, save the old copy, and expect the user's words back in the file.
+
 ### KI-593: A table column the user removed can come back after they undo removing its page
 🟣 Minor · found 2026-12-23 (watch guard, random test: 1 in 90,000 turns) · `src/service/guard/board-adapter.ts` (`fold`) · owner: backend-developer
 **What:** adding a table back holds it as a new table, so the rows and columns the user had taken out of it before are no longer known.

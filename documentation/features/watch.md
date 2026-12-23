@@ -142,13 +142,16 @@ agent cannot have known about them.
   made from an older copy still gets the user's values wherever they have a place. A change that no longer has a
   place is listed as lost.
 - **Screens (`screens/*.html`, `index.html`), stylesheets and `tokens.css`.** One value at a time: a piece of text, an
-  attribute, a style declaration or a token. It goes back only where its place is certain from the text on either
-  side, and only over one of the user's earlier values. Everything else in the file is the agent's. When the agent
+  attribute, a style declaration or a token. It goes back only where its place is certain from the page's
+  structure (its own card, part or rule, never the characters around it), and only over one of the user's earlier values. In a list of like cards or rows it goes back only
+  while the row still has its own name, one the user didn't change; if not, it is listed as lost, with its copy in Versions. Everything else in the file is the agent's. When the agent
   wrote something newer in that place, the agent's value stays and the user's is listed as lost. Undo of a hand edit
   during the turn is held too, as the user's last word.
 - **A data page's `data.json`.** Hand edits by part id and key: title, text, summary, hidden, how the part is shown,
   the page's appearance, and the order of the parts. Each goes back only over one of the user's earlier values.
   Datasets, formulas, filters and everything else in the file are never touched.
+- **Rows typed into a data page** (`saved/<dataset>.json`), by row and column: a row the user added or deleted, and the
+  cells they changed.
 - **Not protected on purpose:** the screen list and sizes in `design.json` (the agent's later write wins, as in Phase
   2), deleted screens, source files, and `layout.json` (the agent never writes it). Edits made between turns are not
   protected either.

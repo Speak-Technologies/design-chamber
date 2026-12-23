@@ -5,7 +5,6 @@ import { test } from 'node:test';
 
 import {
   EDIT_ID_PATTERN,
-  GUARD_ANCHOR_CHARS,
   GUARD_HELD_BYTES_MAX,
   GUARD_HELD_EDITS_MAX,
   GUARD_HELD_MS_MAX,
@@ -29,7 +28,6 @@ test('the pace is the spec table, and the most steps one save may have fit in th
 test('the guard caps are the spec numbers', () => {
   assert.deepEqual([GUARD_HELD_EDITS_MAX, GUARD_HELD_BYTES_MAX, GUARD_PUT_BACKS_MAX, GUARD_WRITE_TRIES_MAX, KEPT_LIST_MAX, KEPT_WORDS_MAX], [500, 1024 * 1024, 20, 3, 100, 80]);
   assert.deepEqual([GUARD_SETTLE_MS, GUARD_QUIET_TURN_MS, GUARD_HELD_MS_MAX], [1_500, 2 * 60_000, 30 * 60_000]);
-  assert.deepEqual([...GUARD_ANCHOR_CHARS], [64, 32, 16], 'longest first');
 });
 
 test('the shapes survive the wire: a step, a kept entry, a kept event, and an event from before this feature', () => {

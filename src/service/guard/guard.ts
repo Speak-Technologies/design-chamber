@@ -27,7 +27,11 @@ import { DRAWINGS_FILE } from '../../shared/drawings.ts';
 import type { KeptEntry } from '../../shared/types.ts';
 import { ensureArtifactStore, readArtifactState } from '../artifacts/store.ts';
 import type { ActivityTracker, ChangeHub, Logger, SelfWrites, ServiceContext } from '../context.ts';
+import { recordDataEdits } from '../data/edits.ts';
+import { DATA_JSON_FILE } from '../data/page.ts';
 import { ensureDrawingsStore } from '../drawings/store.ts';
+import { appendEdit } from '../edits/file.ts';
+import { ensureEditService } from '../edits/pipeline.ts';
 import { ApiError } from '../http.ts';
 import { foldsCase, isSlug, replaceFileIfHashUnchanged, resolvePlainTarget } from '../paths.ts';
 import { recordOwnWrite } from '../self-writes.ts';
@@ -35,6 +39,10 @@ import { ensureArtifactVersions, ensureVersionsService, type VersionsService } f
 import { BOARD_BUSY_MESSAGE, boardTextOf, ensureBoardStore, readBoardFile, sha256Of } from '../whiteboard/board-store.ts';
 import { appendBoardEdits } from '../whiteboard/ledger.ts';
 import { boardAdapter, boardEditOf, type HeldEdit, type KeptDraft } from './board-adapter.ts';
+import { dataAdapter, dataLedgerEdits } from './data-adapter.ts';
+import { changedWords } from './owned.ts';
+import { savedAdapter, savedDatasetOf, savedLedgerEdits } from './saved-adapter.ts';
+import { cssAdapter, htmlAdapter, textFileName } from './text-adapter.ts';
 import { emptyState, HELD_FILE, heldBytes, isBlank, readHeld, slot, writeHeld, type AnyAdapter, type GuardState, type StoredEntry } from './held-file.ts';
 
 export const KEPT_UNKNOWN_MESSAGE = 'That line is no longer in the list.';
@@ -102,6 +110,8 @@ export type Guard = {
   begin(slug: string, at: number): Promise<void>;
   /** The items this chat holds changes in, for a turn that ends before the index knows its items. */
   heldBy(sessionId: string): string[];
+  /** The user moved this file away or put another in its place: what was held in it is about a file that is gone. */
+  replaced(slug: string, file: string): Promise<void>;
   list(slug: string): Promise<KeptResponse>;
   act(slug: string, body: unknown): Promise<KeptResponse>;
   /** The user put a version back: that is their last word, so nothing is held any more. */
@@ -138,7 +148,7 @@ export const parseKeptBody = (body: unknown): KeptBody => {
 
 export const createGuard = (deps: GuardDeps): Guard => {
   const { log, hub, selfWrites } = deps;
-  const adapters = deps.adapters ?? [boardAdapter as unknown as AnyAdapter]; // Safe: an adapter only ever gets back the edits it made or judged.
+  const adapters = deps.adapters ?? ([boardAdapter, htmlAdapter, cssAdapter, dataAdapter, savedAdapter] as unknown as AnyAdapter[]); // Safe: an adapter only ever gets back the edits it made or judged.
   const now = deps.now ?? Date.now;
   const settleMs = deps.settleMs ?? GUARD_SETTLE_MS;
   const retryMs = deps.retryMs ?? RETRY_MS;
@@ -261,12 +271,16 @@ export const createGuard = (deps: GuardDeps): Guard => {
     undo: state === 'kept' ? draft.undo : null,
   });
 
-  /** One line per thing: a later one takes the place of the earlier. A lost one already listed is not said again. */
+  /**
+   * One line per thing: a later one takes the place of the earlier. A lost one already listed is not said again,
+   * unless the user has written something else there since (the adapters in owned.ts).
+   */
   const addEntries = (state: GuardState, file: string, kept: readonly KeptDraft[], lost: readonly KeptDraft[]): boolean => {
     const lostKeys = new Set(lost.map((draft) => draft.key));
+    const byWords = adapterOf(file)?.adapter.owed !== undefined;
     const fresh = [
       ...kept.filter((draft) => !lostKeys.has(draft.key)).map((draft) => entryOf(draft, 'kept', file)),
-      ...lost.filter((draft) => !state.entries.some((one) => one.file === file && one.key === draft.key && one.state === 'lost')).map((draft) => entryOf(draft, 'lost', file)),
+      ...lost.filter((draft) => !state.entries.some((one) => one.file === file && one.key === draft.key && one.state === 'lost' && (!byWords || one.what.words === draft.what.words))).map((draft) => entryOf(draft, 'lost', file)),
     ];
     if (fresh.length === 0) return false;
     const keys = new Set(fresh.map((entry) => entry.key));
@@ -310,10 +324,61 @@ export const createGuard = (deps: GuardDeps): Guard => {
     }
   };
 
+  /**
+   * The user's saves of a file that Versions doesn't have yet go there (the adapters in owned.ts; a board has
+   * `keepLastSave`). Always before the guard writes over the file or says something in it is lost. Throws when a version
+   * can't be kept: then neither happens, and it is tried again.
+   */
+  const payOwed = async (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter): Promise<void> => {
+    for (const { sha, text } of adapter.owed?.(state.held.get(name) ?? []) ?? []) {
+      if (!state.inVersions.has(sha)) await deps.versions(item).snapshot(item.slug, 'user-edit', { instead: new Map([[name, Buffer.from(text, 'utf8')]]), required: true });
+      state.inVersions.add(sha);
+    }
+    const held = state.held.get(name);
+    if (held !== undefined && adapter.paid !== undefined) state.held.set(name, adapter.paid(held));
+  };
+  const payQuietly = (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter): Promise<void> =>
+    payOwed(item, state, name, adapter).catch((error: unknown) => log.warn('guard.version-not-kept', { slug: item.slug, code: codeOf(error) }));
+  const isUnmet = (merged: ReturnType<AnyAdapter['apply']>): boolean => merged.text !== null || merged.lost.length > 0 || merged.unsure === true;
+
+  /** The first look at a file whose user's saves go to Versions first. Answers the merge it made, to not make it twice. */
+  const payFirst = async (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter): Promise<{ was: string | null; merged: ReturnType<AnyAdapter['apply']> } | null> => {
+    const read = await readNow(item, name, adapter);
+    const merged = read === null ? null : adapter.apply(read.text, state.held.get(name) ?? []);
+    if (merged === null || isUnmet(merged)) await payOwed(item, state, name, adapter);
+    if (read === null || merged === null) return null;
+    return { was: read.was, merged: isUnmet(merged) && merged.held !== undefined ? { ...merged, held: adapter.paid?.(merged.held) ?? merged.held } : merged };
+  };
+
+  /**
+   * A turn that is over without its last check (the service was stopped, or the turn ran past its time): what the files
+   * no longer hold of the user's goes to Versions, and is answered to be listed as lost. What they do hold goes there too,
+   * as no turn version was taken and nothing protects it from here on. Boards do as they did.
+   * `ended`: the last check was made and the turn version taken; `owed` names the files that are still tried.
+   */
+  const takeLeft = async (item: GuardItem, state: GuardState, ended?: { owed: ReadonlySet<string> | undefined }): Promise<[name: string, lost: KeptDraft[]][]> => {
+    const left: [string, KeptDraft[]][] = [];
+    for (const [name, edits] of [...state.held]) {
+      const adapter = adapterOf(name)?.adapter;
+      if (adapter?.owed === undefined || ended?.owed?.has(name) === true) continue;
+      const read = await readNow(item, name, adapter).catch(() => null);
+      const merged = read === null ? null : adapter.apply(read.text, edits);
+      const drafts = merged === null || merged.unread === true ? adapter.lose(edits) : [...merged.kept, ...merged.lost];
+      if (drafts.length > 0 || ended === undefined) await payQuietly(item, state, name, adapter);
+      if (drafts.length > 0) left.push([name, drafts]);
+    }
+    return left;
+  };
+  const listLeft = (state: GuardState, left: readonly [name: string, lost: KeptDraft[]][]): boolean => left.map(([name, drafts]) => addEntries(state, name, [], drafts)).includes(true);
+
   /** What is still owed after a turn is over for good: whatever of it the file does not hold is said to be lost. */
   const lose = async (item: GuardItem, state: GuardState, from: number, told = false): Promise<void> => {
     stopOwing(item.slug);
     const held = [...state.held];
+    for (const [name] of held) {
+      const adapter = adapterOf(name)?.adapter;
+      if (adapter?.owed !== undefined) await payQuietly(item, state, name, adapter);
+    }
     endTurn(state);
     let changed = told;
     for (const [name, edits] of held) {
@@ -357,7 +422,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
     let was: string | null = null;
     let outcome: 'nothing' | 'written' | 'changed';
     const first = !state.versioned;
-    const made = from === generation && !disposed ? await keepLastSave(item, state, name, adapter) : null;
+    const made = from === generation && !disposed ? await (adapter.owed === undefined ? keepLastSave : payFirst)(item, state, name, adapter) : null;
     try {
       const result = await deps.versions(item).userEdit<{ read: Read; bytes: Buffer }, 'written' | 'changed'>(item.slug, 'user-edit', {
         staleMessage: KEPT_CHANGED_MESSAGE,
@@ -368,6 +433,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
           if (held === undefined || read === null) throw new Settled('nothing');
           merged = made !== null && made.was === read.was ? made.merged : adapter.apply(read.text, held);
           was = read.was;
+          // The file changed since `payFirst` looked, and now something is unmet: Versions first.
+          if (isUnmet(merged) && (adapter.owed?.(held).length ?? 0) > 0) throw new Settled('changed');
           if (merged.text === null) throw new Settled('nothing');
           const bytes = Buffer.from(merged.text, 'utf8');
           sha = sha256Of(bytes);
@@ -386,6 +453,11 @@ export const createGuard = (deps: GuardDeps): Guard => {
       outcome = error.outcome;
     }
     if (outcome === 'changed') return outcome;
+    if (merged.held !== undefined && state.held.has(name)) state.held.set(name, merged.held);
+    // Someone is still writing this file: nothing in it is lost before it can be read. A board whose turn is over gets no
+    // later look (`takeLeft` makes one for the others), so what is held for it is lost now.
+    const gone = merged.unread === true && last && adapter.owed === undefined;
+    if (merged.unread === true && !gone) return outcome;
     if (outcome === 'written') known.set(fileKey(item.slug, name), sha);
     else if (was !== null) known.set(fileKey(item.slug, name), was);
     let told = false;
@@ -400,7 +472,14 @@ export const createGuard = (deps: GuardDeps): Guard => {
         log.info('guard.stopped', { slug: item.slug, putBacks: state.putBacks });
       }
     }
-    if (addEntries(state, name, merged.kept, merged.unread === true && last ? adapter.lose(state.held.get(name) ?? []) : merged.lost)) told = true;
+    if (addEntries(state, name, merged.kept, gone ? adapter.lose(state.held.get(name) ?? []) : merged.lost)) told = true;
+    // Said to be lost in an earlier save, and there again in this one.
+    const met = new Set(merged.met ?? []);
+    const entries = state.entries.filter((one) => one.file !== name || one.state !== 'lost' || !met.has(one.key));
+    if (entries.length < state.entries.length) {
+      state.entries = entries;
+      told = true;
+    }
     if (told || outcome === 'written') await save(item, state, from);
     if (told) hub.emit({ slug: item.slug, kind: 'kept' });
     return outcome;
@@ -409,7 +488,15 @@ export const createGuard = (deps: GuardDeps): Guard => {
   /** One try for a file, with what follows a failed one (after the turn, `owing` does that). Never throws. */
   const tryPutBack = async (item: GuardItem, state: GuardState, name: string, from: number, landed: (sha: string) => void, last = state.ended): Promise<'nothing' | 'written' | 'changed' | 'failed'> => {
     const found = adapterOf(name);
-    if (found === null || state.off || !state.held.has(name)) return 'nothing';
+    if (found === null || !state.held.has(name)) return 'nothing';
+    if (state.off) {
+      // Nothing is put back any more, but the user's words still go to Versions when the agent saved over them.
+      if (found.adapter.owed !== undefined) {
+        await payFirst(item, state, found.name, found.adapter).catch((error: unknown) => log.warn('guard.version-not-kept', { slug: item.slug, code: codeOf(error) }));
+        await save(item, state, from);
+      }
+      return 'nothing';
+    }
     const key = fileKey(item.slug, name);
     let outcome: 'nothing' | 'written' | 'changed' | 'failed';
     try {
@@ -507,12 +594,14 @@ export const createGuard = (deps: GuardDeps): Guard => {
     }
     if (!stillRuns(state, Math.max(agentAt, state.agentAt))) {
       const over = state.held.size > 0 || state.off || state.putBacks > 0;
+      const left = await takeLeft(item, state);
       endTurn(state);
       // With no chat, this save is the next turn's first.
       const listed = state.session === null && hasList(state) && quiet(Math.max(agentAt, state.agentAt));
       if (listed) clearList(state);
+      const told = listLeft(state, left);
       if (over || listed) await save(item, state, from);
-      if (listed) hub.emit({ slug, kind: 'kept' });
+      if (listed || told) hub.emit({ slug, kind: 'kept' });
       return;
     }
     for (const name of names) if (state.held.has(name)) await tryPutBack(item, state, name, from, (sha) => landed(sha, name));
@@ -607,12 +696,14 @@ export const createGuard = (deps: GuardDeps): Guard => {
             await lose(item, state, from, listed);
           } else if (state.held.size > 0 && !state.ended && !stillRuns(state, agentAt)) {
             // Held in a turn that is over. When another one runs, the list was the old one's too.
+            const left = await takeLeft(item, state);
             endTurn(state);
             if (running) clearList(state);
-            else await save(item, state, from);
+            if (listLeft(state, left)) hub.emit({ slug, kind: 'kept' });
+            if (!running || left.length > 0) await save(item, state, from);
           }
           const before = state.held.get(found.name) ?? [];
-          if (state.off || (!running && before.length === 0)) return;
+          if ((state.off && found.adapter.owed === undefined) || (!running && before.length === 0)) return;
           const key = fileKey(slug, found.name);
           const hides = before.length > 0 && saved.base !== known.get(key);
           if (hides && known.has(key)) {
@@ -625,9 +716,11 @@ export const createGuard = (deps: GuardDeps): Guard => {
             state.agentAt = agentAt;
           }
           const edit = editOf();
+          // Saved on top of someone else's save, so this one may not hold what the last one did.
+          if (found.adapter.owed?.(before).at(-1)?.sha !== saved.base) await payQuietly(item, state, found.name, found.adapter);
           // After the turn an edit still joins what is held, or the older one would be put over it. It never makes the
           // protection last longer.
-          let edits = edit === null ? before : found.adapter.fold(before, running ? edit : { ...edit, at: Math.min(edit.at, newestHeld(state)) });
+          let edits = edit === null ? before : found.adapter.fold(state.held.get(found.name) ?? before, running ? edit : { ...edit, at: Math.min(edit.at, newestHeld(state)) });
           const others = [...state.held].filter(([name]) => name !== found.name).reduce((sum, [, list]) => sum + list.length, 0);
           let over = Math.max(0, edits.length + others - GUARD_HELD_EDITS_MAX);
           let size = heldBytes(edits, found.adapter);
@@ -638,7 +731,9 @@ export const createGuard = (deps: GuardDeps): Guard => {
           }
           let told = false;
           if (over > 0) {
-            edits = found.adapter.drop(edits, over);
+            state.held.set(found.name, edits);
+            await payQuietly(item, state, found.name, found.adapter);
+            edits = found.adapter.drop(state.held.get(found.name) ?? edits, over);
             told = !state.dropped;
             state.dropped = true;
           }
@@ -652,7 +747,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
               (error: unknown) => log.warn('guard.version-not-kept', { slug, code: codeOf(error) }),
             );
           }
-          if (edits.length > 0 && !state.inVersions.has(saved.sha)) state.saves.set(found.name, saved);
+          if (edits.length > 0 && found.adapter.owed === undefined && !state.inVersions.has(saved.sha)) state.saves.set(found.name, saved);
           else state.saves.delete(found.name);
           await save(item, state, from);
           if (told || (listed && !hasList(state))) hub.emit({ slug, kind: 'kept' });
@@ -740,7 +835,9 @@ export const createGuard = (deps: GuardDeps): Guard => {
           const state = await load(slug, item);
           const owed = owing.get(slug);
           const kept = [...state.held].filter(([name]) => owed?.names.has(name) === true);
+          const left = await takeLeft(item, state, { owed: owed?.names });
           endTurn(state);
+          if (listLeft(state, left)) hub.emit({ slug, kind: 'kept' });
           if (owed !== undefined && kept.length > 0) {
             state.held = new Map(kept);
             state.ended = true;
@@ -767,15 +864,35 @@ export const createGuard = (deps: GuardDeps): Guard => {
           }
           // A change made after the turn began is this turn's: the event may be read a moment late.
           if (state.held.size > 0 && newestHeld(state) >= at) return;
+          const left = await takeLeft(item, state);
           endTurn(state);
           clearList(state);
+          const told = listLeft(state, left);
           await save(item, state, from);
-          if (listed) hub.emit({ slug, kind: 'kept' });
+          if (listed || told) hub.emit({ slug, kind: 'kept' });
         }),
       );
     },
 
     heldBy: (sessionId) => [...states].filter(([, state]) => state?.session === sessionId && state.held.size > 0).map(([slug]) => slug),
+
+    replaced(slug, file) {
+      const found = adapterOf(file);
+      if (disposed || found === null || states.get(slug) === null) return Promise.resolve();
+      const from = generation;
+      return quietly(
+        slug,
+        chained(slug, async () => {
+          if (from !== generation || states.get(slug) === null || (!states.has(slug) && !(await deps.peek(slug)))) return;
+          const item = await deps.item(slug);
+          const state = await load(slug, item);
+          if (!state.held.has(found.name)) return;
+          await payQuietly(item, state, found.name, found.adapter);
+          state.held.delete(found.name);
+          await save(item, state, from);
+        }),
+      );
+    },
 
     list: (slug) =>
       chained(slug, async () => {
@@ -871,6 +988,15 @@ export const ensureGuard = (ctx: ServiceContext, extra: Partial<GuardDeps> = {})
     selfWrites: ctx.selfWrites,
     hub: ctx.hub,
     ledger: async (item, file, before, after, at) => {
+      const stamp = { at: new Date(at).toISOString(), editId: mintEditId() };
+      if (file === DATA_JSON_FILE) return recordDataEdits(ctx, item.slug, item.dir, dataLedgerEdits(before, after), stamp.at);
+      const dataset = savedDatasetOf(file);
+      if (dataset !== null) return recordDataEdits(ctx, item.slug, item.dir, savedLedgerEdits(dataset, before, after), stamp.at);
+      if (textFileName(file) !== null) {
+        const [was_, now_] = changedWords(before, after);
+        await ensureEditService(ctx).editsFile.update(item.slug, item.dir, (kept) => appendEdit(kept, { ...stamp, label: '', body: { kind: 'text', file, screen: null, before: was_, after: now_ }, steps: [] }, at));
+        return;
+      }
       const [was, is] = [parseBoard(before), parseBoard(after)];
       if (!was.ok || !is.ok) return;
       const edits = boardHandEdits(was.board, is.board);

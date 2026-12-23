@@ -267,16 +267,39 @@ against the result, and one that isn't met is lost. With the wants goes one boar
 "Use the agent's" is `invertDiff(theirs, result)`.
 The open board's own unsaved edits need the same answer, so `openBoardDoc` gains `keepMine?: () => boolean`: true during a turn, and a merge then applies `useMineOps` at once.
 
-**Text adapter** (`screens/*.html`, `index.html`, stylesheets, `tokens.css`): each hand edit is one or more splices. We keep the words before and
-after, and up to 64 characters either side. To place one: find the left and right sides (64, then 32, then 16 characters) with only a short run between them.
+**Text adapter** (`screens/*.html`, `index.html`, stylesheets, `tokens.css`): each hand edit is one or more values, each held with every text it has had. Its place
+in the agent's copy is found by structure (`src/shared/watch/place-splice.ts`), never by the characters around it: in repeated cards and rules those are the
+same everywhere. A value belongs to a block: the smallest part of the page around it, or its CSS rule.
 
-- Exactly one place, and it holds our words: nothing to do.
-- Exactly one place with anything else, and it holds no tag that neither version of ours had: put ours back.
-- No place, several places, or a run longer than twice ours plus 80 characters: **lost**. Never guess.
-- Every splice of one edit must place, or the whole edit is lost.
+- **A rule is its selector.** The one rule with that selector in its scope (its media block) is the user's rule, whatever changed in it or beside it, and the
+  value is found by its property.
+- **The block stands there once, the same but for what the user holds.** With an id of its own, or as the only one of its tag in the body, it needs no more.
+  One of several cards also needs two texts or attributes that no other has and the user didn't type, or one of those with everything in the same parent unchanged. In a
+  long list or table one is also enough when the eight rows before it and the eight after it (or the end of the list) are the ones it stood between, whole, and at
+  least eight of them differ.
+- **The agent changed the block, but its home is there:** the nearest part around the value with a name of its own (a tag with a class or an id, or the only one of
+  its tag, such as `nav`). More than half of its other texts and attributes still stand, and a part next to it is the same; with exactly half, both are. In it the
+  smallest element with the value fits one place, and is the same one of its kind from either end, or beside one it was beside.
+- **Or three of the block's texts** still name one block, and the value's own part stands in it once.
+- **In a page, all of these also need the row to be the user's.** A value in one of several like parts (a card, a table row, a list item, a `dt` with its `dd`) goes
+  back only when that part still has its own name: its first text, and a text or attribute that stands once in the file, starts with a word and not a number, and was
+  not typed by the user. None of its own texts may stand in another part, and one of the two
+  parts beside it is still there (or it is still the first or the last). Where the user's own value already stands somewhere in the agent's copy, it is not written a second time. A cell is known by its row. In a flat list the names right before and after the value must both be as the agent wrote them, and it is
+  still as far from the start or the end of the list. A part whose class none of the others beside it shares is known by that class, but never a row, a list item, a pair or an
+  `article`. Prices move from row to row, so a price alone never tells a row. A row whose name the user changed has nothing that tells it, unless another text of its
+  own does: its values are listed.
+- A name (a selector, a tag with its class) that stood twice in any copy seen while something is held names nothing for the rest of the turn. Those names are kept
+  in `held.json` with the edits (`twins`).
+- One place, and a text the value has had stands there: ours goes back. Our words are there already: nothing to do.
+- No place, two places, or anything else in that place: **lost**. Never guess. A value that could have stood in two places once is not put back later in the turn.
+- Our words are in the file but not in a place we know: nothing is written, and the user's last save goes to Versions.
+- Every value of one edit must place, or the whole edit is lost.
 
-**Data adapter**: the same shape over `data.json` by part id and key. It is built once hand edits on data pages are on `dev` (today their routes
-answer "Not built yet"). Until then there is nothing on a data page to overwrite.
+**Data adapter**: the same over `data.json` by part id and key, and over `saved/<dataset>.json` (the rows the user types) by row id and column.
+A row the user added goes back where it is missing, one they deleted goes out while it is as they saw it, and of a changed row only the cells they changed go back.
+
+**When both wrote the same place, the agent's stays.** The guard puts a user's value back only over a text the user has already written over. Anything else there is
+the agent's own new work: it is not touched, the user's value is listed as lost, and Versions has their file with it.
 
 **Not protected, on purpose:** the screen list (`design.json`: the agent's later write wins, owner, Phase 2), deleted screens, and source files. `layout.json` is
 ours alone, so the agent never touches positions.
