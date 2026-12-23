@@ -475,7 +475,7 @@ Small changes: one save. Never wait, split or slow down for show.
 **Agent:** ui-ux-developer (Sonnet high) · **Depends:** B2, B3
 **Files:** `src/ui/components/kept-list.ts` (new), `src/ui/model/kept-model.ts` (new), `src/guest/fakes/kept.ts` (new), `test/ui/visual/scenarios/kept.mjs` (new). It hangs on a slot B2 leaves in the bar, so no view file changes.
 **Acceptance:**
-- [ ] Kept, lost, stopped, no longer protected (each with and without entries), more than fits, 409 and offline each read plainly; Use the agent's can be undone.
+- [ ] Kept, lost, stopped, no longer protected (each with and without entries), more than fits, 409 and offline each read plainly; Use the agent's has no Undo (the list says so before it is pressed); the user's words are kept in Versions.
 - [ ] The list stays after the turn until dismissed. Keyboard and phone work.
 
 ### C5 Guard for screens and styles (M, High, risk surface)

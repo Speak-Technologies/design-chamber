@@ -72,6 +72,10 @@
   padding: var(--dc-s3) 0;
   border-top: 1px solid var(--dc-hair);
 }
+.dc-kept-line:focus-visible {
+  outline: 2px solid var(--oc-primary);
+  outline-offset: 2px;
+}
 .dc-kept-text,
 .dc-kept-note,
 .dc-kept-status {

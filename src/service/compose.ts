@@ -377,8 +377,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerWhiteboardMediaRoutes(router, ctx);
   registerBoardTemplatesRoutes(router, ctx);
   registerWhiteboardImportsRoutes(router, ctx);
-  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4). Duplicate answers "Not built yet." behind the bearer
-  // check and the data guard until its work package. Refreshes run from here on a click only, and stop with the service.
+  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4), every route behind the bearer check and the data
+  // guard. Refreshes run from here on a click only, and stop with the service.
   // The refresh chat hears its turns through `turnEvents`, and the watcher says when an agent left rows in a page's
   // `incoming/`. The data key lives beside settings.json (AD-D8), so DC_SETTINGS_PATH moves it too.
   registerDataRoutes(router, ctx, {

@@ -28,6 +28,10 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
   let busy: string | null = null;
   const failed = new Map<string, string>();
   let status = '';
+  /** A "Use the agent’s" request is out. */
+  let swapping = false;
+  /** The last line was swapped: the drawer says so until the user closes it, and only then the button goes. */
+  let emptied = false;
   let gone = false;
 
   const label = h('span', { class: 'dc-kept-label' });
@@ -48,25 +52,31 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
     if (mine) button.setAttribute('aria-busy', 'true');
   };
 
+  /** The second click of a double-click lands on whatever has moved under the pointer by then, so it does nothing. */
+  const once = (run: () => void) => (event: MouseEvent): void => {
+    if (event.detail <= 1) run();
+  };
+
   const lineEl = (line: KeptLine): HTMLElement => {
     const actions: HTMLElement[] = [];
-    const action = (key: string, text: string, variant: 'outline' | 'ghost', run: () => void, mine = false): void => {
+    const action = (key: string, text: string, variant: 'outline' | 'ghost', run: (event: MouseEvent) => void, mine = false): void => {
       const made = btn({ label: text, size: 'xs', variant, onClick: run });
       wait(made.el, mine);
       made.el.dataset.keptFocus = key;
       actions.push(made.el);
     };
-    if (line.canUseAgents) action(`use:${line.id}`, "Use the agent’s", 'outline', () => void act({ id: line.id, action: 'use-agents' }), busy === line.id);
+    if (line.canUseAgents) action(`use:${line.id}`, "Use the agent’s", 'outline', once(() => void act({ id: line.id, action: 'use-agents' })), busy === line.id);
     if (line.state === 'lost' && openVersions !== undefined)
       action(`versions:${line.id}`, 'Open Versions', 'outline', () => {
         sheet?.close();
         openVersions();
       });
-    action(`dismiss:${line.id}`, 'Dismiss', 'ghost', () => void act({ id: line.id, action: 'dismiss' }));
+    action(`dismiss:${line.id}`, 'Dismiss', 'ghost', once(() => void act({ id: line.id, action: 'dismiss' })));
     const error = failed.get(line.id);
     return h(
       'li',
-      { class: 'dc-kept-line', 'data-state': line.state, 'data-line': line.id },
+      // Focusable by the script only: where the keyboard goes when the line before it is gone.
+      { class: 'dc-kept-line', 'data-state': line.state, 'data-line': line.id, tabindex: '-1' },
       h('p', { class: 'dc-kept-text' }, line.text),
       line.note === null ? null : h('p', { class: 'dc-kept-note' }, line.note),
       line.state === 'lost' && openVersions === undefined ? h('p', { class: 'dc-kept-note' }, 'Your earlier versions are in Versions.') : null,
@@ -90,16 +100,23 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
       ...(view.lines.length === 0 ? [] : [h('ul', { class: 'dc-kept-lines' }, ...view.lines.map(lineEl))]),
       ...(view.more === null ? [] : [h('p', { class: 'dc-kept-note' }, view.more)]),
     );
-    const all = btn({ label: 'Dismiss all', variant: 'ghost', onClick: () => void act({ action: 'dismiss-all' }) });
+    const all = btn({ label: 'Dismiss all', variant: 'ghost', onClick: once(() => void act({ action: 'dismiss-all' })) });
     wait(all.el, busy === 'all');
     all.el.dataset.keptFocus = 'all';
-    sheet.foot.replaceChildren(all.el);
+    sheet.foot.replaceChildren(...(view.button === null ? [] : [all.el]));
 
-    // Focus stays on its control; when the line has gone, on the line that moved up into its place.
+    // Focus stays on its control. When that has gone with its line, it goes to the line that took the place, never to one
+    // of its buttons: a second press must have nothing to act on.
     if (active === null || active.isConnected) return;
-    const same = held === null ? null : sheet.el.querySelector<HTMLButtonElement>(`[data-kept-focus="${CSS.escape(held)}"]`);
-    const rows = sheet.body.querySelectorAll('[data-line]');
-    const near = rows[Math.min(Math.max(at, 0), rows.length - 1)]?.querySelector<HTMLButtonElement>('button');
+    const onLine = active.dataset.line;
+    const same =
+      held !== null
+        ? sheet.el.querySelector<HTMLElement>(`[data-kept-focus="${CSS.escape(held)}"]`)
+        : onLine === undefined
+          ? null
+          : sheet.el.querySelector<HTMLElement>(`[data-line="${CSS.escape(onLine)}"]`);
+    const rows = sheet.body.querySelectorAll<HTMLElement>('[data-line]');
+    const near = at < 0 ? undefined : rows[Math.min(at, rows.length - 1)];
     (same ?? near ?? sheet.el.querySelector<HTMLElement>('.dc-sheet-panel'))?.focus({ preventScroll: true });
   };
 
@@ -116,6 +133,12 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
         status = '';
         failed.clear();
         button.setAttribute('aria-expanded', 'false');
+        if (emptied) {
+          emptied = false;
+          show(false);
+          if (!gone) focusView();
+          return;
+        }
         // A side sheet gives focus back by itself; a bottom one leaves that to its opener, and has left the page by now.
         if (bottom && (document.activeElement === null || document.activeElement === document.body) && !el.hidden) button.focus({ preventScroll: true });
       },
@@ -133,22 +156,33 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
 
   // ---- what the service says ----
 
+  /** After a swap the count is said with the sentence: on its own it would replace it before it was read. */
+  const withSwap = (count: string | null): string => [status === KEPT_SWAPPED_TEXT ? status : null, count].filter((part) => part !== null).join(' ');
+
   const take = (next: KeptResponse): void => {
     const before = view.button;
     response = next;
     view = keptView(response);
     for (const id of [...failed.keys()]) if (!view.lines.some((line) => line.id === id)) failed.delete(id);
     if (view.button === null) {
+      if (sheet !== null && (swapping || status === KEPT_SWAPPED_TEXT)) {
+        emptied = true;
+        label.textContent = TITLE;
+        button.dataset.tone = view.tone;
+        paintSheet();
+        return;
+      }
       const hadFocus = el.contains(document.activeElement) || (sheet?.el.contains(document.activeElement) ?? false);
       sheet?.close();
       show(false);
       if (hadFocus) focusView();
       return;
     }
+    emptied = false;
     label.textContent = view.button;
     button.dataset.tone = view.tone;
     show(true);
-    if (view.button !== before) announce(view.button);
+    if (view.button !== before) announce(withSwap(view.button));
     paintSheet();
   };
 
@@ -172,6 +206,7 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
     const key = 'id' in body ? body.id : 'all';
     busy = key;
     status = '';
+    swapping = body.action === 'use-agents';
     failed.delete(key);
     const mine = (asked += 1);
     paintSheet();
@@ -179,9 +214,10 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
       const next = await client.call('POST /designs/:slug/kept', { params: { slug }, body });
       if (gone) return;
       busy = null;
-      if (body.action === 'use-agents') {
+      if (swapping) {
+        swapping = false;
         status = KEPT_SWAPPED_TEXT;
-        announce(status);
+        announce(withSwap(keptView(next).button));
       }
       if (mine === asked) {
         readFailed = null;
@@ -190,6 +226,7 @@ export const mountKeptList: WatchBarSlot = ({ el, slug, compact, show, focusView
     } catch (error) {
       if (gone) return;
       busy = null;
+      swapping = false;
       // "That part has changed since.", a line that is no longer there, or no answer: said on the line.
       if (key === 'all') status = messageOf(error);
       else failed.set(key, messageOf(error));
