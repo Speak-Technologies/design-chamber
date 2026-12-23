@@ -22,6 +22,7 @@
 import { boardFontStack, faceInfo, type FaceId } from '../fonts/faces.ts';
 import type { LaidLine, TextLayout } from '../fonts/layout.ts';
 import { checkTick, spanDecorations, type Box, type PathCommand, type Paint, type Scene, type SceneItem, type ScenePrim, type SceneText, type Stroke } from './build.ts';
+import { HALO_SHARE } from './look.ts';
 
 export const SVG_ELEMENTS = Object.freeze(['svg', 'style', 'g', 'rect', 'ellipse', 'path', 'text', 'image'] as const);
 export type SvgElement = (typeof SVG_ELEMENTS)[number];
@@ -182,6 +183,10 @@ const fontAttrs = (face: FaceId, size: number): Attrs => {
   ];
 };
 
+/** The edge round the letters: the same words in its colour under them, so the letters keep their shape. */
+const haloSvg = (prim: SceneText, attrs: Attrs, size: number, words: string): string =>
+  prim.halo === undefined ? '' : el('text', [...attrs, ...fillAttrs(prim.halo), ...strokeAttrs({ paint: prim.halo, width: size * HALO_SHARE })], xmlText(words));
+
 const lineSvg = (line: LaidLine, prim: SceneText, layout: TextLayout): string => {
   let out = '';
   const ox = prim.x;
@@ -195,7 +200,8 @@ const lineSvg = (line: LaidLine, prim: SceneText, layout: TextLayout): string =>
       out += el('rect', [...box(b), ['rx', b.w * 0.2], ['ry', b.w * 0.2], ['fill', 'none'], ...strokeAttrs({ paint: prim.paint, width })]);
       if (marker.checked) out += el('path', [['d', pathData(checkTick(b))], ['fill', 'none'], ...strokeAttrs({ paint: prim.paint, width: width * 1.5 })]);
     } else {
-      out += el('text', [['x', ox + marker.x], ['y', baseline], ...fontAttrs(marker.face, layout.size), ...fillAttrs(prim.paint)], xmlText(marker.text));
+      const place: Attrs = [['x', ox + marker.x], ['y', baseline], ...fontAttrs(marker.face, layout.size)];
+      out += haloSvg(prim, place, layout.size, marker.text) + el('text', [...place, ...fillAttrs(prim.paint)], xmlText(marker.text));
     }
   }
   for (const span of line.spans) {
@@ -203,9 +209,9 @@ const lineSvg = (line: LaidLine, prim: SceneText, layout: TextLayout): string =>
     const paint = span.link !== null || span.mention ? prim.linkPaint : prim.paint;
     const rtl = span.dir === 'rtl';
     // Right to left: `start` is the right end, so anchor there; the renderer orders the characters.
-    const attrs: (readonly [SvgAttribute, AttrValue])[] = [['x', ox + (rtl ? span.x + span.width : span.x)], ['y', baseline], ...fontAttrs(span.face, span.size), ...fillAttrs(paint)];
-    if (rtl) attrs.push(['direction', 'rtl'], ['text-anchor', 'start']);
-    out += el('text', attrs, xmlText(span.text));
+    const attrs: (readonly [SvgAttribute, AttrValue])[] = [['x', ox + (rtl ? span.x + span.width : span.x)], ['y', baseline], ...fontAttrs(span.face, span.size)];
+    const way: Attrs = rtl ? [['direction', 'rtl'], ['text-anchor', 'start']] : [];
+    out += haloSvg(prim, [...attrs, ...way], span.size, span.text) + el('text', [...attrs, ...fillAttrs(paint), ...way], xmlText(span.text));
     for (const bar of spanDecorations(span, line.baseline)) out += el('rect', [...box({ x: ox + bar.x, y: oy + bar.y, w: bar.w, h: bar.h }), ...fillAttrs(paint)]);
   }
   return out;

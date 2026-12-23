@@ -11,8 +11,12 @@ import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { DESIGN_JSON_FILE, ENTRY_FILE, flowProblemOf, normalizeKind, parseDesignJsonText, rowProblemOf } from '../../shared/design-json.ts';
-import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, LAYOUT_JSON_MAX_BYTES, SCREEN_ID_PATTERN, SOURCE_TEXT_MAX, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
+import { CHECK_DETAIL_MAX, CHECK_FINDINGS_MAX, CHECK_TOKEN_LITERALS_MIN, DRAWINGS_FILE, LAYOUT_JSON_MAX_BYTES, SCREEN_ID_PATTERN, SOURCE_TEXT_MAX, SYSTEM_ID_PATTERN, SYSTEM_JSON_MAX_BYTES } from '../../shared/limits.ts';
 import { LAYOUT_FILE, type LayoutJson } from '../../shared/layout-json.ts';
+import type { BoardFile } from '../../shared/board/schema.ts';
+import { isDrawingType } from '../../shared/drawings.ts';
+import { readDrawingsFrom } from '../drawings/read.ts';
+import { caseVerdictOf } from '../whiteboard/letter-case.ts';
 import { cleanDetail, FINDING_NAME_MAX, normalizeExternalUrl } from '../../shared/checks.ts';
 import { COPY_DIR, COPY_JSON_FILE, copyDrift, tokenValues } from '../../shared/system-copy.ts';
 import { isReservedSystemId, parseSystemState, SYSTEMS_DIR } from '../../shared/system-json.ts';
@@ -313,6 +317,8 @@ export type StaticRun = {
   partial: boolean;
   /** Phase 4 AD-C1: the user's arrangement (a canvas's readable layout.json), for the arranged wall picture; null otherwise. */
   layout: LayoutJson | null;
+  /** A canvas's drawings.json when it can be read, for the wall picture; null otherwise. */
+  drawings: BoardFile | null;
 };
 
 const isRegularFile = async (file: string): Promise<boolean> => (await lstat(file).catch(() => null))?.isFile() === true;
@@ -421,6 +427,22 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
     if (designFound) findings.push(...layoutFindings({ design, file: layoutFile }));
   }
   const layout = layoutOfFile(layoutFile);
+  // The user's drawings: parsed only. Their words and shapes never count towards a design's findings.
+  let drawings: BoardFile | null = null;
+  if (kind === 'canvas') {
+    const where = { file: DRAWINGS_FILE, screen: null, viewport: null } as const;
+    const listing = await readdir(designDir).catch(() => null);
+    if (caseVerdictOf(listing, DRAWINGS_FILE) === 'case') findings.push({ code: 'drawings-case', ...where });
+    else {
+      const read = await readDrawingsFrom(source);
+      if (read.state === 'unreadable') findings.push({ code: 'drawings-invalid', ...where, detail: cleanDetail(read.problem, CHECK_DETAIL_MAX) });
+      if (read.state === 'ok') {
+        drawings = read.file;
+        const other = read.file.pages.flatMap((page) => page.items).filter((item) => !isDrawingType(item.type)).length;
+        if (other > 0) findings.push({ code: 'drawings-type', ...where, params: { count: other } });
+      }
+    }
+  }
   if (kind === 'page' && !hasEntry) findings.push({ code: 'entry-missing', file: ENTRY_FILE, screen: null, viewport: null });
 
   // Entry documents in wall order: listed screens that exist, then the unlisted ones on disk.
@@ -512,5 +534,5 @@ export const runStaticChecks = async (designDir: string, budgetMs: number, clock
   if (fit !== null) findings.push(...fit.findings().map(systemFitData));
   if (partial) findings.push({ code: 'check-partial', file: null, screen: null, viewport: null });
 
-  return { findings: limited(findings), keys, design, designFound, kind, entries, partial, layout };
+  return { findings: limited(findings), keys, design, designFound, kind, entries, partial, layout, drawings };
 };

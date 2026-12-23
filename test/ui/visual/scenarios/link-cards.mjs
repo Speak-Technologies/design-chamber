@@ -63,10 +63,10 @@ export const run = async (helpers) => {
     const { count, text, box, visible, sent, notes, attr, tuck, untuck, fit, refresh } = tools(p);
 
     // 1. the picker
-    await p.click('.dc-notes-add');
-    await checkSoon(() => visible('.dc-popup'), `${tag}: Add opens its menu`);
-    check(straight((await text('.dc-popup')) ?? '').includes('Add link card'), `${tag}: it offers a link card`);
-    await p.click('.dc-popup [role="menuitem"]', { text: 'Add link card' });
+    await p.click('.dc-tool-row [data-tool="insert"]');
+    await checkSoon(() => visible('.dc-popup'), `${tag}: + opens its menu`);
+    check(straight((await text('.dc-popup')) ?? '').includes('Link card'), `${tag}: it offers a link card`);
+    await p.click('.dc-popup [role="menuitem"]', { text: 'Link card' });
     await checkSoon(async () => (await count('.dc-linkpick-row')) >= 4, `${tag}: the picker lists the designs`);
     const titles = await p.guest(`return [...doc.querySelectorAll('.dc-linkpick-title')].map((n) => n.textContent)`);
     check(!titles.includes('Coffee subscription'), `${tag}: not the canvas itself (${titles.join(', ')})`);
@@ -104,8 +104,8 @@ export const run = async (helpers) => {
 
     // a canvas card: its picture, never a frame or a wall inside
     await p.key('Escape', { focus: of('link-1') });
-    await p.click('.dc-notes-add');
-    await p.click('.dc-popup [role="menuitem"]', { text: 'Add link card' });
+    await p.click('.dc-tool-row [data-tool="insert"]');
+    await p.click('.dc-popup [role="menuitem"]', { text: 'Link card' });
     await checkSoon(async () => (await count('.dc-linkpick-row')) >= 4, `${tag}: the picker again`);
     await p.click('.dc-linkpick-row', { text: 'Habit tracker' });
     await checkSoon(async () => (await count(of('link-2'))) === 1, `${tag}: the canvas card shows`);
@@ -235,8 +235,8 @@ export const run = async (helpers) => {
     await fit();
     await checkSoon(async () => straight((await text(`${of('link-1')} .dc-linkcard-say`)) ?? '') === "Couldn't load your designs.", `${tag}: the card says the list failed`);
     await p.shot(`${tag}-1-card`);
-    await p.click('.dc-notes-add');
-    await p.click('.dc-popup [role="menuitem"]', { text: 'Add link card' });
+    await p.click('.dc-tool-row [data-tool="insert"]');
+    await p.click('.dc-popup [role="menuitem"]', { text: 'Link card' });
     await checkSoon(async () => (await count('.dc-sheet .dc-banner')) === 1, `${tag}: so does the picker`);
     await p.shot(`${tag}-2-picker`);
     await p.route('GET /designs', { delayMs: 3000, status: 500, body: { error: { code: 'internal', message: 'The disk is full.' } } });
@@ -303,7 +303,7 @@ export const run = async (helpers) => {
       const p = await open(tag, size, 'panel', theme, [card('link-1', 'northwind-pricing', 0, -1100), card('link-2', 'habit-tracker', 1400, -1100), card('link-3', 'gone-design', 2800, -1100)]);
       const { count, text, box, visible, attr } = tools(p);
       await checkSoon(async () => (await count('.dc-note[data-kind="link"]')) === 3, `${tag}: the cards show`);
-      check((await count('.dc-notes-add')) === 0, `${tag}: there is no Add button`);
+      check((await count('.dc-tool-row')) === (name === 'phone' ? 0 : 1), `${tag}: ${name === 'phone' ? 'there is no bottom row' : 'the rail has the bottom row'}`);
       await p.shot(`${tag}-1-fit`);
       // Zoom in on the first card (Ctrl+wheel over it) until it is a readable size.
       for (let step = 0; step < 20; step += 1) {
@@ -321,7 +321,7 @@ export const run = async (helpers) => {
       await checkSoon(async () => (await attr(`${of('link-1')} .dc-linkcard-view`, 'data-live')) === 'true', `${tag}: zoomed in, the page runs`);
       check((await attr(`${of('link-1')} iframe.dc-frame`, 'sandbox')) === 'allow-scripts', `${tag}: sandboxed`);
       check(await visible(`${of('link-1')} .dc-linkcard-open`), `${tag}: with Open`);
-      check((await count('.dc-note-handle')) === 0 && (await count('.dc-linkcard-plate button')) === 0, `${tag}: nothing to change it with`);
+      if (name === 'phone') check((await count('.dc-note-handle')) === 0 && (await count('.dc-linkcard-plate button')) === 0, `${tag}: nothing to change it with`);
       await p.settle(600);
       await p.shot(`${tag}-2-card`);
       const openButton = await box(`${of('link-1')} .dc-linkcard-open`);

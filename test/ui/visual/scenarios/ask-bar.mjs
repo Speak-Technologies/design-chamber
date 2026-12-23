@@ -211,12 +211,16 @@ export const run = async (helpers) => {
     await p.shot(`${tag}-8-viewing`);
     await p.click('.dc-viewing .oc-sdk-btn', { text: 'Back to current' });
     await checkSoon(async () => !(await p.guest(`return doc.querySelector(${JSON.stringify(INPUT)}).disabled`)), `${tag}: the box is back on the current design`);
-    if (rail) await p.key('Escape');
-    else await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Versions' });
+    // The rail's drawer is docked and stays until it is put away; the short wall is fitted again after it.
+    if (rail) {
+      await p.click('.dc-compact-actions .dc-versions-btn');
+      await p.settle(300);
+      await p.click('[aria-label="Zoom to fit"], .dc-toolbar .oc-sdk-btn, .dc-zoom .oc-sdk-btn', { text: 'Fit' });
+    } else await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Versions' });
     await p.settle(300);
 
     // 8. Send this on a thread card
-    const pin = '.dc-board[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin)';
+    const pin = '.dc-board-pins[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin)';
     await p.click(pin);
     await p.waitFor('return !!doc.querySelector(".dc-thread")', 'the thread card');
     check(await p.guest('return [...doc.querySelectorAll(".dc-thread .oc-sdk-btn")].some((b) => b.textContent.includes("Send this"))'), `${tag}: an open comment offers Send this`);

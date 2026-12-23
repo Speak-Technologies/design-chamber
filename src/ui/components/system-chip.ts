@@ -31,7 +31,10 @@ import {
 import { RESTORE_NOTICE_MS, SHORT_NOTICE_MS } from '../model/findability-model.ts';
 import { folderName } from '../model/format.ts';
 import { foldsCaseFor } from '../model/new-model.ts';
+import { hasFullTools } from '../model/surface-model.ts';
+import { RAIL_WORDS_QUERY } from '../model/viewer-menu.ts';
 import { toast } from './actions.ts';
+import { currentDevice } from './device.ts';
 import { createScope, debounce, errorText, h } from './dom.ts';
 import { icon } from './icons.ts';
 import { banner, bannerWithActions, btn, openPopover, openSheet, type BtnHandle } from './kit.ts';
@@ -94,12 +97,17 @@ export const mountSystemChip = (options: SystemChipOptions): SystemChipHandle =>
     return { directory, foldsCase: foldsCaseFor(store.getState().settings.data?.root ?? directory, typeof navigator === 'undefined' ? '' : navigator.platform) };
   };
 
+  // From 400 px the rail of a computer or tablet has room for the system's name beside its icon.
+  const roomy = window.matchMedia(RAIL_WORDS_QUERY);
+  const terse = (): boolean => compact && !(hasFullTools(currentDevice().form) && roomy.matches);
+
   const paintChip = (): void => {
     const chip = chipOf(view, projectName());
     el.hidden = hidden || chip === null;
     if (chip === null) return;
     label.textContent = chip.label;
-    label.hidden = compact;
+    label.hidden = terse();
+    button.dataset.compact = String(terse());
     if (chip.tone === 'neutral') button.removeAttribute('data-tone');
     else button.dataset.tone = chip.tone;
     const name = `Design system: ${chip.title}`;
@@ -581,6 +589,10 @@ export const mountSystemChip = (options: SystemChipOptions): SystemChipHandle =>
     }),
   );
   scope.add(systemsStore().subscribe(() => paintPanel()));
+  if (compact) {
+    roomy.addEventListener('change', paintChip);
+    scope.add(() => roomy.removeEventListener('change', paintChip));
+  }
 
   void host.storage.get(dismissKey(slug)).then((stored) => {
     dismissed = parseDismissed(stored);

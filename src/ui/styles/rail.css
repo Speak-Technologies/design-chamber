@@ -13,3 +13,361 @@
     margin-left: 0;
   }
 }
+
+/* ---- the rail on a computer or tablet gets everything the page has (Part R). Layout depends on width, so these are widths. ---- */
+
+/* The title row: Export comes out of ⋯ from 440 px, right after Versions. */
+@media (max-width: 439.98px) {
+  .dc-compact-actions .dc-rail-export {
+    display: none;
+  }
+}
+/* Present is a split button from 400 px. Narrower, its choices sit under it in ⋯. */
+.dc-rail-present {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.dc-rail-present > [aria-haspopup] {
+  width: 18px;
+}
+@media (max-width: 399.98px) {
+  .dc-rail-present > [aria-haspopup] {
+    display: none;
+  }
+}
+.dc-rail-sizes {
+  flex: none;
+}
+.dc-rail-tools {
+  gap: var(--dc-s1);
+}
+.dc-rail-tools .dc-system {
+  min-width: 0;
+}
+.dc-rail-tools .dc-system-btn:not([data-compact='true']) .dc-system-label {
+  display: block;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A tick on a menu choice that is on. */
+.dc-menu-tick {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--dc-s3);
+  color: var(--oc-primary);
+}
+
+/* The title is the way to rename: the same field as the page's, across the whole header row while open. */
+.dc-title-btn {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.dc-title-btn:hover {
+  background: var(--oc-hover);
+}
+.dc-title-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-title-btn {
+  min-height: 44px;
+}
+.dc-toolbar-row[data-renaming] > :not(.dc-title-input) {
+  display: none;
+}
+.dc-toolbar-row[data-renaming] > .dc-title-input {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  border-color: var(--oc-border);
+  background: var(--oc-sdk-field-bg);
+}
+
+/* ---- the drawer docked under the wall ---- */
+:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main, .dc-syspg[data-docks] .dc-syspg-body) {
+  flex-direction: column;
+}
+:is(.dc-design, .dc-wb-frame, .dc-syspg)[data-docks] .dc-dock {
+  position: static;
+  width: auto;
+  border-top: 1px solid var(--oc-border);
+  border-left: 0;
+  box-shadow: none;
+}
+:is(.dc-design[data-docks] .dc-design-main, .dc-wb-frame[data-docks] .dc-wb-frame-main, .dc-syspg[data-docks] .dc-syspg-body)[data-drawer='full'] .dc-dock {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  border-top: 0;
+}
+:is(.dc-design, .dc-wb-frame, .dc-syspg)[data-docks] .dc-dock > .dc-sheet:not([data-dc-ghost]) {
+  position: static;
+  flex: 1;
+  min-height: 0;
+  pointer-events: auto;
+}
+/* What floats over the view above a docked drawer keeps a strip of its own: the stretching row's minimum is that strip, and
+   the drawer never takes it (drawer-dock.ts reads it). One button high, the Map beside Ask rather than over it. */
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-s6) + var(--dc-s4));
+}
+[data-dc-pointer='coarse'] .dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-touch) + var(--dc-s4));
+}
+.dc-design[data-docks] .dc-design-main[data-drawer] .dc-minimap[data-hidden='true'] {
+  right: calc(var(--dc-s6) * 3);
+  bottom: var(--dc-s3);
+}
+/* A map the user opened sits above Ask; a card, a composer or Find needs room to be read. */
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-minimap[data-hidden='false']:not([hidden])) {
+  min-height: calc(var(--dc-s6) * 5 + var(--dc-s4));
+}
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(:is(.dc-pop, .dc-checkcard, .dc-find):not([hidden])) {
+  min-height: calc(var(--dc-s6) * 7);
+}
+/* A design system's board has Comment at its top and Ask at its bottom. */
+.dc-syspg[data-docks] .dc-syspg-body[data-drawer]:not([data-tight]) .dc-syspg-stage > :is(.dc-sys-board, .dc-sysscr) {
+  min-height: calc(var(--dc-s6) * 3);
+}
+[data-dc-pointer='coarse'] .dc-syspg[data-docks] .dc-syspg-body[data-drawer]:not([data-tight]) .dc-syspg-stage > :is(.dc-sys-board, .dc-sysscr) {
+  min-height: calc(var(--dc-touch) * 2 + var(--dc-s5));
+}
+.dc-app [data-tight] :is(.dc-ask-corner, .dc-minimap, .dc-bc-tools) {
+  display: none;
+}
+/* The whiteboard's open map hangs above its zoom: the space between the rows holds it. */
+.dc-wb-frame[data-docks] .dc-wb-frame-main[data-drawer] .dc-wb-chrome:has(.dc-wb-minimap:not([hidden])) .dc-wb-middle {
+  min-height: calc(6rem + var(--dc-s2));
+}
+/* Squeezed under a field in use, the drawer is clipped rather than painting its bar over the field. */
+.dc-app [data-typing] > .dc-dock {
+  overflow: hidden;
+}
+.dc-app .dc-sheet[data-docked] .dc-sheet-panel {
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.dc-drawer-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: 0 var(--dc-s2);
+}
+.dc-drawer-grip {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  /* Level with the button at the other end, so the line sits in the middle of the drawer. */
+  margin-left: 26px;
+  border-radius: var(--dc-r);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.dc-drawer-grip-line {
+  width: 36px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--oc-border);
+}
+.dc-drawer-grip:hover .dc-drawer-grip-line {
+  background: var(--oc-muted);
+}
+.dc-drawer-grip:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-drawer-grip {
+  height: 44px;
+  margin-left: 44px;
+}
+.dc-drawer-toggle[data-full='false'] svg {
+  transform: rotate(180deg);
+}
+
+/* ---- the Walls sheet's rows drag to reorder, as the page's tabs do ---- */
+.dc-wall-row[data-dragging='true'] {
+  position: relative;
+  z-index: 1;
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+}
+
+/* ---- the first-run tip has its own line under the rail's wall, so it covers nothing ---- */
+.dc-design[data-surface='panel'] .dc-bottom-dock > .dc-arrange-hint {
+  position: static;
+  display: none;
+  width: auto;
+  max-width: none;
+  margin: var(--dc-s1) var(--dc-s2);
+  border-radius: var(--dc-r-lg);
+  box-shadow: none;
+  transform: none;
+}
+.dc-design[data-surface='panel'] .dc-bottom-dock > .dc-arrange-hint[data-shown='true'] {
+  display: flex;
+  justify-content: space-between;
+}
+
+/* A canvas's tools: mode, zoom and Present on the first line; the system, Add and Sizes on the second. */
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes) > :is(.dc-rail-tools, .dc-rail-sizes) {
+  order: 1;
+}
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes) {
+  row-gap: 0;
+}
+.dc-design[data-docks] .dc-toolbar-tools:has(> .dc-rail-sizes)::after {
+  content: '';
+  flex-basis: 100%;
+}
+.dc-design[data-docks] .dc-toolbar-tools > .dc-rail-tools {
+  justify-content: flex-start;
+}
+.dc-design[data-docks] .dc-toolbar-tools > .dc-rail-sizes {
+  margin-left: auto;
+}
+
+/* The Wall row holds Manage, Layers, Find and Tidy up too: the select keeps a readable width and the rest wraps under it. */
+.dc-design[data-docks] .dc-wall-bar-row {
+  flex-wrap: wrap;
+}
+.dc-design[data-docks] .dc-wall-select:not([hidden]) {
+  min-width: 160px;
+}
+
+/* A design system among the designs: its plate and name line up with a design row's thumbnail and title. */
+.dc-app .dc-rows > .dc-libsys {
+  padding-left: var(--dc-s2);
+  --dc-sys-indent: calc(64px + 10px);
+}
+.dc-row-titles .dc-row-main[data-static='true'] {
+  cursor: default;
+}
+
+/* ---- Present in the rail of a computer or tablet: the bar goes quiet when idle, as on the page. It keeps its own strip
+   under the stage: across the whole rail it would cover the foot of the screen, which is often fitted to the full height. ---- */
+.dc-present[data-surface='rail'][data-hides] .dc-present-foot {
+  transition: opacity 180ms ease-out;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] .dc-present-foot {
+  opacity: 0;
+  pointer-events: none;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] .dc-present-foot:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'],
+.dc-present[data-surface='rail'][data-hides][data-bar='hidden'] * {
+  cursor: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-present[data-surface='rail'][data-hides] .dc-present-foot {
+    transition: none;
+  }
+}
+
+/* ---- a design system's section docks under its board the same way; the section list steps aside while it is open ---- */
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-body {
+  position: relative;
+  flex-direction: column;
+}
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-stage {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-panel {
+  display: none;
+}
+/* A comment being written on the board needs its card, which lives in the list: the drawer waits behind it. */
+.dc-syspg[data-docks][data-drawer-open]:has(.dc-bc-dock:not(:empty)) .dc-syspg-panel {
+  display: flex;
+}
+.dc-syspg[data-docks][data-drawer-open]:has(.dc-bc-dock:not(:empty)) .dc-dock {
+  display: none;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-body {
+  padding: 0;
+}
+
+/* ---- short rails: the section list keeps its room ---- */
+.dc-syspg[data-docks][data-drawer-open] .dc-syspg-stage {
+  overflow: hidden;
+}
+@media (max-height: 640px) {
+  .dc-syspg[data-docks][data-drawer-open] .dc-syspg-home {
+    display: none;
+  }
+  /* The previewed page takes the section list's room too, until the preview is closed. */
+  .dc-syspg[data-docks][data-previewing='true'] .dc-syspg-stage {
+    flex: 1 1 0;
+  }
+  .dc-syspg[data-docks][data-previewing='true'] .dc-syspg-panel {
+    display: none;
+  }
+}
+/* The list keeps a few rows; when it and Comments don't fit, the whole panel scrolls. */
+.dc-syspg[data-docks] .dc-syspg-panel {
+  overflow-y: auto;
+}
+.dc-syspg[data-docks] .dc-syspg-scroll {
+  min-height: 7rem;
+}
+/* Open, Comments keeps room for its head, one comment and Send, however short the rail: the panel scrolls instead. */
+.dc-syspg[data-docks] .dc-bc {
+  flex: none;
+  max-height: max(50%, 17.5rem);
+  overflow: hidden;
+}
+.dc-syspg[data-docks] .dc-bc-scroll:has(.dc-bc-list) {
+  min-height: 6.5rem;
+}
+/* Folded, or holding the card of a comment being written: its own height. */
+.dc-syspg[data-docks] .dc-bc:has(> .dc-bc-body[hidden]) {
+  flex: none;
+  min-height: 0;
+}
+.dc-syspg[data-docks] .dc-bc:has(.dc-bc-dock:not(:empty)) {
+  flex: none;
+  max-height: none;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-foot {
+  display: block;
+  padding: 0;
+}
+.dc-syspg[data-docks] .dc-dock .dc-sheet-foot:empty {
+  display: none;
+}
+
+/* The screens wall's list, over the wall and under its bar. */
+.dc-sysscr[data-list-open] .dc-sysscr-listwrap {
+  display: block;
+  position: absolute;
+  inset: var(--dc-sysscr-bar, 36px) 0 0;
+  z-index: 8;
+  background: var(--oc-bg);
+}
+.dc-sysscr-listbtn[aria-expanded='true'] {
+  background: var(--oc-hover);
+}

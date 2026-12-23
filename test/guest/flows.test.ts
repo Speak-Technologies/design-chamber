@@ -1320,6 +1320,18 @@ test('the ledger clears after every outcome: composed, outbox and new-session to
   }
 });
 
+test('a message that carried hand changes to the drawings clears both lists up to what it carried', async () => {
+  const s = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
+  const original = s.service.handle;
+  s.service.handle = async (request) => {
+    const answer = await original(request);
+    if (!request.path.endsWith('/prompt')) return answer;
+    return { ...answer, body: JSON.stringify({ ...JSON.parse(String(answer.body)), handEdits: { upTo: 0, count: 1, drawingsUpTo: 4 } }) };
+  };
+  assert.equal((await s.flows.sendComments(COFFEE)).outcome, 'sent');
+  assert.deepEqual(clearBodies(s), [{ upTo: 0, drawingsUpTo: 4 }]);
+});
+
 test('ask and askAgent clear through the same deliver path; continue in chat never clears', async () => {
   const ask = setup({ session: { id: LINKED, title: 'Coffee', busy: false } });
   await seedHandEdit(ask);

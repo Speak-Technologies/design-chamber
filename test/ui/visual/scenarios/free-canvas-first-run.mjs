@@ -5,7 +5,7 @@
 //  B. a board held in the hand is drawn above the boards it passes over (elementsFromPoint mid-drag, one board and a selection);
 //  C. a board pushed into the new lane by the user's own drop carries no New chip, while a screen the agent adds afterwards
 //     (and whose spot an arranged board already holds) does;
-//  D. Dismiss puts the hint away, and a user who has seen it never gets it again; the rail never shows it.
+//  D. Dismiss puts the hint away, and a user who has seen it never gets it again; the rail shows it on a first visit too.
 // DC_FIRSTRUN_ONLY=<tag regex> limits the variants while iterating.
 
 const VARIANTS = [
@@ -128,7 +128,7 @@ export const run = async (helpers) => {
       await p.close();
     }
 
-    // ---- D: Dismiss, remembered, and not on the rail
+    // ---- D: Dismiss, remembered, and on the rail too
     {
       const p = await openCanvas(`${tag}-dismiss`, theme);
       const t = tools(p);
@@ -149,7 +149,7 @@ export const run = async (helpers) => {
       await wallReady(p, 1);
       await p.settle(2600);
       check(await p.guest(`return !!doc.querySelector('.dc-wall')`), `${tag}: the rail shows the wall`);
-      check(!(await p.guest(`return !!doc.querySelector(${q(HINT)})`)), `${tag}: the rail never shows it`);
+      check(await p.guest(`return !!doc.querySelector(${q(HINT)})`), `${tag}: the rail shows it on a first visit`);
       await p.close();
     }
   }

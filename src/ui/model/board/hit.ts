@@ -40,12 +40,31 @@ export const hitItem = (item: ViewItem, p: Point, slack: number): HitPart | null
   return 'body';
 };
 
+/** Whether `p` is on an outline's line, within `slack` to either side. Frames thinner than that are all line. */
+const onEdge = (item: ViewItem, p: Point, slack: number): boolean => {
+  const local = toFrameSpace(item.frame, p);
+  const c = centerOf(item.frame);
+  const dx = Math.abs(local.x - c.x);
+  const dy = Math.abs(local.y - c.y);
+  const within = (by: number): boolean => {
+    const rx = item.frame.w / 2 + by;
+    const ry = item.frame.h / 2 + by;
+    if (rx <= 0 || ry <= 0) return false;
+    if (item.hit.kind === 'ellipse') return (dx / rx) ** 2 + (dy / ry) ** 2 <= 1;
+    if (item.hit.kind === 'diamond') return dx / rx + dy / ry <= 1;
+    return dx <= rx && dy <= ry;
+  };
+  return within(slack) && !within(-slack);
+};
+
 export type HitOptions = {
   /** Board units per screen px is `1 / scale`. */
   scale: number;
   tolerancePx?: number;
   /** Items the pointer passes through (the ones being dragged). */
   skip?: ReadonlySet<string>;
+  /** Items hit on their outline only: an empty outline drawn round something under it, which stays in reach. */
+  edgeOnly?: ((id: string) => boolean) | undefined;
 };
 
 /**
@@ -66,7 +85,7 @@ export const hitTest = (table: ItemTable, index: SpatialIndex, p: Point, options
   items.sort((a, b) => b.z - a.z);
   let interior: HitResult | null = null;
   for (const item of items) {
-    const part = hitItem(item, p, slack);
+    const part = options.edgeOnly?.(item.id) === true ? (onEdge(item, p, slack) ? 'body' : null) : hitItem(item, p, slack);
     if (part === null) continue;
     if (part === 'interior') {
       interior ??= { id: item.id, part };

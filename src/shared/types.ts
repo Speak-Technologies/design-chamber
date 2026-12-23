@@ -353,7 +353,7 @@ export type HandEdit = HandEditBase & (
   | { kind: 'element'; screen: string | null; element: string; action: 'move' | 'resize' | 'group' | 'ungroup' | 'delete' | 'lock' | 'unlock' }
   | { kind: 'media'; screen: string | null; element: string; file: string }
   | { kind: 'goto'; screen: string | null; element: string; target: string | null }
-  | { kind: 'replace-text'; find: string; replace: string; count: number; screens: number }
+  | { kind: 'replace-text'; find: string; replace: string; count: number; screens: number; /** Places of `count` in the canvas's drawings; absent when there are none. */ drawings?: number }
   // Phase 4 whiteboard AD-20: the user's board changes on one board page, counted by `diffBoards` over the user's
   // own ops (never Design Chamber's placement). Consecutive patches merge into the newest entry for that page.
   | BoardHandEdit
@@ -675,6 +675,11 @@ export type CheckCode =
   | 'system-off-scale'
   // Phase 4 layout: the user's arrangement wins over the agent's (same spec, §K)
   | 'layout-file-edited'
+  // drawings.json, what the user drew over a canvas (rail-parity-and-canvas-tools.md, Part T)
+  | 'drawings-invalid'
+  | 'drawings-type'
+  | 'drawings-case'
+  | 'drawings-not-drawn'
   | 'wall-overruled'
   | 'note-edited'
   | 'placed-screen-gone'

@@ -1,10 +1,12 @@
 // Gaps while Alt is held (documentation/specs/borrowed-features.md, item 4, on a board): with something selected, the
 // distances to the item under the pointer are drawn on the board in board units; over one item that holds the other,
 // the inset on each side. Over the selection itself, the insets to the section it is in. Drawn only, nothing is saved.
+// Nothing shows while words are being written: in the board's text editor or any text field.
 
 import { measure } from '../model/measure-model.ts';
 import { frameAabb, unionBox, type Box, type Point } from '../model/board/geometry.ts';
 import type { DistanceLine } from '../model/snap-model.ts';
+import { isTyping } from './input/pointer-input.ts';
 import type { OrganiseHost, OrganisePart } from './organise-host.ts';
 import { readChromeTheme } from './render/chrome-theme.ts';
 
@@ -27,8 +29,11 @@ export const mountGaps = (host: OrganiseHost): OrganisePart => {
     return frame === undefined ? null : frameAabb(frame);
   };
 
+  /** The board's text editor is open (its bar may have the keyboard), or a text field anywhere has it. */
+  const writing = (): boolean => isTyping(doc.activeElement) || view.domLayer.querySelector('.dc-wb-editor') !== null;
+
   const find = (): DistanceLine[] => {
-    if (!held || at === null || view.tool() !== 'select') return [];
+    if (!held || at === null || view.tool() !== 'select' || writing()) return [];
     const picked = host.selection();
     const from = unionBox(picked.flatMap((id) => boxOf(id) ?? []));
     const hit = from === null ? null : view.hitTest(at);
@@ -97,6 +102,11 @@ export const mountGaps = (host: OrganiseHost): OrganisePart => {
     refresh();
   };
   const onKey = (event: KeyboardEvent): void => {
+    if (isTyping(event.target)) {
+      held = false;
+      refresh();
+      return;
+    }
     // Any other key ends it: Alt+arrow moves between shapes.
     held = event.type === 'keydown' ? event.key === 'Alt' : event.key === 'Alt' ? false : held;
     const had = lines.length > 0;
@@ -119,6 +129,8 @@ export const mountGaps = (host: OrganiseHost): OrganisePart => {
 
   return {
     update: refresh,
+    // The board can move under a pointer that rests.
+    follow: refresh,
     dispose: () => {
       surface.removeEventListener('pointermove', onPointer);
       surface.removeEventListener('pointerdown', onPointer);

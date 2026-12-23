@@ -16,6 +16,7 @@ import { libraryTileLabel, librarySystemMenu, systemRow, usedByLinkLabel, type L
 import { codeChangedMark, markToggle, watchCodeChanged } from './code-changed.ts';
 import { mountPlate } from './system-plate.ts';
 import { menuOnThisDevice } from '../components/device.ts';
+import { typePlate } from '../components/unknown-card.ts';
 
 export const toneBadge = (label: string, tone: RowTone, title?: string): HTMLElement => {
   const holder = h('span', { class: 'dc-sys-badge', title: title ?? null });
@@ -99,6 +100,44 @@ export const runLibrarySystemAction = async (id: LibrarySystemMenuId, summary: P
 export type LibrarySystemOptions = LibrarySystemActions & {
   label: ProjectLabel;
   onShowDesigns: (id: string) => void;
+};
+
+/** The short menu the library gives a system, as this device shows it. */
+const libraryEntries = (summary: SystemSummary): readonly MenuEntry[] => menuOnThisDevice(librarySystemMenu(summary));
+
+/**
+ * A system in the rail's library, with the same choices as the page's tile and list row: open it, its menu (Open,
+ * Preview living page, Show in folder) and the designs that use it. `lead`: the system the list is filtered to.
+ */
+export const mountRailSystemRow = (summary: SystemSummary, options: LibrarySystemOptions & { lead: boolean }): HTMLElement => {
+  const row = mountSystemRow(summary, {
+    variant: 'library',
+    label: options.label,
+    onOpen: options.onOpen,
+    onShowDesigns: options.onShowDesigns,
+    entries: () => libraryEntries(summary),
+    onMenu: (id) => void runLibrarySystemAction(id as LibrarySystemMenuId, summary, options),
+  });
+  if (options.lead) row.dataset.lead = 'true';
+  // Every row in the library carries its type's mark before the name.
+  row.querySelector('.dc-sys-name')?.prepend(typePlate('system', 'Design system'));
+  return row;
+};
+
+/** The rail's Titles view: the system's mark, name and menu on one line, as a design's row is. */
+export const mountSystemTitleRow = (summary: SystemSummary, options: LibrarySystemOptions): HTMLElement => {
+  const locale = host.snapshot()?.locale ?? 'en';
+  const unreadable = summary.unreadable !== null;
+  const label = libraryTileLabel(summary, { nowMs: Date.now(), locale });
+  const text = h('span', { class: 'dc-row-title' }, typePlate('system', 'Design system'), h('span', { class: 'dc-row-title-text' }, summary.name));
+  const tooltip = `${summary.name}\n${unreadable ? summary.unreadable : `Design system · ${summary.status === 'ready' ? 'Ready' : 'Draft'}`}`;
+  const main = unreadable
+    ? h('div', { class: 'dc-row-main dc-row-main-title', 'data-static': 'true', role: 'group', 'aria-label': label, title: tooltip }, text)
+    : h('button', { type: 'button', class: 'dc-row-main dc-row-main-title', 'aria-label': label, title: tooltip }, text);
+  if (!unreadable) main.addEventListener('click', () => options.onOpen(summary.id));
+  const more = iconBtn({ icon: 'more', label: `Actions for ${summary.name}`, size: 'sm', onClick: () => undefined });
+  attachMenu(more, () => libraryEntries(summary), (id) => void runLibrarySystemAction(id as LibrarySystemMenuId, summary, options));
+  return h('li', { class: 'dc-row dc-row-titles', 'data-id': summary.id }, main, more);
 };
 
 /** The page List view's column row for a system: hit button under the cells, as the design rows are. */

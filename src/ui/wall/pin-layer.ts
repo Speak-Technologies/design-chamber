@@ -44,7 +44,7 @@ export const createPinLayer = (ctx: WallContext, camera: CameraController, popov
   const paint = (board: Board): void => {
     const scale = camera.get().scale;
     const show = !ctx.readOnly() && (ctx.mode === 'edit' || ctx.showPins);
-    board.overlay.dataset.pins = show ? 'shown' : 'hidden';
+    board.pinHost.dataset.pins = show ? 'shown' : 'hidden';
     const nums = ctx.numbers();
     const mine = ctx.commentsOf(board.art).sort((a, b) => (nums.get(a.id) ?? 0) - (nums.get(b.id) ?? 0));
     const keep = new Set(mine.map((comment) => comment.id));
@@ -68,7 +68,7 @@ export const createPinLayer = (ctx: WallContext, camera: CameraController, popov
           event.stopPropagation();
           popovers.openThread(board, comment.id);
         });
-        board.overlay.append(created);
+        board.pinHost.append(created);
         board.pins.set(comment.id, created);
         pin = created;
       }
@@ -122,7 +122,7 @@ export const createPinLayer = (ctx: WallContext, camera: CameraController, popov
         else openCluster(board, members, group);
       });
       placePin(cluster, group);
-      board.overlay.append(cluster);
+      board.pinHost.append(cluster);
       board.clusters.push(cluster);
     }
   };

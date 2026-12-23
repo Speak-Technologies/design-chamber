@@ -233,7 +233,7 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     board.selected.hidden = false;
     board.hover.hidden = true;
     const temp = h('span', { class: 'dc-pin dc-temp-pin', 'aria-hidden': 'true' }, '+');
-    board.overlay.append(temp);
+    board.pinHost.append(temp);
     const draftKey = composerDraftKey({ slug: options.slug, screen: target.screen, artboard: board.art.id, selector: anchor.selector, pageMode: onPage(board) });
     const card: CardHandle = createComposer({
       tag: element.tag,

@@ -18,7 +18,7 @@ import { withFakeSizes, type FakeSizesHooks } from './fake-sizes.ts';
 import { withFakeWalls, type FakeWallsHooks } from './fake-walls.ts';
 import { createFakeTransport, type FakeTransport, type RouteOverride } from './fake-transport.ts';
 
-export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFile' | 'ageDesign' | 'linkDesign' | 'padScreens' | 'unwriteScreen' | 'stallFrames' | 'addDirections' | 'addFlow' | 'addRow' | 'failNextRestore' | 'touchTokens' | 'checks' | 'pageState' | 'exports' | 'handoff' | 'references' | 'folders' | 'systems' | 'systemFiles' | 'reviewUpdates' | 'systemComments' | 'designSystem' | 'setProject' | 'setWarnings' | 'setMissingProjects' | 'requestSystemOpen' | 'views' | 'setInstructions' | 'artifacts' | 'whiteboards' | 'data'> & {
+export type FakeHooks = Pick<FakeTransport['backend'], 'writePending' | 'writeFile' | 'ageDesign' | 'linkDesign' | 'padScreens' | 'unwriteScreen' | 'stallFrames' | 'addDirections' | 'addFlow' | 'addRow' | 'failNextRestore' | 'touchTokens' | 'checks' | 'pageState' | 'exports' | 'handoff' | 'references' | 'folders' | 'systems' | 'systemFiles' | 'reviewUpdates' | 'systemComments' | 'designSystem' | 'setProject' | 'setWarnings' | 'setMissingProjects' | 'requestSystemOpen' | 'views' | 'setInstructions' | 'artifacts' | 'whiteboards' | 'drawings' | 'data'> & {
   route: FakeTransport['routes']['set'];
   clearRoutes: FakeTransport['routes']['clear'];
   routeHits: FakeTransport['routes']['hits'];
@@ -107,6 +107,7 @@ export const installFakeHost = <T extends HostLike>(real: T): T => {
     setInstructions: fake.backend.setInstructions,
     artifacts: fake.backend.artifacts,
     whiteboards: fake.backend.whiteboards,
+    drawings: fake.backend.drawings,
     data: fake.backend.data,
     route: fake.routes.set,
     clearRoutes: fake.routes.clear,

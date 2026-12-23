@@ -224,3 +224,12 @@ export function lookFor(scheme: BoardScheme, options: LookOptions = {}): SceneLo
 
 export const lightLook: SceneLook = lookFor('light');
 export const darkLook: SceneLook = lookFor('dark');
+
+/** How wide the edge round words over a screen is, both sides together, as a share of the letters' size. */
+export const HALO_SHARE = 0.12;
+
+/**
+ * `look` for drawings over a canvas's screens. A screen is light or dark whatever the app's theme is, so words with nothing
+ * of their own behind them (plain text, the label of an empty outline) get an edge in the opposite tone.
+ */
+export const overScreens = (look: SceneLook): SceneLook => ({ ...look, halo: (ink) => (look.edge !== undefined ? look.background : look.inkOn(ink)) });

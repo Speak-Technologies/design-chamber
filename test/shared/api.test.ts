@@ -42,8 +42,9 @@ test('the route table lists every §7 route once, each with an owner lane', () =
   // Phase 4 library and canvas adds 7 (documentation/specs/phase-4-library-and-canvas-technical.md §E): 125.
   // Phase 4 whiteboard adds 24 (documentation/specs/phase-4-whiteboard-technical.md §5; build plan C14): 149.
   // Phase 4 Data adds 23 (documentation/specs/phase-4-data-technical.md §4; build plan C14): 172.
-  // Watch the agent build adds 2 (documentation/specs/phase-5-watch.md, part 5): 174.
-  assert.equal(ROUTE_KEYS.length, 174);
+  // Drawing on the canvas adds 3 (documentation/specs/rail-parity-and-canvas-tools.md, Part T, Routes): 175.
+  // Watch the agent build adds 2 (documentation/specs/phase-5-watch.md, part 5): 177.
+  assert.equal(ROUTE_KEYS.length, 177);
   assert.equal(new Set(ROUTE_KEYS).size, ROUTE_KEYS.length);
   for (const key of ROUTE_KEYS) {
     const { method, pattern } = splitRouteKey(key);
@@ -66,7 +67,8 @@ test('Phase 2.5 routes: 38, all owned by P25, each new param named as the spec n
   const p4w = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4W');
   const p4d = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'P4D');
   const watch = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'WATCH');
-  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length - p4l.length - p4w.length - p4d.length - watch.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
+  const draw = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'DRAW');
+  assert.equal(ROUTE_KEYS.length - p25.length - p26.length - up.length - sbd.length - sbd3.length - p3.length - p4l.length - p4w.length - p4d.length - draw.length - watch.length, 53, 'no earlier route changed owner (51, plus WP1 DELETE /uploads/:id, plus WP3 POST /pages/from-file)');
   const params = new Set(p25.flatMap((key) => splitRouteKey(key).pattern.split('/').filter((part) => part.startsWith(':'))));
   assert.deepEqual([...params].sort(), [':eid', ':folderId', ':id', ':proposalId', ':scanId', ':slug', ':ticket', ':undoId', ':vid']);
   for (const key of ['GET /systems/:id/board/chunk', 'GET /systems/:id/living-page/render/chunk'] as const) {
@@ -102,6 +104,13 @@ test('watch the agent build routes: 2, owned by WATCH, both JSON', () => {
   assert.deepEqual([...watch].sort(), ['GET /designs/:slug/kept', 'POST /designs/:slug/kept']);
   for (const key of watch) assert.ok(!RAW_TEXT_ROUTES.has(key), key);
   assert.equal(routePath('GET /designs/:slug/kept', { slug: 'checkout' }), '/designs/checkout/kept');
+});
+
+test('canvas drawing routes: 3, owned by DRAW; the chunk answers raw text', () => {
+  const draw = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'DRAW');
+  assert.deepEqual([...draw].sort(), ['GET /designs/:slug/drawings', 'GET /designs/:slug/drawings/chunk', 'POST /designs/:slug/drawings/patch']);
+  assert.ok(RAW_TEXT_ROUTES.has('GET /designs/:slug/drawings/chunk'));
+  assert.ok(!RAW_TEXT_ROUTES.has('GET /designs/:slug/drawings'));
 });
 
 test('native extras: POST /pages/from-file is WP3, beside POST /pages/from-message', () => {

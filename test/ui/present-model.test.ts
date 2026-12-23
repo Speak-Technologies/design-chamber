@@ -98,10 +98,10 @@ describe('the bar’s layout', () => {
     assert.equal(foldsPins('page', 200), false);
     assert.equal(foldsPins('rail', 0), false);
   });
-  test('only the page’s bar hides, and never while it is in use', () => {
-    const idle = { surface: 'page' as const, idle: true, focusInside: false, menuOpen: false, cardOpen: false, armed: false, hovered: false };
+  test('the bar hides except on a phone, and never while it is in use', () => {
+    const idle = { phone: false, idle: true, focusInside: false, menuOpen: false, cardOpen: false, armed: false, hovered: false };
     assert.equal(barHides(idle), true);
-    assert.equal(barHides({ ...idle, surface: 'rail' }), false);
+    assert.equal(barHides({ ...idle, phone: true }), false);
     assert.equal(barHides({ ...idle, idle: false }), false);
     for (const key of ['focusInside', 'menuOpen', 'cardOpen', 'armed', 'hovered'] as const) assert.equal(barHides({ ...idle, [key]: true }), false, key);
   });

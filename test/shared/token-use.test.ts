@@ -200,7 +200,8 @@ describe('a long condition around thousands of rules or tokens', () => {
     const css = `:root{${TOKEN}:${HEX}} ${'.a,'.repeat(130_000)}.b{${tokens}}`;
     const started = performance.now();
     assert.equal(tokenFixer(page(`a { color: ${HEX}; }`), { system: css, design: null, designLast: true, others: [] })(HEX)?.fix, TOKEN);
-    assert.ok(performance.now() - started < 4_000, `took ${Math.round(performance.now() - started)} ms`);
+    // About 1.5 s here and 4 s on a slow CI runner; one read of the list for each token takes about 60 s here.
+    assert.ok(performance.now() - started < 15_000, `took ${Math.round(performance.now() - started)} ms`);
   });
 });
 

@@ -4,9 +4,13 @@
 //
 // Keys follow the requirement spec's shortcut table (S sticky, F section, R shape, Shift+L connector, L line, M mind
 // map, Shift+T table, C comment, A ask). The key handler itself belongs to the tools (WP-W1-E2); this table only names them in tooltips.
+//
+// Another surface with the same bar gives its own `ToolSet` (the design canvas's row): its tools in its order, its names
+// and keys. The whiteboard's own (`BOARD_TOOL_SET`) is the default everywhere.
 
 import type { IconName } from '../../components/icons.ts';
-import { labelOf } from '../../model/board/shapes-menu-model.ts';
+import type { MenuEntry } from '../../components/kit.ts';
+import { labelOf, TILE_KEYS } from '../../model/board/shapes-menu-model.ts';
 import type { BoardLayout, ChromeMode, ConnectorChoice, ShapeChoice, ToolId } from './port.ts';
 
 export type ToolDef = {
@@ -17,6 +21,8 @@ export type ToolDef = {
   icon: IconName;
   /** A tool that changes the board: a `view` mount leaves it out. */
   edits: boolean;
+  /** False: the formatting row shows no options while this tool is on (an arrow that always runs one way). */
+  options?: boolean;
 };
 
 export const TOOLS: readonly ToolDef[] = Object.freeze([
@@ -42,7 +48,26 @@ export const INSERT = Object.freeze({ label: 'Insert', icon: 'image' as IconName
 /** Ask the agent is not a tool: it opens the ask bar. */
 export const ASK = Object.freeze({ label: 'Ask the agent', key: 'A', icon: 'sparkle' as IconName });
 
-export const toolDef = (id: ToolId): ToolDef => TOOLS.find((tool) => tool.id === id) ?? TOOLS[0] ?? { id: 'select', label: 'Select', key: 'V', icon: 'cursor', edits: false };
+/** Everything the toolbar, the letters and the formatting row need to know about a list of tools. */
+export type ToolSet = {
+  /** The bar's accessible name. */
+  label: string;
+  /** Every tool, in the order of a wide row. */
+  tools: readonly ToolDef[];
+  /** The row of a rail or a phone, below `RAIL_NARROW`, below `RAIL_WIDE` and from there up; the rest go under More tools. */
+  rail: { narrow: readonly ToolId[]; regular: readonly ToolId[]; wide: readonly ToolId[] };
+  /** The shapes with an icon and a key of their own (the key '' where that letter means something else here). */
+  shapes: readonly ShapeDef[];
+  /** The choices behind the connector button; none: a plain button with the tool's own name. */
+  connectors: readonly ConnectorDef[];
+  ask: { label: string; key: string; icon: IconName };
+  /** The last button before More tools, when this list has one of its own instead of the whiteboard's Insert (see `rowFolds`). */
+  insert?: { label: string; icon: IconName; entries: () => MenuEntry[]; pick: (id: string) => void };
+};
+
+const findTool = (id: ToolId, set: ToolSet | undefined): ToolDef | undefined => (set?.tools ?? TOOLS).find((tool) => tool.id === id);
+
+export const toolDef = (id: ToolId, set?: ToolSet): ToolDef => findTool(id, set) ?? TOOLS[0] ?? { id: 'select', label: 'Select', key: 'V', icon: 'cursor', edits: false };
 
 export type ShapeDef = { id: ShapeChoice; label: string; key: string; icon: IconName };
 export const SHAPES: readonly ShapeDef[] = Object.freeze([
@@ -59,8 +84,16 @@ export const CONNECTORS: readonly ConnectorDef[] = Object.freeze([
 ]);
 
 /** A shape of the menu as the Shapes button shows it: the first four keep their own icon and key, the rest are named in words and use R (the last shape). */
-export const shapeDef = (id: ShapeChoice): ShapeDef => SHAPES.find((shape) => shape.id === id) ?? { id, label: labelOf(id), key: 'R', icon: 'shape-more' };
-export const connectorDef = (id: ConnectorChoice): ConnectorDef => CONNECTORS.find((entry) => entry.id === id) ?? CONNECTORS[0] ?? { id: 'connector', label: 'Connector', key: 'Shift+L', icon: 'connector' };
+export const shapeDef = (id: ShapeChoice, set: ToolSet = BOARD_TOOL_SET): ShapeDef => {
+  const found = set.shapes.find((shape) => shape.id === id) ?? { id, label: labelOf(id), key: '', icon: 'shape-more' };
+  return found.key === '' ? { ...found, key: toolDef('shape', set).key } : found;
+};
+export const connectorDef = (id: ConnectorChoice, set: ToolSet = BOARD_TOOL_SET): ConnectorDef => {
+  const found = set.connectors.find((entry) => entry.id === id) ?? set.connectors[0];
+  if (found !== undefined) return found;
+  const tool = toolDef('connector', set);
+  return { id, label: tool.label, key: tool.key, icon: tool.icon };
+};
 
 /** "Sticky note (S)", or with Cmd for a Mac key. Keys that start with Shift keep their spelling. */
 export const hintOf = (label: string, key: string): string => (key === '' ? label : `${label} (${key})`);
@@ -77,20 +110,45 @@ export type ToolbarPlan = {
   more: readonly ToolId[];
 };
 
-const PAGE_ORDER: readonly ToolId[] = Object.freeze(['select', 'hand', 'text', 'sticky', 'section', 'draw', 'eraser', 'shape', 'connector', 'mindmap', 'table', 'stickers', 'comment']);
+/** The whiteboard's own list: what every part of the bar uses unless it is given another. */
+export const BOARD_TOOL_SET: ToolSet = Object.freeze({
+  label: 'Board tools',
+  tools: TOOLS,
+  rail: { narrow: ['select', 'sticky', 'draw'], regular: ['select', 'sticky', 'text', 'draw'], wide: ['select', 'hand', 'sticky', 'text', 'draw', 'shape'] },
+  shapes: SHAPES,
+  connectors: CONNECTORS,
+  ask: ASK,
+} satisfies ToolSet);
+
+/** The letters named on the shape menu's tiles: only those that pick that shape with this list. */
+export const shapeTileKeys = (set: ToolSet): Readonly<Record<string, string>> => {
+  const working = new Set(set.shapes.map((shape) => shape.key));
+  return Object.fromEntries(Object.entries(TILE_KEYS).filter(([, key]) => working.has(key)));
+};
 
 /**
  * The row for a width. The page keeps every tool. The rail and the phone keep Select, Sticky, Text and Draw; at
  * 440 px and up Hand and Shapes join (a finger pans anyway); below 360 px only Select, Sticky and Draw stay and Text and
  * the rest go under More tools.
+ * On a touch screen (`coarse`) the tools are 44 px, so a list with an Insert of its own keeps one tool less below 360 px.
  * A `view` mount keeps Select and Hand and nothing that changes the board.
  */
-export const toolbarPlan = (layout: BoardLayout, width: number, mode: ChromeMode): ToolbarPlan => {
-  if (mode === 'view') return { row: ['select', 'hand'], more: [] };
-  if (layout === 'page') return { row: PAGE_ORDER, more: [] };
-  const row: ToolId[] = width < RAIL_NARROW ? ['select', 'sticky', 'draw'] : width < RAIL_WIDE ? ['select', 'sticky', 'text', 'draw'] : ['select', 'hand', 'sticky', 'text', 'draw', 'shape'];
-  const more = PAGE_ORDER.filter((id) => !row.includes(id));
-  return { row, more };
+export const toolbarPlan = (layout: BoardLayout, width: number, mode: ChromeMode, set: ToolSet = BOARD_TOOL_SET, coarse = false): ToolbarPlan => {
+  if (mode === 'view') return { row: set.tools.filter((tool) => !tool.edits).map((tool) => tool.id), more: [] };
+  const all = set.tools.map((tool) => tool.id);
+  if (layout === 'page') return { row: all, more: [] };
+  const narrow = coarse && set.insert !== undefined ? set.rail.narrow.slice(0, -1) : set.rail.narrow;
+  const row = width < RAIL_NARROW ? narrow : width < RAIL_WIDE ? set.rail.regular : set.rail.wide;
+  return { row, more: all.filter((id) => !row.includes(id)) };
+};
+
+/**
+ * What a list with an Insert of its own folds away in a rail or on a phone, where its longer row would not fit: Insert's
+ * entries go under More tools below `RAIL_WIDE`, and Ask shows only its icon below `RAIL_NARROW`. Never the whiteboard's row.
+ */
+export const rowFolds = (layout: BoardLayout, width: number, set: ToolSet): { insert: boolean; ask: boolean } => {
+  const folds = layout !== 'page' && set.insert !== undefined;
+  return { insert: folds && width < RAIL_WIDE, ask: folds && width < RAIL_NARROW };
 };
 
 /** The toolbar's accessible name and the sentence a screen reader gets when a tool is picked. */
@@ -110,6 +168,7 @@ export const toolAnnouncement = (id: ToolId, option?: ShapeChoice | ConnectorCho
     connector: '',
     mindmap: 'Mind map tool. Click the board to start a map, then press Tab to add a branch.',
     table: 'Table tool. Click the board to add a table, then type in its cells.',
+    note: 'Note tool. Click, or drag a box, to write a note.',
     comment: 'Comment tool. Click an item, or two corners of an area, to pin a comment there. Or select items and press Enter.',
   };
   return hints[id];

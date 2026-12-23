@@ -111,6 +111,13 @@ test('affectedSources: screen file → its screen, design.json → none, shared 
   assert.deepEqual(affectedSources(canvas, ['design.json']), []);
   for (const shared of ['tokens.css', 'assets/logo.svg', 'DESIGN.md', 'screens/unknown.html']) assert.equal(affectedSources(canvas, [shared]), 'all', shared);
   assert.equal(affectedSources({ kind: 'page', screens: [] }, ['index.html']), 'all');
+  // A canvas's drawings are over the screens, never in one: saving them reloads nothing, however the name is spelled.
+  assert.deepEqual(affectedSources(canvas, ['drawings.json']), []);
+  assert.deepEqual(affectedSources(canvas, ['Drawings.json', 'screens/home.html']), ['home']);
+  assert.equal(affectedSources(canvas, ['drawings.json', 'tokens.css']), 'all');
+  // On a page the name is the page's own file, and a file in a folder is not the drawings.
+  assert.equal(affectedSources({ kind: 'page', screens: [] }, ['drawings.json']), 'all');
+  assert.equal(affectedSources(canvas, ['assets/drawings.json']), 'all');
 });
 
 test('store: list, open, live refresh of only the affected artboards, comments and versions', async () => {

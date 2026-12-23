@@ -10,9 +10,12 @@ import { mountSwitch } from '@openchamber/sdk/ui';
 
 import { askAgent, client, feed, host, isServiceError } from '../guest.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
+import { hasFullTools } from '../model/surface-model.ts';
+import { RAIL_WORDS_QUERY } from '../model/viewer-menu.ts';
 import { badgeOf, panelOf, runResultOf, shouldRefetch, type CheckGroup, type PanelView, type RenderNoun } from '../model/checks-model.ts';
 import { theWall, wallWords } from '../model/format.ts';
 import { toast } from './actions.ts';
+import { currentDevice } from './device.ts';
 import { createScope, debounce, errorText, h, nextId } from './dom.ts';
 import { banner, btn, openPopover, openSheet } from './kit.ts';
 import { icon } from './icons.ts';
@@ -31,6 +34,8 @@ export type ChecksBadgeOptions = {
   onChecks?: (response: ChecksResponse | null) => void;
   /** A wall with check markers: the panel's Show on the wall switch. */
   wallSwitch?: { on: () => boolean; set: (on: boolean) => void };
+  /** What a note's row offers to do about it: a wall's Use this token. A note has no marker, so this is its only button. `done` closes the list. */
+  noteControls?: (finding: CheckFinding, done: () => void) => readonly HTMLElement[];
 };
 
 export type ChecksBadgeHandle = {
@@ -73,7 +78,7 @@ const setPrimary = (button: HTMLElement, primary: boolean): void => {
  * disclosures, the buttons, the retry button) survives a refresh, so a refetch never drops focus
  * out of the dialog, and a group they opened stays open.
  */
-const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => void; wallName: () => string | null }, wallSwitch: ChecksBadgeOptions['wallSwitch']): PanelHandle => {
+const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => void; wallName: () => string | null; note: (finding: CheckFinding) => readonly HTMLElement[] }, wallSwitch: ChecksBadgeOptions['wallSwitch']): PanelHandle => {
   // Groups the person opened stay open, also when a group goes away and comes back.
   const opened = new Set<string>();
   const nodes = new Map<CheckGroup['id'], GroupNode>();
@@ -115,6 +120,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
       // Design text: shown as text in a code element, whole value on hover, never parsed.
       finding.detail ? h('code', { class: 'dc-path dc-checks-code', title: finding.detail }, finding.detail) : null,
       finding.selector ? h('code', { class: 'dc-path dc-checks-code', 'data-kind': 'selector', title: finding.selector }, finding.selector) : null,
+      ...(finding.severity === 'info' ? actions.note(finding) : []),
     );
 
   const createGroup = (entry: CheckGroup): GroupNode => {
@@ -139,7 +145,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
     }
     node.el.dataset.tone = entry.tone;
     node.title.textContent = `${entry.title} · ${entry.items.length}`;
-    const signature = JSON.stringify(entry.items.map((item) => [item.message, item.detail, item.selector]));
+    const signature = JSON.stringify(entry.items.map((item) => [item.message, item.detail, item.selector, item.screen, item.params?.colour, item.params?.fix, item.params?.fixDark]));
     if (signature !== node.signature) {
       node.list.replaceChildren(...entry.items.map(row));
       node.signature = signature;
@@ -202,6 +208,9 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
 export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle => {
   const { slug } = options;
   const compact = options.surface === 'panel';
+  // The rail shows the count alone; from 400 px on a computer or tablet there is room for the words.
+  const roomy = window.matchMedia(RAIL_WORDS_QUERY);
+  const terse = (): boolean => compact && !(hasFullTools(currentDevice().form) && roomy.matches);
   const scope = createScope();
 
   let response: ChecksResponse | null = null;
@@ -243,8 +252,9 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
   const paint = (): void => {
     const next = badgeOf(response, error, busy());
     // The rail has no room for words: the number alone, the sentence in the accessible name and the tooltip.
-    label.textContent = compact ? (next.count > 0 ? String(next.count) : '') : next.label;
-    label.hidden = compact && next.count === 0;
+    button.dataset.compact = String(terse());
+    label.textContent = terse() ? (next.count > 0 ? String(next.count) : '') : next.label;
+    label.hidden = terse() && next.count === 0;
     if (next.tone === 'neutral') button.removeAttribute('data-tone');
     else button.dataset.tone = next.tone;
     button.setAttribute('aria-label', next.ariaLabel);
@@ -256,7 +266,7 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
     if (!checking) {
       // Beside the words a shape only backs up colour; alone in the rail it is the whole message.
       const clean = next.label === 'No issues';
-      const mark = next.tone === 'success' || (compact && clean) ? icon('check', 12) : next.tone === 'error' || next.tone === 'warning' || (compact && next.label === 'Checks') ? icon('alert', 12) : null;
+      const mark = next.tone === 'success' || (terse() && clean) ? icon('check', 12) : next.tone === 'error' || next.tone === 'warning' || (terse() && next.label === 'Checks') ? icon('alert', 12) : null;
       if (mark) glyph.append(mark);
     }
     glyph.hidden = glyph.childElementCount === 0;
@@ -316,6 +326,10 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
     }),
   );
   scope.add(() => clearTimeout(pollTimer));
+  if (compact) {
+    roomy.addEventListener('change', paint);
+    scope.add(() => roomy.removeEventListener('change', paint));
+  }
 
   // ---- actions
   let asking = false;
@@ -364,7 +378,7 @@ export const mountChecksBadge = (options: ChecksBadgeOptions): ChecksBadgeHandle
   // ---- open and close
   const open = (): void => {
     if (closeSurface) return;
-    const handle = buildPanel({ ask: () => void askToFix(), run: () => void checkRendering(), retry: () => void load(), wallName: () => options.wall?.()?.name ?? null }, options.wallSwitch);
+    const handle = buildPanel({ ask: () => void askToFix(), run: () => void checkRendering(), retry: () => void load(), wallName: () => options.wall?.()?.name ?? null, note: (finding) => options.noteControls?.(finding, () => closeSurface?.(false)) ?? [] }, options.wallSwitch);
     let popoverEl: HTMLElement | null = null;
     const release = (): void => {
       closeSurface = null;

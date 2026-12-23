@@ -31,6 +31,8 @@ export type EditBox = {
   valign: VAlign;
   /** The colour the scene draws this text in (a board colour: content, not host chrome). */
   ink: Paint;
+  /** The edge round the letters while they have nothing of their own behind them (`SceneLook.halo`). */
+  halo?: Paint;
   /** A sticky's fill and padding: painted behind the editor so a sticky that grows while typing looks grown. */
   backing: { fill: Paint; pad: number } | null;
   /** How the box follows the text: down (taller as lines are added), right (wider, a text with auto width), none. */
@@ -65,6 +67,8 @@ const shapeInk = (item: BoardItem, look: SceneLook): Paint => {
   return filled ? look.inkOn(look.paint(str(item.color), 'shape')) : look.paint(undefined, 'text');
 };
 
+const haloFor = (look: SceneLook, ink: Paint): { halo?: Paint } => (look.halo === undefined ? {} : { halo: look.halo(ink) });
+
 /**
  * The editor's box for an item, or null for an item with no text to edit. `frame` is what the view draws; `text` is
  * the value being typed (a sticky's fit and a text's width follow it). Connectors: see `labelBox`.
@@ -89,10 +93,10 @@ export const editBoxFor = (item: BoardItem, frame: Frame, look: SceneLook, text?
     case 'text': {
       const fixed = item.width === 'fixed';
       const w = fixed ? frame.w : Math.max(laid.layout.width, laid.layout.size);
-      return { ...base, kind: 'text', box: { x: frame.x, y: frame.y, w, h: Math.max(laid.layout.height, laid.layout.size * LINE_HEIGHT) }, font: fontOf(item.font), align: alignOf(item.align, 'left'), valign: 'top', ink: look.paint(str(item.color), 'text'), grow: fixed ? 'down' : 'right', multiline: true, rich: true, max: BOARD_TEXT_MAX };
+      return { ...base, kind: 'text', box: { x: frame.x, y: frame.y, w, h: Math.max(laid.layout.height, laid.layout.size * LINE_HEIGHT) }, font: fontOf(item.font), align: alignOf(item.align, 'left'), valign: 'top', ink: look.paint(str(item.color), 'text'), ...haloFor(look, look.paint(str(item.color), 'text')), grow: fixed ? 'down' : 'right', multiline: true, rich: true, max: BOARD_TEXT_MAX };
     }
     case 'shape':
-      return { ...base, kind: 'shape', box: laid.clip, font: 'sans', align: alignOf(item.align, 'center'), valign: valignOf(item.valign, 'middle'), ink: shapeInk(item, look), grow: 'none', multiline: true, rich: true, max: BOARD_TEXT_MAX };
+      return { ...base, kind: 'shape', box: laid.clip, font: 'sans', align: alignOf(item.align, 'center'), valign: valignOf(item.valign, 'middle'), ink: shapeInk(item, look), ...(item.fill === 'hollow' ? haloFor(look, shapeInk(item, look)) : {}), grow: 'none', multiline: true, rich: true, max: BOARD_TEXT_MAX };
     default:
       // A section's title: one line in the strip at its top, not turned with it (sections do not turn in W1).
       return { ...base, rotation: 0, kind: 'section', box: { ...laid.clip, h: Math.max(laid.clip.h, laid.layout.size * LINE_HEIGHT) }, font: 'sans', bold: true, align: 'left', valign: 'middle', ink: look.paint(str(item.color), 'section-title'), grow: 'none', multiline: false, rich: false, max: BOARD_TITLE_MAX };

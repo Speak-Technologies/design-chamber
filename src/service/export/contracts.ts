@@ -9,6 +9,7 @@
 import type { FileHandle } from 'node:fs/promises';
 
 import type { CommentStatus, Viewport } from '../../shared/types.ts';
+import type { WallDrawings } from '../drawings/picture.ts';
 import type { WallRowPlan } from '../../shared/wall-rows.ts';
 
 // ---- Pictures (AD-2) ----
@@ -90,6 +91,8 @@ export type ArrangedWallInput = {
   notes: readonly { box: CssRect; text: string }[];
   /** Link cards: where each sits and the folder name it points at. The job says what goes in it. */
   links: readonly { box: CssRect; target: string }[];
+  /** What the user drew on the wall, over everything else (drawings.json). */
+  drawings?: WallDrawings;
 };
 /** What a link card shows: a title, then our in-memory picture of the target's thumbnail or a sentence, or the title alone. */
 export type WallLinkFill = { title: string; picture?: string; say?: string };

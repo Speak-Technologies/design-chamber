@@ -409,6 +409,10 @@
 .dc-wb-chrome[data-width='regular'] .dc-wb-ask-short {
   display: inline;
 }
+/* A longer tool list than the whiteboard's, in a narrow rail: Ask is its icon (its name stays, `aria-label` and the tooltip). */
+.dc-wb-chrome .dc-wb-toolbar[data-ask-icon] .dc-wb-ask-label {
+  display: none;
+}
 .dc-wb-chrome[data-layout='page'] .dc-wb-ask-full {
   display: inline;
 }

@@ -165,6 +165,30 @@ describe('operations', () => {
     assert.deepEqual(hiddenMoveOps(only, [{ op: 'set', id: 'free', props: { from: { x: 5, y: 0 }, to: { x: 55, y: 0 } } }]), [{ op: 'set', id: 'off', props: { x: 5, y: 0 } }]);
   });
 
+  // Each saved position is rounded to 0.01, so two members moved together can differ by a hair.
+  const pair = (more: unknown[] = []) => page([{ id: 'g', type: 'group' }, s('a', { in: 'g', x: 7 }), s('b', { in: 'g', x: 310 }), s('off', { in: 'g', hidden: true, x: 100, y: 8 }), ...more]);
+  const moved = [{ op: 'set', id: 'a', props: { x: 31.67 } }, { op: 'set', id: 'b', props: { x: 334.67 } }] as const;
+  const followed = { op: 'set', id: 'off', props: { x: 124.67, y: 8 } };
+
+  test('a group moved by a fraction takes what it hides, whatever the rounding', () => {
+    assert.deepEqual(hiddenMoveOps(pair(), [...moved]), [followed]);
+  });
+
+  test('a loose line in that group, on the board or hidden, does not hold the hidden items back', () => {
+    const ends = { from: { x: 7, y: 200 }, to: { x: 310, y: 200 } };
+    const gone = { from: { x: 31.67, y: 200 }, to: { x: 334.67, y: 200 } };
+    const shown = pair([{ id: 'free', type: 'connector', in: 'g', ...ends }]);
+    assert.deepEqual(hiddenMoveOps(shown, [...moved, { op: 'set', id: 'free', props: gone }]), [followed]);
+    const hidden = pair([{ id: 'free', type: 'connector', in: 'g', hidden: true, ...ends }]);
+    assert.deepEqual(hiddenMoveOps(hidden, [...moved]), [followed, { op: 'set', id: 'free', props: gone }]);
+  });
+
+  test("a group's move comes from its members, never from the place it has stored", () => {
+    const p = page([{ id: 'g', type: 'group', x: 45, y: 0 }, s('a', { in: 'g', x: 41 }), s('b', { in: 'g', x: 100 }), s('off', { in: 'g', hidden: true, x: 7, y: 8 })]);
+    const ops = [{ op: 'set', id: 'g', props: { x: 79 } }, { op: 'set', id: 'a', props: { x: 81 } }, { op: 'set', id: 'b', props: { x: 140 } }] as const;
+    assert.deepEqual(hiddenMoveOps(p, [...ops]), [{ op: 'set', id: 'off', props: { x: 47, y: 8 } }]);
+  });
+
   test('resizing or turning a group takes what it hides with it', () => {
     const p = page([
       { id: 'g', type: 'group' },

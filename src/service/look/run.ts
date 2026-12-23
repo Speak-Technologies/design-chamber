@@ -40,7 +40,12 @@ import { renderArtboards, type InspectPage, type InspectResult, type LoadedDocum
 import { openCheckRun } from '../check/engine.ts';
 import { loadSystemScreen } from '../check/system-run.ts';
 import { planScreenArtboards } from '../check/system-screens.ts';
-import { composeWallPicture, drawsWhole, planWallPicture, WALL_PICTURE_BUDGET_MS, type BoardSource } from '../check/wall-picture.ts';
+import { composeWallPicture, drawsWhole, planArrangedWallPicture, planWallPicture, WALL_PICTURE_BUDGET_MS, type BoardSource } from '../check/wall-picture.ts';
+import { drawingsSvg } from '../drawings/picture.ts';
+import type { LayoutJson } from '../../shared/layout-json.ts';
+import { drawingFonts, drawingsDocument } from '../drawings/raster.ts';
+import { readDrawingsFile } from '../drawings/read.ts';
+import { placeWall, type PlacedWall } from '../wall-geometry.ts';
 import {
   createNamer,
   LOOK_INVALID_SELECTOR,
@@ -409,15 +414,25 @@ export type DesignLookInput = LookCommon & {
 };
 
 /** One wall picture: its job, the rows and boards it draws, the boards drawn so far, its place in the call's pictures. */
-type WallCapture = { job: WallJob; rows: WallRowPlan[]; boards: { screen: string; viewport: Viewport; file: string }[]; skipped: number; drawn: Map<string, Buffer>; granted: boolean | null };
+type WallCapture = {
+  job: WallJob;
+  rows: WallRowPlan[];
+  boards: { screen: string; viewport: Viewport; file: string }[];
+  skipped: number;
+  drawn: Map<string, Buffer>;
+  granted: boolean | null;
+  /** The wall as placed, when the user drew on it: the picture is then the wall as arranged, drawings on top. */
+  placed: PlacedWall | null;
+  drawings: Buffer | null;
+};
 
 /** The look's key and target text of a wall job: `wall` for the first wall, `wall:<id>` for one asked by id. */
 const wallTargetOf = (job: WallJob): string => (job.id === undefined ? 'wall' : `wall:${job.id}`);
 
-/** The canvas's walls with the user's arrangement; the agent's alone when layout.json is absent, a link or unreadable. */
-const wallsOf = async (dir: string, design: DesignJson): Promise<WallsResolution> => {
+/** The user's arrangement; null when layout.json is absent, a link or unreadable. */
+const layoutOf = async (dir: string): Promise<LayoutJson | null> => {
   const file = await readLayoutFile(dir).catch(() => null);
-  return resolveWalls(design, file?.kind === 'read' && file.parsed.state === 'ok' ? file.parsed.layout : null);
+  return file?.kind === 'read' && file.parsed.state === 'ok' ? file.parsed.layout : null;
 };
 
 /** Each member's picture of a row, by index; a member that didn't draw stays absent. */
@@ -430,7 +445,9 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
   const read = await readDesignAt({ slug, dir, shown: dir }).catch(() => null);
   if (read === null || !read.readable) throw new LookRefused(LOOK_MID_WRITE);
   const design = read.design;
-  const walls = design.kind === 'canvas' ? await wallsOf(dir, design) : resolveWalls(design, null);
+  const layout = design.kind === 'canvas' ? await layoutOf(dir) : null;
+  const walls = resolveWalls(design, layout);
+  const drawnFile = design.kind === 'canvas' ? await readDrawingsFile(dir) : null;
   const planned = planDesignLook({ slug, design, targets: input.targets, options: input.options, open: input.open, walls });
   if (!planned.ok) throw new LookRefused(planned.message);
   if (input.browserPath === null) throw new LookRefused(lookNoBrowserSentence(`dc check ${slug}`));
@@ -448,10 +465,12 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
   try {
     const steps: { art: PlannedArtboard; step: Step }[] = [];
     let counter = 0;
-    const addStep = (file: string, viewport: Viewport, step: Step, scale?: number): void => {
+    const addStep = (file: string, viewport: Viewport, step: Step, scale?: number, transparent?: boolean): void => {
       counter += 1;
-      steps.push({ art: { file, screen: `look-${counter}`, viewport, ...(input.options.scheme === 'dark' ? { scheme: 'dark' as const } : {}), ...(scale !== undefined ? { scale } : {}) }, step });
+      steps.push({ art: { file, screen: `look-${counter}`, viewport, ...(input.options.scheme === 'dark' ? { scheme: 'dark' as const } : {}), ...(scale !== undefined ? { scale } : {}), ...(transparent === true ? { transparent } : {}) }, step });
     };
+    /** Pages Design Chamber writes itself (a wall's drawings), by the name the step loads. */
+    const own = new Map<string, string>();
     const rows: RowCapture[] = [];
     const wallCaptures: WallCapture[] = [];
 
@@ -493,9 +512,13 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
         const wallId = job.id ?? walls.walls[0]?.id;
         const onWall = wallId === undefined ? design.screens : screensOfWall(design.screens, walls, wallId);
         const rowsOfWall = wallRowPlans(onWall, planWall(onWall, design.viewports, NO_CHOICES));
-        // The boards the wall shows, in order: the plan asks for each one's source.
+        // The boards the wall shows, in order: the plan asks for each one's source. A wall the user drew on is
+        // placed as they arranged it, or the drawings would land on the wrong screens.
+        const drawn = drawnFile?.state === 'ok' && wallId !== undefined ? placeWall(design, layout, wallId, NO_CHOICES, drawnFile.file) : null;
+        const placed = drawn?.drawings != null ? drawn : null;
         const wanted: { screen: string; viewport: string }[] = [];
-        planWallPicture({ rows: rowsOfWall, viewports: design.viewports, sourceOf: (screen, viewport) => (wanted.push({ screen, viewport }), { kind: 'not-checked' }) });
+        const want = { viewports: design.viewports, sourceOf: (screen: string, viewport: string): BoardSource => (wanted.push({ screen, viewport }), { kind: 'not-checked' }) };
+        const planOf = placed === null ? planWallPicture({ rows: rowsOfWall, ...want }) : planArrangedWallPicture({ placed, ...want });
         const boards: { screen: string; viewport: Viewport; file: string }[] = [];
         for (const want of wanted) {
           const screen = design.screens.find((candidate) => candidate.id === want.screen);
@@ -503,8 +526,22 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
           if (screen === undefined || viewport === undefined || boards.some((board) => board.screen === want.screen && board.viewport.id === want.viewport)) continue;
           boards.push({ screen: screen.id, viewport, file: screen.file });
         }
-        const capture: WallCapture = { job, rows: rowsOfWall, boards: boards.slice(0, CHECK_ARTBOARDS_MAX), skipped: Math.max(0, boards.length - CHECK_ARTBOARDS_MAX), drawn: new Map(), granted: null };
+        const capture: WallCapture = { job, rows: rowsOfWall, boards: boards.slice(0, CHECK_ARTBOARDS_MAX), skipped: Math.max(0, boards.length - CHECK_ARTBOARDS_MAX), drawn: new Map(), granted: null, placed, drawings: null };
         wallCaptures.push(capture);
+        const drawnBox = 'error' in planOf ? undefined : planOf.items.find((item) => item.kind === 'drawings')?.box;
+        if (!('error' in planOf) && drawnBox !== undefined && placed?.drawings != null) {
+          const name = `.dc/drawings-${wallCaptures.length}.html`;
+          own.set(name, drawingsDocument(drawingsSvg(placed.drawings, await drawingFonts(), { scale: planOf.scale })));
+          // First of the wall's steps, so a short time budget never leaves the drawings out.
+          addStep(name, { id: 'drawings', label: 'Drawings', width: drawnBox.width, height: drawnBox.height }, {
+            label: 'the drawings on the wall',
+            planned: 0,
+            inspect: async (page) => {
+              await page.evaluate('document.fonts.ready.then(() => true)', { awaitPromise: true });
+              capture.drawings = await page.capture({ x: 0, y: 0, width: drawnBox.width, height: drawnBox.height });
+            },
+          }, undefined, true);
+        }
         for (const [index, board] of capture.boards.entries()) {
           addStep(board.file, board.viewport, {
             label: `${board.screen} at ${viewportText(board.viewport)} on the wall`,
@@ -526,6 +563,8 @@ export const runDesignLook = async (input: DesignLookInput): Promise<LookResult>
     const documents = new Map<string, Promise<LoadedDocument>>();
     const missing = new Set<string>();
     const loadDocument = (file: string): Promise<LoadedDocument> => {
+      const ours = own.get(file);
+      if (ours !== undefined) return Promise.resolve({ ok: true, html: ours, trusted: true });
       const known = documents.get(file);
       if (known !== undefined) return known;
       const loading = bundleDocument(source, file, { mode: 'export' }).then(
@@ -655,12 +694,13 @@ const saveWallOverview = async (
     const file = design.screens.find((candidate) => candidate.id === screen)?.file;
     return file !== undefined && missing.has(file) ? { kind: 'not-written' } : { kind: 'not-checked' };
   };
-  const picture = planWallPicture({ rows: plan.rows, viewports: design.viewports, sourceOf });
+  const picture = plan.placed === null ? planWallPicture({ rows: plan.rows, viewports: design.viewports, sourceOf }) : planArrangedWallPicture({ placed: plan.placed, viewports: design.viewports, sourceOf });
   if ('error' in picture) {
     notes.add('The wall is too large for one picture. Look at its rows, flows and screens instead.');
     return;
   }
-  const composed = await composeWallPicture(picture, { readPng: async (rel) => boards.get(rel) ?? null, deadlineAt: Date.now() + WALL_PICTURE_BUDGET_MS, clock: Date.now });
+  if (picture.items.some((item) => item.kind === 'drawings') && capture.drawings === null) notes.add("The drawings on the wall couldn't be drawn into the picture.");
+  const composed = await composeWallPicture(picture, { readPng: async (rel) => boards.get(rel) ?? null, drawings: capture.drawings, deadlineAt: Date.now() + WALL_PICTURE_BUDGET_MS, clock: Date.now });
   if ('error' in composed) {
     notes.add('The wall overview ran out of time. Look at its rows, flows and screens instead.');
     return;

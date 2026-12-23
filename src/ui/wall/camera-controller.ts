@@ -26,6 +26,8 @@ export type CameraHooks = {
   /** Which pins fold into a count depends on the zoom. */
   scaleChanged: (scale: number) => void;
   queueSync: () => void;
+  /** A board is in the hand: a fit the resize asks for waits for `released`. */
+  boardHeld: () => boolean;
 };
 
 /** Screen px of the wall that something covers: a drawer on the right, the rail's Tweaks sheet below. */
@@ -43,6 +45,8 @@ export type CameraController = {
   quietFit: () => boolean;
   /** Fit everything and forget that the user moved the camera. */
   fit: () => void;
+  /** The held board was let go: does the fit a new width asked for meanwhile. */
+  released: () => void;
   /** Page presentation: size the frame and place it for the current stage and view. */
   layoutPage: () => void;
   zoomAtCentre: (factor: number) => void;
@@ -91,6 +95,7 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   const apply = (): void => {
     const { surface } = ctx;
     ctx.world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`;
+    if (ctx.pinWorld) ctx.pinWorld.style.transform = ctx.world.style.transform;
     surface.style.setProperty('--dc-inv', String(1 / camera.scale));
     surface.style.setProperty('--dc-scale', String(camera.scale));
     surface.style.setProperty('--dc-grid', `${Math.max(8, 24 * camera.scale)}px`);
@@ -152,6 +157,8 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   /** The exact bottom edge with `lastBox`: an edge easing above the wall moves the top only. */
   let lastBottom = 0;
   let followedY = 0;
+  /** A new width arrived while a board was in the hand: its fit is still to do. */
+  let fitWaits = false;
   const follow = (): void => {
     const rect = ctx.surfaceRect();
     ctx.surfaceSize = { w: Math.round(rect.width), h: Math.round(rect.height) };
@@ -167,7 +174,9 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
     // The exact top, not rounded: an eased edge moves by fractions of a pixel each frame and the view follows it to the fraction.
     const box: SurfaceBox = { w: ctx.surfaceSize.w, h: ctx.surfaceSize.h, top: rect.top };
     if (surfaceChange(lastBox, box) === 'height') followedY += box.top - (lastBox?.top ?? box.top);
-    camera = { ...camera, ...cameraAfterResize({ camera, userMoved, before: lastBox, after: box, fit: fitView }) };
+    const held = hooks().boardHeld();
+    if (held && lastBox !== null && surfaceChange(lastBox, box) === 'size') fitWaits = true;
+    camera = { ...camera, ...cameraAfterResize({ camera, userMoved, held, before: lastBox, after: box, fit: fitView }) };
     lastBox = box;
     lastBottom = rect.bottom;
     apply();
@@ -176,15 +185,25 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   observer.observe(ctx.surface);
   ctx.scope.add(() => observer.disconnect());
 
+  const quietFit = (): boolean => {
+    if (userMoved) return false;
+    // The callers fit in the same task that docks, resizes or closes a drawer: the resize observer has not run yet.
+    const rect = ctx.surfaceRect();
+    if (rect.width > 0 && rect.height > 0) ctx.surfaceSize = { w: Math.round(rect.width), h: Math.round(rect.height) };
+    camera = fitView();
+    return true;
+  };
+
   return {
     get: () => camera,
     set,
     apply,
     fitView,
-    quietFit: () => {
-      if (userMoved) return false;
-      camera = fitView();
-      return true;
+    quietFit,
+    released: () => {
+      if (!fitWaits) return;
+      fitWaits = false;
+      if (quietFit()) apply();
     },
     fit: () => {
       userMoved = false;

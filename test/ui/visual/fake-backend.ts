@@ -36,6 +36,7 @@ import { createFakeExports, type FakeExports } from './fake-exports.ts';
 import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
 import { createFakeFind, sourceHash, type FakeFind } from './fake-find.ts';
 import { planTokenUse } from '../../../src/shared/token-use.ts';
+import { createFakeDrawings, type FakeDrawingsHooks } from './fake-drawings.ts';
 import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
 import { createFakeData, type FakeDataHooks } from './fake-data.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
@@ -382,6 +383,8 @@ export type FakeBackend = {
   artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[]; typeChips: () => ChipBody[] };
   /** Test hooks (Phase 4 whiteboard editor): the sample boards, listed only after `seed()` (fake-whiteboards.ts). */
   whiteboards: FakeWhiteboardHooks;
+  /** Test hooks: a canvas's drawings (fake-drawings.ts). */
+  drawings: FakeDrawingsHooks;
   /** Test hooks (Phase 4 data page view): the sample data pages, listed only after `seed()` (fake-data.ts). */
   data: FakeDataHooks;
 };
@@ -490,6 +493,9 @@ export const createFakeBackend = (): FakeBackend => {
     design: (slug) => get(slug).design,
     base: (slug, screenId) => docBody(slug, get(slug), screenId ?? undefined, undefined),
     written: (slug, screenId) => get(slug).written.has(screenId),
+    // Made further down; only asked for once a request arrives.
+    drawings: (slug) => drawings.hooks.text(slug),
+    writeDrawings: (slug, text) => drawings.hooks.userWrite(slug, text),
     changed: (slug) => {
       touch(get(slug));
       emit(slug, 'design');
@@ -1075,6 +1081,16 @@ export const createFakeBackend = (): FakeBackend => {
   // Safe: the board handlers answer the shapes `ApiRoutes` declares for their keys; the map loses the per-key link.
   const anyHandlers = handlers as Record<string, unknown>;
   Object.assign(anyHandlers, whiteboards.handlers);
+  const drawings = createFakeDrawings({
+    emitEvent: (event) => {
+      seq += 1;
+      for (const listener of listeners) listener({ ...event, seq });
+    },
+    design: (slug) => get(slug).design,
+    // The layout is kept in front of this backend (fake-layout.ts), so it is asked where the page can see it.
+    layoutText: (slug) => (window as unknown as { __dcFake?: { layout?: { text: (slug: string) => string | null } } }).__dcFake?.layout?.text(slug) ?? null,
+  });
+  Object.assign(anyHandlers, drawings.handlers);
   for (const key of ['GET /designs/:slug', 'GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug', 'DELETE /designs/:slug'] as const) {
     anyHandlers[key] = whiteboards.wrap(key, handlers[key] as Parameters<typeof whiteboards.wrap>[1]);
   }
@@ -1243,6 +1259,7 @@ export const createFakeBackend = (): FakeBackend => {
     },
     writePending,
     whiteboards: whiteboards.hooks,
+    drawings: drawings.hooks,
     data: data.hooks,
     checks: checks.hooks,
     writeFile,

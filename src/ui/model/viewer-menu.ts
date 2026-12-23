@@ -16,6 +16,9 @@ import { ASK_FOR_TWEAKS_LABEL } from './tweaks-model.ts';
  */
 export const NARROW_RAIL_QUERY = '(max-width: 359.98px)';
 
+/** A rail at least this wide has room for words on Checks and the system chip, and for Present's chevron (rail.css). */
+export const RAIL_WORDS_QUERY = '(min-width: 400px)';
+
 export type ViewerMenuInput = {
   /** The rail viewer (compact header). */
   compact: boolean;
@@ -36,6 +39,10 @@ export type ViewerMenuInput = {
    * The full-screen page has its toolbar button instead and ignores it.
    */
   present?: { reason: string | null } | null;
+  /** The size and direction choices of Present, under it: the rail has no chevron to hold them when it is narrow. */
+  presentChoices?: readonly MenuEntry[];
+  /** The rail's "Pins" while a canvas plays, with its tick (the page has a toggle in its toolbar). Absent: not offered. */
+  pins?: { on: boolean } | null;
   /**
    * The rail's picture entries ("Export pictures…", "Export PDF…", requirement spec §14), right after the HTML export.
    * The full-screen page has them in its Export button's menu instead.
@@ -104,6 +111,8 @@ const allViewerEntries = (input: ViewerMenuInput): MenuEntry[] => {
     return [
       { id: 'chat', label: 'Continue in chat' },
       ...(input.present ? [{ id: 'present', label: 'Present', ...(input.present.reason !== null ? { disabled: true, reason: input.present.reason } : {}) } satisfies MenuEntry] : []),
+      ...(input.present ? (input.presentChoices ?? []) : []),
+      ...(input.pins ? [{ id: 'pins', label: 'Pins', checked: input.pins.on } satisfies MenuEntry] : []),
       ...(input.railTweaks ? [{ id: 'tweaks', label: input.railTweaks } satisfies MenuEntry] : []),
       ...ask,
       // Phase 3 AD-15: the rail's way to the References drawer (the full-screen page has a toolbar button).

@@ -153,7 +153,9 @@ const start = (init: BridgeInit): void => {
 
   // ---- Highlight overlay (drawn in document coordinates, never intercepts input) ----
   let overlay: HTMLDivElement | null = null;
+  let highlighted: string | null = null;
   const highlight = (selector: string | null): void => {
+    highlighted = selector;
     let target: Element | null = null;
     if (selector) {
       try {
@@ -180,6 +182,10 @@ const start = (init: BridgeInit): void => {
     );
     if (!overlay.isConnected) document.documentElement.append(overlay);
   };
+  // The box is in px: a narrower frame moves what it marks, and a stale box would make the page scroll sideways.
+  window.addEventListener('resize', () => {
+    if (overlay) highlight(highlighted);
+  });
 
   // ---- Properties panel: inspect and the live preview (AD-H3, AD-H4) ----
   const preview = createStylePreview();

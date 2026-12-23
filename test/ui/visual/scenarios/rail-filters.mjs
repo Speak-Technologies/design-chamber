@@ -139,14 +139,14 @@ const railFilters = async (h, width, theme) => {
   // -- titles: one line, title only; persists
   await open(p);
   await p.click('.dc-view-toggle-btn[data-view=titles]');
-  await h.checkSoon(() => p.guest('return doc.querySelectorAll(".dc-rows .dc-row-titles").length === 2'), `${tag}: Titles draws one-line rows`);
+  await h.checkSoon(() => p.guest('const r = [...doc.querySelectorAll(".dc-rows .dc-row-titles")]; return r.length === 3 && r[0].dataset.id === "tidepool" && !r[0].dataset.slug && r.slice(1).every((n) => !!n.dataset.slug)'), `${tag}: Titles draws one-line rows, the system first and then its two designs`);
   h.check(await p.guest('return !doc.querySelector(".dc-rows .dc-thumb") && !doc.querySelector(".dc-rows .dc-row-meta") && !doc.querySelector(".dc-rows .dc-design-system-chip")'), `${tag}: no thumbnail, kind line or chip in Titles`);
   h.check(await p.guest('return [...doc.querySelectorAll(".dc-rows .dc-row-titles")].every((r) => r.getBoundingClientRect().height <= 36)'), `${tag}: each Titles row is one line`);
   h.check((await storageGet(p, 'rail-view:panel')) === '"titles"', `${tag}: the view is written to rail-view:panel`);
   h.check((await storageGet(p, 'list-system:panel')) === '"system:tidepool"', `${tag}: the System filter is written to list-system:panel`);
   await p.shot(`${tag}-4-titles`);
   // A title row still opens the design and still has its menu.
-  h.check(await p.guest('const r = doc.querySelector(".dc-rows .dc-row-titles"); return r.querySelector(".dc-row-main").getAttribute("aria-label").includes("uses Tidepool") && !!r.querySelector(".dc-iconbtn[aria-label^=\\"Actions for\\"]")'), `${tag}: a Titles row keeps its full name for screen readers and its ⋯ menu`);
+  h.check(await p.guest('const r = doc.querySelector(".dc-rows .dc-row-titles[data-slug]"); return r.querySelector(".dc-row-main").getAttribute("aria-label").includes("uses Tidepool") && !!r.querySelector(".dc-iconbtn[aria-label^=\\"Actions for\\"]")'), `${tag}: a Titles row keeps its full name for screen readers and its ⋯ menu`);
 
   // -- sort works in Titles
   await pickOption(p, '.dc-rail-filter-area .dc-sort-select', 'Title');
@@ -159,7 +159,7 @@ const railFilters = async (h, width, theme) => {
   await reload(p);
   await p.waitFor('return doc.querySelectorAll(".dc-row[data-slug]").length >= 1', 'the list rows');
   h.check(await p.guest('return doc.querySelector(".dc-rail-filter-area").hidden === true'), `${tag}: the area is closed after a reload`);
-  await h.checkSoon(async () => (await rowCount(p)) === 2 && (await p.guest('return doc.querySelectorAll(".dc-rows .dc-row-titles").length')) === 2, `${tag}: Titles and the system filter survive the reload`);
+  await h.checkSoon(async () => (await rowCount(p)) === 2 && (await p.guest('return doc.querySelectorAll(".dc-rows .dc-row-titles").length')) === 3, `${tag}: Titles and the system filter survive the reload`);
   h.check(await dot(p), `${tag}: the dot is back after the reload`);
   await open(p);
   h.check(await p.guest('return doc.querySelector(".dc-sort-select button").getAttribute("aria-label") === "Sort: Created" && doc.querySelector(".dc-system-select button").getAttribute("aria-label") === "System: Tidepool" && doc.querySelector(".dc-view-toggle-btn[data-view=titles]").getAttribute("aria-pressed") === "true"'), `${tag}: the controls read what was chosen`);
@@ -223,7 +223,7 @@ const failedSystems = async (h) => {
 };
 
 // The Type is remembered like the rest (`list-type:panel`, read once from the old `list-tab:panel` the seed uses),
-// the rail lists no Design systems type, and a failed systems refresh keeps a remembered System filter (KI-31).
+// a stored Systems tab opens as Type: Design systems, and a failed systems refresh keeps a remembered System filter (KI-31).
 const railType = (p) => p.guest('return doc.querySelector(".dc-type-select button")?.getAttribute("aria-label") ?? null');
 const tabAndRefresh = async (h) => {
   const tag = 'rail-filters-320-dark-tab';
@@ -249,10 +249,10 @@ const tabAndRefresh = async (h) => {
   await p.settle(300);
   await p.close();
   const stale = await h.openPage({ width: 320, height: 780, surface: 'panel', theme: 'dark', label: `${tag}-stale`, storage: { 'list-tab:panel': 'system' } });
-  await stale.waitFor('return doc.querySelectorAll(".dc-row[data-slug]").length >= 5', 'the list rows');
+  await stale.waitFor('return doc.querySelectorAll(".dc-rows > .dc-libsys").length === 5', 'the design system rows');
   await open(stale);
-  h.check((await railType(stale)) === 'Type: All types', `${tag}: a stored Systems tab reads as All types on the rail`);
-  h.check(await stale.guest('return !!doc.querySelector(".dc-type-select")') && !(await stale.guest('return doc.querySelector(".dc-type-select button")?.getAttribute("aria-label")?.includes("Design systems")')), `${tag}: the rail offers no Design systems type`);
+  h.check((await railType(stale)) === 'Type: Design systems', `${tag}: a stored Systems tab opens as Type: Design systems on the rail`);
+  h.check((await rowCount(stale)) === 0, `${tag}: only systems are listed, no designs`);
   await stale.close();
 };
 

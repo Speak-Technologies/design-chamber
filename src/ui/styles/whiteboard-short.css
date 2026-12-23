@@ -1,5 +1,6 @@
 /* Whiteboard on a short window (a phone turned on its side, 667 x 375 up to 932 x 430; any window under 480 px tall that
-   is wider than it is tall). Height is the scarce thing: the bar above, the board and the tool bar take it in turns
+   is wider than it is tall, from 560 px: a short rail is too narrow for the strip and its zoom side by side and keeps
+   the usual floating tools). Height is the scarce thing: the bar above, the board and the tool bar take it in turns
    instead of floating over each other, and the message box goes away until it is asked for.
      - the tool bar is a docked strip under the board (the board stops where the strip starts), with the zoom control
        at its right end;
@@ -9,7 +10,7 @@
    Host tokens only (--oc-*, --oc-sdk-*) and the spacing scale (--dc-s1 to --dc-s6); no raw colour. The selectors are one
    class longer than whiteboard.css's because that file is read after this one. */
 
-@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) and (min-width: 560px) {
   .dc-wb-frame {
     position: relative;
     overflow: hidden;

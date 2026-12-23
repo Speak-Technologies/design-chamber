@@ -37,6 +37,7 @@ import {
 } from '../../model/board/connect-pick-model.ts';
 import type { ExtraControl } from '../chrome/port.ts';
 import type { BoardPointer, BoardTool, BoardView } from '../render/board-view-types.ts';
+import { ADD_CONNECTOR } from './connector-tool.ts';
 import { strokePolygon, type ToolHost } from './tool-host.ts';
 
 export const CONNECT_PICK_ID = 'connect-pick';
@@ -178,7 +179,7 @@ export const createConnectPick = (deps: ConnectPickDeps): ConnectPick => {
     const names = { from: nameOf(from), to: nameOf(toId) };
     const made = connectPickOps(page, { id: from, frame: fromFrame }, { id: toId, frame: toFrame }, deps.style(), host.taken);
     stop('quiet');
-    if (!host.commit(made.ops, 'Add connector')) return;
+    if (!host.commit(made.ops, ADD_CONNECTOR)) return;
     host.announce?.(madeSentence(names.from, names.to));
     host.made(made.id, 'select');
   };
