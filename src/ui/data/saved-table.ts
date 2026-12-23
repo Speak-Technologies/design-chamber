@@ -17,6 +17,7 @@ import type { TableResult } from '../../shared/data/result.ts';
 import type { RowValue } from '../../shared/data/types.ts';
 import type { PlannedPart } from '../../shared/data/view-plan.ts';
 import { DATA_CELL_CHARS_MAX, DATA_TABLE_PAGE_ROWS, DATA_UNDO_MS } from '../../shared/limits.ts';
+import { toast } from '../components/actions.ts';
 import { createScope, errorText, h, nextId } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
@@ -36,6 +37,7 @@ import {
   editInitial,
   gridNext,
   inputFor,
+  leftUnsavedSentence,
   pageLine,
   rowLabelOf,
   sameSavedValue,
@@ -1500,6 +1502,22 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
   scope.add(() => sheet?.close());
   scope.add(() => undo.dispose());
 
+  /** The table goes with a field open (a tap on Library ends the page before the field's blur is looked at): save it. */
+  const saveOpenField = (): void => {
+    const current = editing;
+    const control = current?.open?.control;
+    const column = columns.find((one) => one.name === current?.column);
+    editing = null;
+    if (current === null || control === undefined || column === undefined || !control.changed()) return;
+    const checked = control.bad() === null ? validateSavedCell(column, control.read()) : null;
+    if (checked === null || !checked.ok) {
+      toast('error', leftUnsavedSentence(title.textContent ?? '', 'unreadable'));
+      return;
+    }
+    if (!drafts.has(current.key) && sameSavedValue(currentCell(current.rowId, current.col), checked.value)) return;
+    controller.apply([{ op: 'set', row: current.rowId, column: column.name, value: checked.value }], current.mark);
+  };
+
   controller.start();
   update(firstPart, firstData);
 
@@ -1507,9 +1525,16 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     el: root,
     update,
     dispose: () => {
+      if (disposed) return;
+      const name = title.textContent ?? '';
       disposed = true;
+      saveOpenField();
       scope.dispose();
-      controller.dispose();
+      controller.dispose((left) => {
+        // The page may still be open without this table (a part hidden): its numbers follow the save.
+        if (left.saved) options.onChanged();
+        if (left.lost !== null) toast('error', leftUnsavedSentence(name, left.lost));
+      });
       drafts.clear();
       root.remove();
     },

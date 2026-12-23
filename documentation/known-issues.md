@@ -2502,3 +2502,11 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber's `map-chrome.ts`, when the held position of `.dc-wb-map-more` overlaps a visible topic box, move it to the nearest free spot along the top edge (or hide it while a branch topic is picked and offer the menu from the topic's own controls).
 
+### KI-584: Editing a saved cell that holds several lines joins them into one
+🟣 Minor · found 2026-12-23 (saved rows review) · `src/ui/data/saved-table.ts` (`makeControl`) · owner: ui-ux-developer
+**What:** a text cell is edited in a one-line field, and the browser drops line breaks from what such a field is given. A value the agent wrote on several lines opens as one line, and saving any change to it writes that one line.
+**Who:** end user editing a long text cell · **Seen:** visible in the open field, with no word about it
+**Happens:** the cell's text has line breaks and the user changes it · rare · **Effect:** the line breaks are lost; a cell opened and left as it was keeps them, and the version from before the edit has them
+**Why not fixed now:** a field with several lines needs its own height and Enter rule in the grid and the phone's sheet
+**Fix prompt:**
+> In Design Chamber's `makeControl` (`src/ui/data/saved-table.ts`), use a `textarea` for a text cell whose value has a line break: Enter saves, Shift+Enter adds a line, Tab and Escape as now, up to 4 lines high, the same in the phone's row sheet. Test in `test/ui/visual/scenarios/data-saved-edits.mjs`: a cell with "one\ntwo" edited to "one\ntwo!" is saved with its line break. Gates: `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.

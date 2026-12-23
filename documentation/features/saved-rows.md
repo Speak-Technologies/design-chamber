@@ -41,6 +41,9 @@ Not shipped yet: data pages are off in this build (see `features/data-pages.md`)
 - **An open field is the user's.** A save landing or the agent's write redraws the cells around it; the field keeps its
   text, caret and focus. It saves on Enter, Tab or when the user leaves it, never because the page drew itself again.
   The rows don't move either: the table stays where it was scrolled, and "Saving…" shows in the chip beside Add row.
+- **Leaving saves.** Library or Back with a field open saves it first, and changes still on their way are sent after the
+  page is gone (tried again for about 20 seconds when the service is down). If one can't be saved, a message says why:
+  "Your last change to “Quarter targets” wasn't saved." Escape still cancels.
 - **Only what changed is sent.** A cell opened and left as it was saves nothing; the phone's sheet sends only the fields
   the user changed, also after a conflict. Numbers open with every digit they have. An edited date and time is written
   back in the zone and with the seconds the cell had.

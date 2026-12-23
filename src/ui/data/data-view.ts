@@ -730,7 +730,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
             onMenu,
             editing: editor,
             onChanged: () => {
-              if (phase.kind === 'ready' && broken === null) void query(null);
+              if (!disposed && phase.kind === 'ready' && broken === null) void query(null);
             },
             say: sayAgain,
           });

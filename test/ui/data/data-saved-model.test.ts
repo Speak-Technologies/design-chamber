@@ -32,6 +32,7 @@ import {
   valueFromEdit,
   zonedValues,
   type SavedColumn,
+  type SavedLeft,
 } from '../../../src/ui/model/data-saved-model.ts';
 
 const opts = { locale: 'en-US', timeZone: 'UTC' };
@@ -529,4 +530,69 @@ test('an added row is named by its id, whatever else is in the file', async () =
   const outcome = await applied.result;
   assert.deepEqual(outcome.ok && outcome.added, ['s_cccccccccc']);
   controller.dispose();
+});
+
+// ---------------------------------------------------------------- leaving the page
+
+test('closing the controller lets the queued writes finish, then stops', async () => {
+  const { controller, calls } = makeController();
+  controller.start();
+  calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  void controller.apply(set(A, 'Ana'));
+  void controller.apply(set(B, 'Bo'));
+  const ends: SavedLeft[] = [];
+  controller.dispose((left) => ends.push(left));
+  calls.patch[1]?.ok(answerOf('sha-2', two('Ana', 'Mei')));
+  await tick();
+  assert.deepEqual(calls.patch[2]?.body, { baseSha: 'sha-2', ops: set(B, 'Bo') });
+  assert.equal(ends.length, 0);
+  calls.patch[2]?.ok(answerOf('sha-3', two('Ana', 'Bo')));
+  await tick();
+  assert.deepEqual(ends, [{ saved: true, lost: null }]);
+  controller.seen('sha-9');
+  assert.equal(calls.patch.length, 3, 'nothing is read or sent after that');
+});
+
+test('closing before the file was read still sends the write; closing with nothing waiting ends at once', async () => {
+  const one = makeController();
+  one.controller.start();
+  void one.controller.apply(set(A, 'Ana'));
+  one.controller.dispose();
+  one.calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  assert.deepEqual(one.calls.patch[1]?.body, { baseSha: 'sha-1', ops: set(A, 'Ana') });
+
+  const idle = makeController();
+  idle.controller.start();
+  const ends: SavedLeft[] = [];
+  idle.controller.dispose((left) => ends.push(left));
+  assert.deepEqual(ends, [{ saved: false, lost: null }]);
+  idle.calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  assert.equal(idle.controller.state().loaded, false);
+});
+
+test('a write that cannot be saved after leaving is told once, and the retries end', async () => {
+  const { controller, calls, timers } = makeController();
+  controller.start();
+  calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  void controller.apply(set(A, 'Ana'));
+  const ends: SavedLeft[] = [];
+  controller.dispose((left) => ends.push(left));
+  for (let i = 0; i < 20 && ends.length === 0; i += 1) {
+    calls.patch.at(-1)?.fail(errorOf('REQUEST_FAILED', 'The Design Chamber service did not answer.'));
+    await tick();
+    const timer = timers.find((one) => !one.cancelled);
+    if (timer === undefined) break;
+    timer.cancelled = true;
+    timer.fn();
+    await tick();
+  }
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0]?.saved, false);
+  assert.equal(ends[0]?.lost?.kind, 'error');
+  assert.equal(timers.filter((one) => !one.cancelled).length, 0);
+  assert.ok(calls.patch.length > 2, 'it was tried again first');
 });
