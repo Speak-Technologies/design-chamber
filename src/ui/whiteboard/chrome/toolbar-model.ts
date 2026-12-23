@@ -130,13 +130,15 @@ export const shapeTileKeys = (set: ToolSet): Readonly<Record<string, string>> =>
  * The row for a width. The page keeps every tool. The rail and the phone keep Select, Sticky, Text and Draw; at
  * 440 px and up Hand and Shapes join (a finger pans anyway); below 360 px only Select, Sticky and Draw stay and Text and
  * the rest go under More tools.
+ * On a touch screen (`coarse`) the tools are 44 px, so a list with an Insert of its own keeps one tool less below 360 px.
  * A `view` mount keeps Select and Hand and nothing that changes the board.
  */
-export const toolbarPlan = (layout: BoardLayout, width: number, mode: ChromeMode, set: ToolSet = BOARD_TOOL_SET): ToolbarPlan => {
+export const toolbarPlan = (layout: BoardLayout, width: number, mode: ChromeMode, set: ToolSet = BOARD_TOOL_SET, coarse = false): ToolbarPlan => {
   if (mode === 'view') return { row: set.tools.filter((tool) => !tool.edits).map((tool) => tool.id), more: [] };
   const all = set.tools.map((tool) => tool.id);
   if (layout === 'page') return { row: all, more: [] };
-  const row = width < RAIL_NARROW ? set.rail.narrow : width < RAIL_WIDE ? set.rail.regular : set.rail.wide;
+  const narrow = coarse && set.insert !== undefined ? set.rail.narrow.slice(0, -1) : set.rail.narrow;
+  const row = width < RAIL_NARROW ? narrow : width < RAIL_WIDE ? set.rail.regular : set.rail.wide;
   return { row, more: all.filter((id) => !row.includes(id)) };
 };
 

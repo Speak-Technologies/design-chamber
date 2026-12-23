@@ -32,6 +32,13 @@ test('a narrow rail keeps the tools used most; the rest are under More tools, no
   }
 });
 
+test('under a finger the narrow row keeps one tool less, so Ask stays in it; Shapes is under More tools', () => {
+  const plan = toolbarPlan('rail', 320, 'edit', set, true);
+  assert.deepEqual(plan.row, ['select', 'text', 'sticky', 'draw']);
+  assert.ok(plan.more.includes('shape'));
+  assert.deepEqual(toolbarPlan('rail', 480, 'edit', set, true), toolbarPlan('rail', 480, 'edit', set));
+});
+
 test('an older service has no drawings: the row keeps what the canvas had before', () => {
   const old = canvasToolSet({ drawings: false, insert });
   assert.deepEqual(old.tools.map((tool) => tool.id), ['select', 'hand', 'note', 'sticky', 'section', 'connector']);

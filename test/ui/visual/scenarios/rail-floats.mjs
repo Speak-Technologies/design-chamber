@@ -8,7 +8,7 @@ const SLUG = 'coffee-subscription';
 const TABLET = { formFactor: 'tablet', pointer: 'coarse', insets: { top: 0, right: 0, bottom: 0, left: 0 }, keyboard: 0 };
 
 /** The canvas's drawing tools, the row of the tool's options and the notices over them (tool-row.ts). */
-const TOOLS = ['.dc-tool-row .dc-wb-toolbar', '.dc-tool-row .dc-wb-format', '.dc-tool-row .dc-wb-notice'];
+const TOOLS = ['.dc-tool-row .dc-wb-toolbar', '.dc-tool-row .dc-wb-ask', '.dc-tool-row .dc-wb-format', '.dc-tool-row .dc-wb-notice'];
 
 const CANVAS = {
   main: '.dc-design-main',

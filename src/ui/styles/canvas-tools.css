@@ -87,13 +87,34 @@
   bottom: calc(var(--dc-tool-row, 0px) + var(--dc-s2));
 }
 .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
-  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) + var(--dc-s3));
+  min-height: max(calc(var(--dc-tool-row, 0px) + var(--dc-s6) + var(--dc-s3)), calc(var(--dc-tool-row-all, 0px) + var(--dc-s2)));
+}
+[data-dc-pointer='coarse'] .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: max(calc(var(--dc-tool-row, 0px) + var(--dc-touch) + var(--dc-s4)), calc(var(--dc-tool-row-all, 0px) + var(--dc-s2)));
 }
 .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-minimap[data-hidden='false']:not([hidden])) {
   min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) * 4 + var(--dc-s4));
 }
 .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(:is(.dc-pop, .dc-checkcard, .dc-find):not([hidden])) {
   min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) * 6);
+}
+[data-dc-pointer='coarse'] .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(:is(.dc-minimap[data-hidden='false'], .dc-pop, .dc-checkcard, .dc-find):not([hidden])) {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-s6) * 6);
+}
+/* A low wall (a short panel, or a drawer beside it) has room for one line of options over the tools: it scrolls sideways. */
+.dc-design[data-docks] .dc-tool-row {
+  container: dc-tool-row / size;
+}
+@container dc-tool-row (max-height: 13rem) {
+  .dc-tool-row .dc-wb-format {
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dc-tool-row .dc-wb-format > * {
+    flex: none;
+  }
 }
 /* Hidden, not taken out: its height is part of what the drawer's room is worked out from. */
 .dc-app .dc-design [data-tight] .dc-tool-row,

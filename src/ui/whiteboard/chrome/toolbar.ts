@@ -40,7 +40,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
   let state = initial;
   let picker: PopoverHandle | null = null;
   const host = (): HTMLElement => popupHost?.() ?? document.body;
-  let plan: ToolbarPlan = toolbarPlan(initial.layout, initial.width, effectiveMode(initial), set);
+  let plan: ToolbarPlan = toolbarPlan(initial.layout, initial.width, effectiveMode(initial), set, coarse);
   let planKey = '';
   let buttons: Buttons = new Map();
   let askButton: HTMLButtonElement | null = null;
@@ -369,7 +369,7 @@ export const mountToolbar = (actions: ChromeActions, initial: ChromeState, coars
 
   const update = (next: ChromeState): void => {
     state = next;
-    plan = toolbarPlan(state.layout, state.width, effectiveMode(state), set);
+    plan = toolbarPlan(state.layout, state.width, effectiveMode(state), set, coarse);
     const key = `${plan.row.join(',')}|${plan.more.join(',')}|${effectiveMode(state)}|${JSON.stringify(rowFolds(state.layout, state.width, set))}`;
     if (key !== planKey) {
       planKey = key;
