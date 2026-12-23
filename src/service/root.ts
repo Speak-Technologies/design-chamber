@@ -15,6 +15,7 @@ import path from 'node:path';
 import { ARTIFACT_JSON_FILE, ARTIFACT_TYPES, classifyFolder, type ArtifactTypeSpec, type FolderClass, type FolderFacts } from '../shared/artifact-types.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE, normalizeServiceState } from '../shared/design-json.ts';
 import { ARTIFACT_JSON_MAX_BYTES, SETTINGS_PATH_MAX } from '../shared/limits.ts';
+import { ApiError } from './http.ts';
 import { isInsideOrEqual, isSlug, resolvePlainTarget, samePath } from './paths.ts';
 import { userDir, type UserDirsHost } from './user-dirs.ts';
 
@@ -265,6 +266,15 @@ export const folderErrorSentence = (error: unknown, folder: string, host: Folder
       return `The drive holding ${folder} cannot be reached. Check that it is connected and try again.`;
     default:
       return `Design Chamber cannot create or write to ${folder}. Pick another folder.`;
+  }
+};
+
+/** The designs folder, made when it is not there yet: a new user's first action may come before any design. */
+export const makeRoot = async (root: string): Promise<void> => {
+  try {
+    await mkdir(root, { recursive: true });
+  } catch (error) {
+    throw new ApiError('bad-path', folderErrorSentence(error, root));
   }
 };
 

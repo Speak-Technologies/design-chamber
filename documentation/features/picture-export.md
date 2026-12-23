@@ -119,10 +119,9 @@ browser, with the page's design system colours for the charts when it holds a co
 theme the window last showed. No browser: PNG and PDF are refused with the same sentence as a design's pictures. There
 is no plan for a data kind (`export-plan` answers "This kind of export has no plan.").
 
-Every data export says **"This file contains your data."** in its notes. Filters chosen in the window are not part of
-any export in this version: a body that names one is refused with "Exports with filters come in a later version of
-Design Chamber. Export without them." A filter's default applies, as it does on the page, and the header shows it as
-it does there. A story step's own filters are not used (they stay in `data.json`). The CSV is the exception: it holds every row, before any filter.
+Every data export says **"This file contains your data."** in its notes. The snapshot, PNG and PDF can carry the filters chosen in the window (the menu asks
+"With the filters I see" or "The whole page") and their header lists them. A story step's own filters apply on its step.
+The CSV takes none: it holds every row, before any filter, and a part's CSV sent with filters is refused.
 Details: [Data pages](data-pages.md), "Ways out".
 
 ## Whiteboards (WP-W6)

@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 
 import type { DataQueryBody, DataResultsResponse, PartResult } from '../../shared/api.ts';
 import { DATA_COMPUTE_BUDGET_MS, DATA_RESULTS_BYTES_MAX, DATA_TABLE_PAGE_ROWS } from '../../shared/limits.ts';
+import type { LoadedValue } from '../../shared/data/loaded-with.ts';
 import { Budget, BUDGET_SENTENCE, BudgetSpent } from '../../shared/data/query/budget.ts';
 import { gonePart, PageRun, partsToRun, PART_FAILED, type LoadedDataset, type TraceAnswer } from '../../shared/data/query/page.ts';
 import type { DataTable } from '../../shared/data/query/table.ts';
@@ -37,6 +38,8 @@ export type EngineDataset = {
   failed?: string;
   asOf: IsoDate | null;
   stale: boolean;
+  /** The values a live source's rows were loaded with; the engine only carries it, for what draws or exports the page. */
+  loadedWith?: LoadedValue[] | null;
 };
 
 export type EngineQuery = {

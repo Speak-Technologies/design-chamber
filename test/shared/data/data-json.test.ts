@@ -116,7 +116,7 @@ test('arrays past their caps keep their first entries, with a warning', () => {
   assert.ok(result.warnings.some((warning) => warning.code === 'data-cap'));
 });
 
-test('a web or agent source is kept but warned about until those kinds ship', () => {
+test('a web and an agent source are kept with no warning, and a kind nobody knows is left out', () => {
   const value = page();
   (value.datasets as unknown[]).push(
     { id: 'live', title: 'Live', columns: [], source: { kind: 'web', url: 'https://example.com/a.csv', format: 'csv' } },
@@ -125,7 +125,7 @@ test('a web or agent source is kept but warned about until those kinds ship', ()
   );
   const result = parse(value);
   assert.deepEqual(result.definition?.datasets.map((dataset) => dataset.id), ['sales', 'targets', 'by-region', 'live', 'warehouse']);
-  assert.deepEqual(result.warnings.map((warning) => warning.code), ['data-source-not-shipped', 'data-source-not-shipped', 'data-dataset']);
+  assert.deepEqual(result.warnings.map((warning) => warning.code), ['data-dataset']);
 });
 
 test('the query text keeps every character exactly as written, hidden ones included', () => {

@@ -50,7 +50,7 @@ import { createWallContext, late, postMode } from './wall-context.ts';
 import { createArrangeController, type ArrangeSeam } from './arrange-controller.ts';
 import { createNotesLayer, type NotesSeam } from './notes-layer.ts';
 import { createLinkCards } from './link-card.ts';
-import { arrangeSurface } from '../model/arrange-model.ts';
+import { arrangeSurface, unionRect } from '../model/arrange-model.ts';
 import { hasFullTools } from '../model/surface-model.ts';
 import { currentDevice } from '../components/device.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
@@ -88,6 +88,10 @@ export type WallHandle = {
   /** Fit again unless the user moved the camera (the covered area changed). */
   refit: () => void;
   getCamera: () => Camera;
+  /** Where the drawings are (world px), for Fit and the map. */
+  setDrawn: (boxes: () => readonly Rect[]) => void;
+  /** The drawings changed: the map draws again. */
+  drawnChanged: () => void;
   /** Walls: show a camera kept for this wall, or fit the wall when there is none (null). */
   setCamera: (camera: Camera | null) => void;
   /** Bring a comment's pin into view and open its thread. */
@@ -315,7 +319,10 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       picks.notifyMoved();
     },
     clearHover: hit.clearHover,
-    bounds: boards.bounds,
+    bounds: () => {
+      const own = boards.bounds();
+      return unionRect([...(own.w > 0 && own.h > 0 ? [own] : []), ...ctx.drawn()]) ?? own;
+    },
     rebuildLayout: boards.rebuild,
     // Every camera change and wall resize comes through here: the labels, and the open card with its element.
     placeLabels: () => {
@@ -483,6 +490,10 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       else if (camera.quietFit()) camera.apply();
     },
     getCamera: () => camera.get(),
+    setDrawn: (boxes) => {
+      ctx.drawn = boxes;
+    },
+    drawnChanged: () => arrange?.cameraMoved(),
     setCamera: (next) => {
       if (pageMode) return;
       if (next === null) camera.fit();

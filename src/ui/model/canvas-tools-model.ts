@@ -8,7 +8,7 @@ import { DEFAULT_DRAW, type DrawState } from './board/draw-model.ts';
 import { DEFAULT_TOOL_STYLE, type ToolStyle } from './board/tools/style.ts';
 import { shortcutLetter, toolKeys } from './board/tools/tool-keys.ts';
 import { ASK, SHAPES, type ToolDef, type ToolSet } from '../whiteboard/chrome/toolbar-model.ts';
-import type { ToolId } from '../whiteboard/chrome/port.ts';
+import type { Palettes, ToolId } from '../whiteboard/chrome/port.ts';
 
 type Point = { x: number; y: number };
 
@@ -67,6 +67,9 @@ export const canvasKeyAction = (input: { key: string; code: string; shift: boole
   if (found === undefined) return null;
   return found.kind === 'ask' ? { kind: 'ask' } : { kind: 'tool', tool: found.tool };
 };
+
+/** The canvas's colours: a shape is red to begin with, so the shapes' colours have that red too, first. */
+export const canvasPalettes = (palettes: Palettes): Palettes => ({ ...palettes, block: [...palettes.ink.filter((swatch) => swatch.name === RED), ...palettes.block] });
 
 /** The board's red: it reads on light and dark screens, where ink that follows the app's theme would vanish on one of them. */
 const RED = 'terracotta';

@@ -48,8 +48,8 @@ registerBoardEditor((ctx, host) => {
 // Registering it again is harmless and keeps this harness working on a build whose registry lacks it.
 registerTypeView(dataTypeView);
 
-// `?sources=live`: live sources before `DATA_SOURCE_KINDS_SHIPPED` names them (Phase 5 T20), and a way to open the approval
-// sheet without the Sources panel. `?sources=all` adds the ones through the agent.
+// Without `?sources`, the source kinds this build ships. `?sources=live`: web addresses only, `?sources=all`: queries
+// through the agent too; either one also gives a way to open the approval sheet without the Sources panel.
 const sourcesOn = new URLSearchParams(location.search).get('sources');
 if (sourcesOn === 'live' || sourcesOn === 'all') {
   liveKinds.web = true;

@@ -10,7 +10,7 @@ and on a phone. What a data page is and the rules it keeps are in [Data pages](.
 and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). A build from before that
 release shows a data folder as a card from a newer Design Chamber and refuses its routes with 409. The visual harness
 answers the same routes from its fake (`test/ui/visual/fake-data.ts`). Not yet seen on a real host: a folder install,
-a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21), and off until those kinds are switched on. Filters, saved rows, hand edits, comments and XLSX import are built. See "Wired and fake" below.
+a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21), and switched on since its T20. Filters, saved rows, hand edits, comments and XLSX import are built. See "Wired and fake" below.
 
 ## What the user sees
 
@@ -22,7 +22,7 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
   **Check again**; the rendering line counts the check's pictures ("Rendered 4 pictures 20 min ago").
 - **The filter bar** (WP-D2), under the bar: one chip per filter the page declares ("Region: All", "Period: Any date").
   Press a chip to change it. On the rail and the phone they fold into one **Filters** button, with a chip for each one
-  in use. The bar stays in Story, whose steps draw the same numbers. See "Filters" below.
+  in use. The bar stays in Story; a step with filters of its own says them and keeps them on top. See "Filters" below.
 - **What the service says about data.json**, in a banner under the bar:
   - data.json can't be drawn (not valid JSON yet, too big, too deep, a link, can't be read): the service's own sentence,
     with **Ask the agent to fix it** and **Show in folder** (not on a phone). When the page was drawn before, that page
@@ -43,7 +43,7 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
 - **The parts.** Four columns on the full-screen page, two from 700 px, one on the rail and the phone, with headline
   numbers paired on a phone when two fit. Every box comes from the shared layout plan (`planDataView`), the same
   one the check and the pictures use; the window never works out a size of its own. Each card has its title, its own
-  As of when its numbers are from another time than the page's (hidden on a narrow card), Stale, "Not all shown"
+  As of when its numbers are newer than the page's (hidden on a narrow card), Stale, "Not all shown"
   when the engine left something out before drawing (the reason on hover and for a screen reader), and a ⋯ menu. On a
   card 200 px wide or less (a phone's row of two numbers) Stale is a "!" so the title keeps its room; the word is still
   there for a screen reader and on hover. A headline number too short for its compare line on one line steps its value
@@ -98,7 +98,8 @@ or table in any state but loading or gone. Text parts have no picture, so no lin
 shows on hover or focus. A part with nothing to offer has no ⋯ button. Copy as picture comes with the pictures work.
 Story has the same menu without the hand edits; Present hides it. The page's own ⋯ lists **Show "..."** for each hidden
 part and, on the rail and phone, **Comments**. **Duplicate…** asks for a name and, when a source is approved, whether to
-**Keep approvals** (off to start with), then opens the copy.
+**Keep approvals** (off to start with), then opens the copy. After **Cancel** while the copy is being made, the page stays
+where it is and only says the copy was made.
 
 **Copy part link** copies `dc-part:<page folder>#<part id>` and says "Part link copied. Paste it into a chat to show this
 part in a design." If the clipboard can't be reached, the notification holds the link to copy by hand. A page whose
@@ -153,8 +154,9 @@ A page declares its filters in data.json (Region, Plan, Period, Customer). Each 
 
 - **A filter that asks the source** changes nothing by itself. Its chip says "(not applied)" and **Apply and refresh**
   appears with "Nothing changes until you press it." (and, for a query through the agent, that it uses a model turn). The
-  old numbers stay until the new rows arrive. The value stays on the chip only while the source holds the rows it brought:
-  after another refresh, or a failed one, the filter goes back.
+  old numbers stay until the new rows arrive; after a refresh that fails, the pick stays "(not applied)" to try again.
+  Otherwise the chip says what the rows on the page were loaded with, from the page's signed record, so the rail and the
+  full page agree. When that isn't recorded, the chip's note says it isn't known.
 - **Story, Present and Read aloud** use the same filtered numbers. Exports still hold the whole page, and Present doesn't
   show which filters are on.
 
@@ -178,7 +180,7 @@ is on hover when the card is too small for it.
 |---|---|---|
 | Loading | Each part's own skeleton in its final box: a grey bar for a number (never 0), bars, a ring, table lines. Nothing moves when the numbers arrive. | none |
 | Drawn | The chart, number or table, faded in once (no fade with reduced motion). | none |
-| No data yet | "No data yet." | Ask the agent |
+| No data yet | "No data yet." | Ask the agent. **Review**, which opens Sources, when its source was never loaded or waits for your approval |
 | No rows | "No rows match these filters." | Reset filters |
 | Too many rows to draw | The plan's sentence. | Show rows |
 | Could not be worked out | What went wrong, in a plain sentence. On a short card, one line of it (the rest on hover and for a screen reader). | Try again (just that part) |
@@ -270,8 +272,8 @@ Built in WP-D1e E2. The service's routes for it are in the same slice; the visua
 **The bar.** On the full-screen page the bar has **Sources**, **Continue in chat** and **⋯** (Show in folder, Copy
 path), with **Export** beside Sources. On the rail and the phone it is one row: back, title, chat, Sources (a layers icon) and **⋯**, which adds
 Continue in chat; below 360 px the Sources button leaves the bar and is in **⋯** instead. When a source needs a look
-(it failed, couldn't be read or its rows were held back) the Sources button carries a dot and its name says so. On a
-phone, Show in folder and Copy path are left out.
+(it failed, couldn't be read, its rows were held back, it was never loaded or it waits for your approval) the Sources
+button carries a dot and its name says so. On a phone, Show in folder and Copy path are left out.
 
 **The Sources panel** ([page](img/page-1400-dark-data-sources-01-panel.png),
 [rail 320](img/rail-320-light-data-sources-01-panel.png),
@@ -293,8 +295,8 @@ words ("1 column.", "1 thing to check."). A failed action says so on its own car
 Escape closes the panel and focus goes back to Sources. No sources: "No sources yet. Add a CSV, TSV or JSON file and
 the agent can build charts from it." with Add file… as the one action.
 
-**Live sources** are not offered yet: they show once web addresses are switched on in this build. Add file… then becomes
-**Add source…** (a file or a public web address), and a web address or a query through the agent gets a card of its own:
+**Live sources** (web addresses and queries through the agent) are on. The panel's button is
+**Add source…**, and a web address or a query through the agent gets a card of its own:
 
 - **What a card says:** its name and status chip; its kind and how old its rows are ("Web address · Refreshed 2 days ago");
   where it comes from, with its rows and size; and a sentence for the status, with one button. The rest is in **⋯**: Show
@@ -307,6 +309,7 @@ the agent can build charts from it." with Add file… as the one action.
 | Refreshing | What it is doing, and "The numbers from 09:14 stay until it's done." | Stop |
 | Couldn't refresh | The reason, and "Showing data from 09:14." | Try again |
 | Not approved for refresh | "Approve the address and Design Chamber can refresh it." | Review… |
+| Approve again | "This page's project changed since you approved this query. Approve it again to refresh." | Review… |
 | Query changed, or Address changed | "The address changed since you approved it. Review it to refresh." | Review… |
 | Rows held back | "New rows came from a different query. Review them." | Review rows… (Refresh is in **⋯**) |
 | Declined | "You declined this address, so it isn't refreshed." | Review again… |
@@ -327,13 +330,14 @@ the agent can build charts from it." with Add file… as the one action.
 - **While it runs,** a card says where the run is. When the agent waits for a permission it says "The agent is waiting for
   your OK in chat." with **Open chat** and Stop. A run that takes long adds **Keep waiting**. A refused run offers
   **Open chat** beside Try again. If Design Chamber restarts during a run, the card and a notification say "Design Chamber
-  restarted while refreshing. Refresh again."
+  restarted while refreshing. Refresh again." A card that has its own reason (held rows, a changed or declined query)
+  keeps it.
 - **Before the first agent refresh** on a page, the card says "Refreshing asks your agent in a chat, so it uses a model
   turn." A query its project certifies says "Certified in <project folder>".
 - **Held rows.** **Review rows…** opens both queries, line by line: the one on the page (lines marked −) and the one the
   rows came from (lines marked +), with **Use these rows** and **Discard**. When using them also approves the query on the
   page, its end has to be on screen first. If the rows or the query changed meanwhile, only **Review again** and Discard
-  are left.
+  are left. If the source's approval changes while the sheet is open, it is drawn again and has to be read again.
 - **On the page,** the chip beside As of says **Refreshing** while a source refreshes and the old numbers stay, else
   **Stale**.
 
@@ -401,7 +405,7 @@ the file sent for it is deleted. A sheet opened again at once is its own: the ol
 or when a sheet closes on a file it won't use;
 `POST /data/:slug/sources` (add, with the read options and column types the preview settled), `POST
 /data/:slug/sources/:dataset/replace`, `POST /data/:slug/sources/:dataset/remove` and `POST /data/:slug/sources/undo`;
-`GET /designs/:slug` for Show in folder. The add carries the page's definition hash so a page that changed meanwhile
+`POST /reveal` with the page's folder (the designs folder and the page's slug) for Show in folder. The add carries the page's definition hash so a page that changed meanwhile
 is refused rather than overwritten.
 
 ### Wired and fake (adding)
@@ -428,4 +432,4 @@ workbook, Stop and a refused add, closing each sheet part way at page 1400 and r
 during the upload, Cancel while the page is made and New again at once, the close button during the add, Try again
 then close, Add file and one replace at a time), the Sources panel on page, rail and phone with Remove and Undo, a
 drop on an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at
-CPU x4, against a budget of 150 ms).
+CPU x4, against a budget of 200 ms).

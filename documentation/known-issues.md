@@ -2503,14 +2503,33 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber's `map-chrome.ts`, when the held position of `.dc-wb-map-more` overlaps a visible topic box, move it to the nearest free spot along the top edge (or hide it while a branch topic is picked and offer the menu from the topic's own controls).
 
-### KI-584: A table column the user removed can come back after they undo removing its page
-🟣 Minor · found 2026-12-23 (watch guard, random test: 1 in 90,000 turns) · `src/service/guard/board-adapter.ts` (`fold`) · owner: backend-developer
-**What:** adding a table back holds it as a new table, so the rows and columns the user had taken out of it before are no longer known.
-**Who:** end user during a running turn · **Seen:** visible
-**Happens:** they remove a column, remove the page, undo that, and the agent then saves a copy from before all of it with a row added · edge case · **Effect:** the old column is back in the table, with no line; no current words are lost
-**Why not fixed now:** it needs the held table to outlive its removal, for a case with four steps in one turn
+### KI-584: Editing a saved cell that holds several lines joins them into one
+🟣 Minor · found 2026-12-23 (saved rows review) · `src/ui/data/saved-table.ts` (`makeControl`) · owner: ui-ux-developer
+**What:** a text cell is edited in a one-line field, and the browser drops line breaks from what such a field is given. A value the agent wrote on several lines opens as one line, and saving any change to it writes that one line.
+**Who:** end user editing a long text cell · **Seen:** visible in the open field, with no word about it
+**Happens:** the cell's text has line breaks and the user changes it · rare · **Effect:** the line breaks are lost; a cell opened and left as it was keeps them, and the version from before the edit has them
+**Why not fixed now:** a field with several lines needs its own height and Enter rule in the grid and the phone's sheet
 **Fix prompt:**
-> In Design Chamber's `src/service/guard/board-adapter.ts`, when `fold` drops a table's want because the user removed the table or its page, keep the values the user had taken out of it on the `gone` want. When the table is added back in the same turn, pass them on, and in `meetTable` answer `lost` when the agent's reshaped table holds one of them. Prove it with a test in `board-adapter.test.ts`.
+> In Design Chamber's `makeControl` (`src/ui/data/saved-table.ts`), use a `textarea` for a text cell whose value has a line break: Enter saves, Shift+Enter adds a line, Tab and Escape as now, up to 4 lines high, the same in the phone's row sheet. Test in `test/ui/visual/scenarios/data-saved-edits.mjs`: a cell with "one\ntwo" edited to "one\ntwo!" is saved with its line break. Gates: `npm run typecheck`, `npm run build`, `npm test`, `npm run guest-check`.
+
+### KI-588: In the rail, Fit pressed just after a canvas opens can leave the last row below the edge
+🟣 Minor · found 2026-12-22 (rail parity) · `src/ui/wall/arrange-hint.ts` · owner: ui-ux-developer
+**What:** the first-run tip takes its own line under the rail's wall about a second after the canvas opens. A Fit pressed before that fitted a taller wall, so the bottom row ends up under the fold.
+**Who:** a new user on their first canvas · **Seen:** visible
+**Happens:** only once per person, and only if Fit is pressed within that second · rare · **Effect:** pressing Fit again shows everything
+**Why not fixed now:** the wall deliberately holds its view when only its height changes, so changing that would move boards under people's hands
+**Fix prompt:**
+> In Design Chamber, when the first-run tip takes or gives back its line in the rail (`src/ui/wall/arrange-hint.ts`), fit the wall again if the camera is still the fitted one (`quietFit` in `camera-controller.ts`). Keep `test/ui/visual/scenarios/wall-shift.mjs` passing.
+
+
+### KI-589: A sticky added while the wall is zoomed far out is bigger than a whole screen
+🟣 Minor · found 2026-12-23 (user test of the drawing tools) · `src/ui/model/note-model.ts` (`newBox`) · owner: ui-ux-developer
+**What:** a new sticky or note is made about 200 px wide on screen whatever the zoom, so it can be read and typed in. At 10% that is 2,000 px on the wall, wider than a Laptop screen, and it stays that big when you zoom in.
+**Who:** anyone who adds a sticky to a large canvas at Fit · **Seen:** visible
+**Happens:** below about 15% zoom · sometimes · **Effect:** the sticky has to be made smaller by hand
+**Why not fixed now:** a smaller sticky could not be read while it is typed at that zoom. It needs the wall to come closer when typing starts, as shapes and tables do, and that changes how every new note opens
+**Fix prompt:**
+> In Design Chamber, cap a new sticky's and note's size in `newBox` (`src/ui/model/note-model.ts`) at about twice `NEW_BOX`, and bring the wall closer when its editor opens with `readableScale` and `revealCamera` (`src/ui/model/board/text/edit-box.ts`), as `drawing-layer.ts` does for shapes. Check `walk-edge` in `canvas-tools.mjs` and `free-canvas-notes.mjs`.
 
 ### KI-590: On a board, your text can end up in neither the board nor Versions
 🟣 Minor · found 2026-12-23 (watch guard) · `src/service/guard/guard.ts` (`keepLastSave`), `src/service/guard/board-adapter.ts` (`apply`, `meetTable`) · owner: backend-developer
@@ -2529,3 +2548,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** narrow playback-time case, logged for the board UI owner
 **Fix prompt:**
 > In Design Chamber's `src/ui/model/board/commit-ops.ts`, in `opsForCommit`, if the item's current section (`current`) is a section that is not in `sections` (held by playback, hidden or collapsed) and the box is still inside that section's stored frame (`boxContains(container.frame, centre)`), do not change `props.in` to an outer section. Only drop the item out of its current section when its centre leaves that section's box, or when it has no current section. Add failing tests in `test/ui/board/input-commit.test.ts`: a note in an inner section that is excluded from drop targets (for example `undrawn` holds the inner section while the outer section is drawn, or the inner section is collapsed) dragged a little within its box must keep `in` (no `in` prop or the inner id), and dragged outside the inner box clears or sets `in` as before. Run the four gates.
+
+### KI-593: A table column the user removed can come back after they undo removing its page
+🟣 Minor · found 2026-12-23 (watch guard, random test: 1 in 90,000 turns) · `src/service/guard/board-adapter.ts` (`fold`) · owner: backend-developer
+**What:** adding a table back holds it as a new table, so the rows and columns the user had taken out of it before are no longer known.
+**Who:** end user during a running turn · **Seen:** visible
+**Happens:** they remove a column, remove the page, undo that, and the agent then saves a copy from before all of it with a row added · edge case · **Effect:** the old column is back in the table, with no line; no current words are lost
+**Why not fixed now:** it needs the held table to outlive its removal, for a case with four steps in one turn
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/board-adapter.ts`, when `fold` drops a table's want because the user removed the table or its page, keep the values the user had taken out of it on the `gone` want. When the table is added back in the same turn, pass them on, and in `meetTable` answer `lost` when the agent's reshaped table holds one of them. Prove it with a test in `board-adapter.test.ts`.

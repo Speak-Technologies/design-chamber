@@ -20,8 +20,8 @@
 //   the static estimate for the same view and width.
 //
 // This module writes nothing: the engine writes the PNGs and check.json under `<dir>/.chamber/` through output.ts. It
-// never fetches, never starts a refresh and never reads a row file a later version adds (web and agent sources are
-// not shipped in this build, so the check has no approval key to read).
+// never fetches and never starts a refresh. A live source is drawn from the rows the window has, and the check says
+// which ones aren't approved or changed outside.
 
 import path from 'node:path';
 
@@ -58,8 +58,9 @@ import { dataStaticIssues, type DataIssue } from './check.ts';
 import { windowDateOrder } from './date-order.ts';
 import { createDataEngine, type DataEngine } from './engine.ts';
 import { dataKeyFilePath } from './key.ts';
-import { readPageLive } from './live.ts';
-import type { SourceKind } from '../../shared/data/types.ts';
+import { approvalState, projectAsk, readPageLive, type LiveRecord } from './live.ts';
+import { DATA_SOURCE_KINDS_SHIPPED, type FilterValue, type SourceKind } from '../../shared/data/types.ts';
+import { planSaying, stepOwnFilters } from '../../shared/data/step-filters.ts';
 import { pageDatasets, readPage, type PageDataset, type PageFiles } from './page.ts';
 import { setImmediateYield } from './store.ts';
 
@@ -493,7 +494,13 @@ export const readDataFacts = async (dir: string): Promise<{ datasets: number; pa
   return { datasets: definition.datasets.length, parts: definition.parts.length, steps: (definition.story ?? []).length };
 };
 
-type Loaded = { key: string; slug: string; page: PageFiles; datasets: PageDataset[] };
+/** Why a live source doesn't refresh, as the check's detail says it. */
+const UNAPPROVED_PROJECT = 'approved for another project than the page has now';
+const UNAPPROVED_WORDS = { pending: 'not approved yet', changed: 'changed since it was approved', declined: 'the user declined it' } as const;
+
+type Loaded = { key: string; slug: string; page: PageFiles; datasets: PageDataset[]; live: LiveRecord };
+/** A view's numbers, and the filter values the engine refused for it. */
+type Queried = { results: PartResult[]; rejected: { filter: string; message: string }[]; filterOptions: Record<string, { values: string[] }> };
 type Stashed = { plan: ViewPlan; screen: string; viewport: DataViewport; width: DataLookWidth; titles: Map<string, string>; kinds: Map<string, string>; estimates: ReturnType<typeof dataViewEstimates> };
 
 const LAYOUT_CODES: ReadonlySet<CheckCode> = new Set<CheckCode>(['data-label-cut', 'data-axis-unreadable', 'data-table-clipped', 'data-number-clipped']);
@@ -594,7 +601,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   const viewFile = deps.viewFile === undefined ? path.join(path.dirname(settingsFilePath()), VIEW_FILE) : deps.viewFile;
 
   /** Results per page state and query, so plan, render and inspect never work a view out twice in a run. */
-  const results = new Map<string, Promise<PartResult[] | null>>();
+  const results = new Map<string, Promise<Queried>>();
   /** Plans drawn by `renderTrusted`, by fingerprint, for `inspect` (which is given no folder). */
   const stash = new Map<string, Stashed>();
 
@@ -609,9 +616,10 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     // results without changing a file, so it is part of the key.
     const order = deps.locale !== undefined ? (localeDateOrderOf(deps.locale) ?? undefined) : await windowDateOrder(viewFile);
     const again = async () => (await readPageLive(dir, slug, keyFile)).live;
-    const datasets = await pageDatasets(page, order, { live: await again(), again, now, ...(deps.kinds === undefined ? {} : { kinds: deps.kinds }) });
+    const live = await again();
+    const datasets = await pageDatasets(page, order, { live, again, now, ...(deps.kinds === undefined ? {} : { kinds: deps.kinds }) });
     const key = JSON.stringify([page.sha, order ?? null, datasets.map((one) => (one.source === null ? `x:${one.failed ?? ''}` : [one.source.key, one.asOf, one.stale]))]);
-    return { key, slug, page, datasets };
+    return { key, slug, page, datasets, live };
   };
 
   type Saved = { themes: ViewThemes; locale: string; localeStandIn: null | 'none' | 'unsupported' };
@@ -634,16 +642,20 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     }
   };
 
-  /** The query the window sends for a view (`data-view.ts`): no filters, the dashboard or one story step. */
-  const resultsFor = (loaded: Loaded, view: ViewPlanView): Promise<PartResult[] | null> => {
+  /** A story step's own filters, the ones the window puts on top of the page's when it asks for that step. */
+  const stepFiltersOf = (loaded: Loaded, view: ViewPlanView): Record<string, FilterValue> =>
+    view.kind === 'step' ? stepOwnFilters(loaded.page.definition, loaded.page.definition.story?.[view.step - 1]?.filters ?? {}) : {};
+
+  /** The query the window sends for a view (`data-view.ts`): the dashboard, or one story step under its own filters. */
+  const resultsFor = (loaded: Loaded, view: ViewPlanView): Promise<Queried> => {
     const steps = loaded.page.definition.story ?? [];
     const stepId = view.kind === 'step' ? steps[view.step - 1]?.id : undefined;
-    if (view.kind === 'step' && stepId === undefined) return Promise.resolve([]);
-    const body = view.kind === 'step' && stepId !== undefined ? { filters: {}, view: 'story' as const, step: stepId } : { filters: {}, view: 'dashboard' as const };
+    if (view.kind === 'step' && stepId === undefined) return Promise.resolve({ results: [], rejected: [], filterOptions: {} });
+    const body = view.kind === 'step' && stepId !== undefined ? { filters: stepFiltersOf(loaded, view), view: 'story' as const, step: stepId } : { filters: {}, view: 'dashboard' as const };
     const memoKey = JSON.stringify([loaded.key, body]);
     const known = results.get(memoKey);
     if (known !== undefined) return known;
-    const started = engine.query({ definition: loaded.page.definition, datasets: loaded.datasets, body }).then((answer) => answer.results);
+    const started = engine.query({ definition: loaded.page.definition, datasets: loaded.datasets, body }).then(({ results: parts, rejected, filterOptions }): Queried => ({ results: parts, rejected, filterOptions }));
     // A run keeps a handful of views; older page states go first.
     if (results.size >= STASH_MAX) results.delete(results.keys().next().value ?? '');
     results.set(memoKey, started);
@@ -652,8 +664,9 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   };
 
   /** `planDataView` called exactly as the window calls it (`data-view.ts`), at this width and view. */
-  const planOf = (loaded: Loaded, view: ViewPlanView, width: number, partResults: readonly PartResult[] | null, locale: string): ViewPlan =>
-    planDataView({ slug: loaded.slug, title: loaded.page.title, definition: loaded.page.definition, results: partResults, width, view, locale, timeZone });
+  const planOf = (loaded: Loaded, view: ViewPlanView, width: number, queried: Queried, locale: string): ViewPlan => {
+    return planSaying({ slug: loaded.slug, title: loaded.page.title, definition: loaded.page.definition, results: queried.results, width, view, locale, timeZone }, stepFiltersOf(loaded, view), queried.rejected, queried.filterOptions);
+  };
 
   const schemesOf = (loaded: Loaded, themes: ViewThemes): { page: 'light' | 'dark'; other: 'light' | 'dark' } => {
     const appearance = loaded.page.definition.appearance;
@@ -671,24 +684,68 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     const findings: CheckFindingData[] = dataStaticIssues(loaded.page.definition, loaded.page.parsed.warnings).map(issueFinding);
     if (loaded.page.parsed.definition === null) return { findings: capDataFindings(findings) };
     // Datasets with no rows: a file that isn't there, a link, a kind this build doesn't read, or rows that can't be read.
+    const rowless = new Set<string>();
     for (const one of loaded.datasets) {
       const title = one.dataset.title || one.id;
       let failed = one.source === null ? (one.failed ?? 'it has no rows yet') : null;
+      let outside = false;
       if (one.source !== null) {
         const read = await engine.store.load(one.source);
-        if (!read.ok) failed = read.message;
+        if (!read.ok) {
+          failed = read.message;
+          outside = read.outside === true;
+        } else if (read.table.store.rowCount === 0) rowless.add(one.id);
       }
       stopIfAborted(signal);
-      if (failed !== null) findings.push({ code: 'data-stale', file: 'data.json', screen: null, viewport: null, params: { field: 'failed' }, ...(detailOf(`${title}: ${failed}`) !== undefined ? { detail: detailOf(`${title}: ${failed}`) } : {}) });
-      else if (one.stale) findings.push({ code: 'data-stale', file: 'data.json', screen: null, viewport: null, params: { field: 'stale' }, ...(detailOf(title) !== undefined ? { detail: detailOf(title) } : {}) });
+      const say = (field: string, words: string): void => {
+        const detail = detailOf(words);
+        findings.push({ code: 'data-stale', file: 'data.json', screen: null, viewport: null, params: { field }, ...(detail !== undefined ? { detail } : {}) });
+      };
+      if (failed !== null) rowless.add(one.id);
+      if (failed !== null) say(outside ? 'outside' : 'failed', `${title}: ${failed}`);
+      else if (one.stale) say('stale', title);
+      const source = one.dataset.source;
+      if ((source.kind === 'web' || source.kind === 'agent') && (deps.kinds ?? DATA_SOURCE_KINDS_SHIPPED).includes(source.kind)) {
+        const state = approvalState(source, loaded.live.approvals[one.id], loaded.page.project);
+        if (state !== 'approved') say('unapproved', `${title}: ${projectAsk(source, loaded.live.approvals[one.id], loaded.page.project) === null ? UNAPPROVED_WORDS[state] : UNAPPROVED_PROJECT}`);
+      }
     }
     const dashboard: ViewPlanView = { kind: 'dashboard' };
-    const partResults = await resultsFor(loaded, dashboard);
+    const queried = await resultsFor(loaded, dashboard);
+    const partResults = queried.results;
     stopIfAborted(signal);
+    /** A calculation has no rows when the source it is worked out from has none. */
+    const sourceOf = (id: string): string => {
+      const seen = new Set<string>();
+      let at = id;
+      for (;;) {
+        const source = loaded.page.definition.datasets.find((dataset) => dataset.id === at)?.source;
+        if (source?.kind !== 'calc' || seen.has(at)) return at;
+        seen.add(at);
+        at = source.from;
+      }
+    };
+    // A step whose filter the data refuses is drawn without it, so the story says something its numbers don't.
+    for (const [index, step] of (loaded.page.definition.story ?? []).slice(0, DATA_STORY_STEPS_MAX).entries()) {
+      const view: ViewPlanView = { kind: 'step', step: index + 1 };
+      const own = stepFiltersOf(loaded, view);
+      if (Object.keys(own).length === 0) continue;
+      const { rejected } = await resultsFor(loaded, view);
+      stopIfAborted(signal);
+      for (const one of rejected) {
+        if (!Object.hasOwn(own, one.filter)) continue;
+        const filter = loaded.page.definition.filters?.find((each) => each.id === one.filter);
+        // With no rows to look in, every value is refused. The cause is said above, and the step's value may well be right.
+        if (filter?.target.some((target) => rowless.has(sourceOf(target.dataset))) === true) continue;
+        const label = filter?.label ?? one.filter;
+        const detail = detailOf(`Step ${index + 1}${step.title === undefined ? '' : `, ${step.title}`}: ${label} can't be ${JSON.stringify(own[one.filter])}. ${one.message}`);
+        findings.push({ code: 'data-definition', file: 'data.json', screen: null, viewport: null, params: { field: 'step-filter' }, ...(detail !== undefined ? { detail } : {}) });
+      }
+    }
     const { themes, locale, localeStandIn } = await readSaved();
     // The window's locale, or en-US and a note saying so (the estimates and the pictures are written in it).
     if (localeStandIn !== null) findings.push({ code: 'data-locale-stand-in', file: null, screen: null, viewport: null, params: { field: localeStandIn } });
-    const full = planOf(loaded, dashboard, DATA_CHECK_FULL_WIDTH, partResults, locale);
+    const full = planOf(loaded, dashboard, DATA_CHECK_FULL_WIDTH, queried, locale);
     for (const part of full.parts) {
       const params = DATA_ID_PATTERN.test(part.id) ? { params: { part: part.id } } : {};
       const title = part.title || part.text[0] || part.id;
@@ -702,7 +759,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     const scheme = schemesOf(loaded, themes).page;
     const fontSize = tokensOf(themes, scheme).tokens.fontSize;
     for (const width of [DATA_CHECK_FULL_WIDTH, DATA_CHECK_BESIDE_CHAT_WIDTH] as const) {
-      const plan = width === DATA_CHECK_FULL_WIDTH ? full : planOf(loaded, dashboard, width, partResults, locale);
+      const plan = width === DATA_CHECK_FULL_WIDTH ? full : planOf(loaded, dashboard, width, queried, locale);
       findings.push(...estimateFindings(dataViewEstimates(plan, partResults, { locale, timeZone, fontSize }), { screen: 'dashboard', viewport: VIEWPORT_OF[width] }));
     }
     return { findings: capDataFindings(findings) };
@@ -737,8 +794,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
 
     const add = async (input: { view: 'dashboard' | 'step'; step?: number; width: DataLookWidth; scheme: 'light' | 'dark'; sections: number; measure: boolean }): Promise<void> => {
       const view: ViewPlanView = input.view === 'step' ? { kind: 'step', step: input.step ?? 1 } : { kind: 'dashboard' };
-      const partResults = await resultsFor(loaded, view);
-      const planned = planOf(loaded, view, input.width, partResults, locale);
+      const planned = planOf(loaded, view, input.width, await resultsFor(loaded, view), locale);
       parts.push(dataLookPart({ ...input, plan: planFingerprint(planned) }));
       used.add(input.scheme);
     };
@@ -778,9 +834,10 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     const checked = part === undefined ? checkDataPart(dataLookPart({ view: 'dashboard', width: DATA_CHECK_FULL_WIDTH, scheme: schemesOf(loaded, themes).page, sections: 1, measure: false, plan: '' })) : checkDataPart(part);
     if (checked === null) throw new Error("That view of the data page can't be pictured.");
     const view = viewOf(checked);
-    const partResults = await resultsFor(loaded, view);
+    const queried = await resultsFor(loaded, view);
+    const partResults = queried.results;
     stopIfAborted(signal);
-    const planned = planOf(loaded, view, checked.width, partResults, locale);
+    const planned = planOf(loaded, view, checked.width, queried, locale);
     const { tokens } = tokensOf(themes, checked.scheme);
     const html = viewPlanHtml(planned, partResults, { scheme: checked.scheme, tokens, locale, timeZone });
     assertTrustedDataDocument(html);

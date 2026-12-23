@@ -66,6 +66,7 @@ test('a hostile source title and reason stay text in a Sources row', () => {
     approval: 'none',
     certifiedIn: null,
     verified: null,
+    loadedWith: null,
     badValues: 0,
     usedBy: [],
   } satisfies DatasetView;

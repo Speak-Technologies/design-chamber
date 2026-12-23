@@ -20,6 +20,7 @@ import { buildDataRefreshRequest } from '../../shared/agent/data-refresh-request
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import type { ParamValue } from '../../shared/data/approval.ts';
 import type { OpenRun } from '../../shared/data/ingest-decision.ts';
+import { NO_PROJECT_SENTENCE } from '../../shared/data/project-link.ts';
 import { cleanName } from '../../shared/data/read/text-clean.ts';
 import type { DataId } from '../../shared/data/types.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
@@ -29,8 +30,8 @@ import type { HostCalls, HostSessionProblem } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { samePath } from '../paths.ts';
 import type { TurnEvent } from '../turn-events.ts';
-import { approvalState, readPageLive, updateLive, type LiveDeps } from './live.ts';
-import { DECISION_SENTENCE, PAGE_GONE, readPage } from './page.ts';
+import { approvalState, projectAsk, readPageLive, updateLive, type LiveDeps } from './live.ts';
+import { DECISION_SENTENCE, PAGE_GONE, readPage, type PageFiles } from './page.ts';
 import { newRunId } from './refresh.ts';
 
 export const AGENT_SENTENCES = {
@@ -40,7 +41,7 @@ export const AGENT_SENTENCES = {
   refused: "OpenChamber refused to ask the agent. Check that Design Chamber is approved in Settings, Extensions, and that this page's project folder still exists.",
   silent: "OpenChamber didn't answer, so the agent wasn't asked. Try again.",
   unavailable: "Design Chamber can't reach OpenChamber, so the agent wasn't asked. Restart OpenChamber and try again.",
-  noProject: "This data page isn't linked to a project, so the agent can't refresh it. Continue in chat first.",
+  noProject: NO_PROJECT_SENTENCE,
   waiting: 'The agent is waiting for you in chat.',
   long: "The agent hasn't finished.",
   turnFailed: 'The agent stopped with an error before it wrote these rows. Open the chat to see why.',
@@ -66,8 +67,6 @@ export type AgentRefreshDeps = LiveDeps & {
   host: Pick<HostCalls, 'startSession' | 'sendToSession' | 'sessionStatus' | 'stopSession'>;
   /** The page behind a slug now, under the data guard. */
   locate: (slug: string) => Promise<{ slug: string; dir: string }>;
-  /** The project the page is linked to, where its refresh chat starts. */
-  projectOf: (slug: string) => Promise<string | null>;
   locked: <T>(slug: string, fn: () => Promise<T>) => Promise<T>;
   emit: (slug: string, reason: DataChangeReason) => void;
   /** One last pass over the page's `incoming/` when a turn ends; resolves when every file there is settled (T17). */
@@ -123,6 +122,8 @@ type Run = {
   started: number;
   entries: Entry[];
   sessionId: string | null;
+  /** The project `sessionId` runs in. */
+  project: string | null;
   deadline: number | null;
   /** The message on its way or being worked on. `taken`: OpenChamber has it. `seen`: the agent was at work. `ended`: only the last look is left. */
   turn: { sent: number; taken: boolean; seen: boolean; idle: number; ended: boolean } | null;
@@ -232,11 +233,11 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
   };
 
   /** The page's refresh chat from now on, in the signed live.json. */
-  const recordChat = async (run: Run, sessionId: string): Promise<void> => {
+  const recordChat = async (run: Run, sessionId: string, project: string): Promise<void> => {
     await locked(run.slug, async () => {
       const { page } = await pageNow(run);
       await updateLive(deps, run.slug, page.dir, 'refresh chat', (draft) => {
-        draft.refreshChat = { sessionId, startedAt: new Date(deps.now()).toISOString() };
+        draft.refreshChat = { sessionId, startedAt: new Date(deps.now()).toISOString(), project };
         return true;
       });
     }).catch((error: unknown) => deps.log.warn('data.refresh-chat-not-saved', { slug: run.slug, code: error instanceof ApiError ? error.code : ((error as NodeJS.ErrnoException).code ?? 'error') }));
@@ -245,7 +246,10 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
   /** Asks the agent for the next of the run's queries, as many as one message holds. */
   const sendNext = async (run: Run): Promise<void> => {
     if (isOver(run) || run.turn !== null || !run.entries.some((entry) => entry.state === 'queued')) return;
-    let chat = run.sessionId ?? (await pageNow(run)).live.refreshChat?.sessionId ?? null;
+    const before = await pageNow(run);
+    const saved = run.sessionId !== null ? { sessionId: run.sessionId, project: run.project } : before.live.refreshChat;
+    // A chat runs where it was started: another project's, or one that doesn't say, is left alone.
+    let chat = saved !== null && saved.project === before.page.project ? saved.sessionId : null;
     if (chat !== null) {
       const status = await host.sessionStatus(chat);
       if (isOver(run)) return;
@@ -253,6 +257,7 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
       else {
         const first = run.sessionId === null;
         run.sessionId = chat;
+        run.project = before.page.project;
         // Between two messages of one run the chat may still be finishing: the next look tries again.
         if (status === 'busy' && !first) return;
         if (status === 'busy' || status === 'waiting') return fail(run, open(run), 'busy', AGENT_SENTENCES.busy);
@@ -262,14 +267,16 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
 
     // Read after that answer, which can take half a minute: an approval taken back meanwhile sends nothing.
     const { page, live } = await pageNow(run);
+    if (page.project !== before.page.project) chat = null;
     const approved = [];
     const values = new Map<DataId, Record<string, ParamValue>>();
     for (const entry of run.entries.filter((one) => one.state === 'queued')) {
       const dataset = page.definition.datasets.find((one) => one.id === entry.id);
       const approval = live.approvals[entry.id];
-      const state = dataset?.source.kind === 'agent' ? approvalState(dataset.source, approval) : 'changed';
+      const source = dataset?.source.kind === 'agent' ? dataset.source : null;
+      const state = source === null ? 'changed' : approvalState(source, approval, page.project);
       if (dataset === undefined || approval === undefined || state !== 'approved' || approval.hash !== entry.hash) {
-        const why = approval === undefined ? AGENT_SENTENCES.approvalGone : state === 'declined' ? DECISION_SENTENCE.declined : AGENT_SENTENCES.changed;
+        const why = approval === undefined ? AGENT_SENTENCES.approvalGone : state === 'declined' ? DECISION_SENTENCE.declined : ((source === null ? null : projectAsk(source, approval, page.project)) ?? AGENT_SENTENCES.changed);
         await fail(run, [entry], 'approval', why);
         continue;
       }
@@ -295,7 +302,7 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
     if (answer === 'gone') {
       run.sessionId = null;
       if (isOver(run)) return void (run.turn = null);
-      answer = await startChat(run, page.title, batch.text);
+      answer = await startChat(run, page, batch.text);
     }
     if (answer === 'taken') {
       run.turn.taken = true;
@@ -313,18 +320,20 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
     await fail(run, open(run), answer, answer === 'gone' ? AGENT_SENTENCES.chatGone : notSent(answer));
   };
 
-  const startChat = async (run: Run, title: string, prompt: string): Promise<'taken' | HostSessionProblem> => {
-    const directory = await deps.projectOf(run.slug);
+  /** `page`: as the approvals were judged, so the chat starts in the project they name and in no other. */
+  const startChat = async (run: Run, page: Pick<PageFiles, 'title' | 'project'>, prompt: string): Promise<'taken' | HostSessionProblem> => {
+    const directory = page.project;
     if (directory === null) throw new ApiError('invalid', AGENT_SENTENCES.noProject);
     if (isOver(run)) return 'gone';
     starting += 1;
     try {
-      const name = clip(oneLine(stripInvisible(title)), DATA_LABEL_MAX);
+      const name = clip(oneLine(stripInvisible(page.title)), DATA_LABEL_MAX);
       const started = await host.startSession({ prompt, directory, title: `Refresh: ${name}`, agent: run.agent });
       if (started.code !== 'started') return started.code;
       run.sessionId = started.sessionId;
+      run.project = directory;
       const missed = early.filter((event) => event.session.id === started.sessionId);
-      await recordChat(run, started.sessionId);
+      await recordChat(run, started.sessionId, directory);
       for (const event of missed) heard(run, event);
       return 'taken';
     } finally {
@@ -401,6 +410,7 @@ export const createAgentRefresh = (deps: AgentRefreshDeps): AgentRefresh => {
         started: deps.now(),
         entries: asks.map(({ dataset, hash, values }) => ({ id: dataset, hash, values, state: 'queued', message: null, params: null, unsure: false, refused: null })),
         sessionId: null,
+        project: null,
         deadline: null,
         turn: null,
         ticking: false,

@@ -31,6 +31,9 @@ arrows is the whiteboard's red; every other colour is there to pick. A sticky ke
 - **Over the screens.** Drawings lie over the screens and under the comment pins and the screen labels, which keep their presses.
 - **An empty outline lets presses through.** A shape with no fill is picked by its line. A press inside it goes to the screen under it, until the shape is picked.
 - **Readable far out.** No line is drawn thinner than 1.5 px on screen, and words stay words at every zoom.
+- **Fit and the map** show the drawings too, also one far beside the screens.
+- **Typing** in a shape, words or a table whose text would be smaller than 12 px on the full page eases the wall closer, just enough to read it and with room for the handles (at once with reduced motion). In the rail it always comes to 50% or more.
+- **After a colour or a style is picked** with the mouse or a finger the wall has the keyboard again, so Delete and Ctrl or ⌘+Z work at once. Picked with the keys, focus stays on the button.
 - **Arrows.** From a screen or note to another screen or note it is the canvas's own arrow and follows both. With an end on a drawing or on bare wall it is a drawing: an end on a drawing follows it, an end on a screen stays where it was put.
 - **Asking.** With drawings picked, the ask box shows "Drawing, 2 drawings" and the message names them. Picking a drawing takes the place of a picked screen part.
 - **Undo** takes back whatever came last, a drawing or a moved screen. **Redo** (Ctrl or ⌘+Shift+Z, Ctrl+Y) brings back drawings only. A step made on another wall opens that wall first, so the change is seen. While the drawings are out of sight neither touches them; in Play a sentence says to switch to Edit.
@@ -62,7 +65,7 @@ screens and `layout.json` are not touched. Notes, stickies, sections and the can
 - A save that fails keeps the drawing on the wall and says so, with **Try again**.
 - A `drawings.json` that can't be read leaves the last good drawings on show, read only, and says to ask the agent to fix it.
 - **Your next message** to the agent (comments, an ask, a fix) lists what you changed in the drawings by hand since the last one, beside your other hand edits. Only what was sent is ticked off: what you draw meanwhile goes with the message after. **Continue in chat** carries no list.
-- **In the rail** the tools, their options, the Map button, Find, the message box and an open drawer never cover each other. Find ends above the tools and scrolls; when it steps to a drawing it gets shorter, so the drawing shows under it. The Map button is away while Find or the options are up. In a low panel the options are one line that scrolls sideways, and on a touch screen under 360 px Shapes is under More tools.
+- **In the rail** the tools, their options, the Map button, Find, the message box and an open drawer never cover each other. Find ends above the tools and scrolls; when it steps to a drawing it gets shorter, so the drawing shows under it. The Map button is away while Find or the options are up. While words are typed, a low panel (a tablet with its keyboard up) puts the tools and the Wall row away and moves the wall so the words and their bar stay in sight. In a low panel the options are one line that scrolls sideways, and on a touch screen under 360 px Shapes is under More tools.
 - When the agent changes the drawings a notice says how many, with **Undo** where that is possible. No screen loads again.
 - Drawings from a newer Design Chamber can be looked at, not changed.
 - When the agent removes the text or the table you are typing in, a notice keeps what you typed, with **Put back**. Leaving the canvas puts it back by itself. If there is no room for it the canvas stays open once and says so.

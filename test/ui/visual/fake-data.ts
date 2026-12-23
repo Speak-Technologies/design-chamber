@@ -12,7 +12,7 @@
 //   quarterly-review   no sources yet           churn-analysis  sources but no parts
 //   marketing-spend    the first read fails (Try again reads it)
 //   launch-story       (`seedStory()`) the store-performance parts with a 4-step story, one step with a {{revenue}} number
-//                      in its words (the story and read-aloud scripts come from the query's `view` and `step`)
+//                      in its words and one with a filter of its own (region: EU) (the story and read-aloud scripts come from the query's `view` and `step`)
 // The scenario also opens the page with `?ship=data` (fake-main.ts), since the real registry keeps the type hidden.
 //
 // Adding data (WP-D1e E2): the staged upload (`POST /uploads` with `purpose: 'data-file'`, its chunks and its delete),
@@ -21,7 +21,7 @@
 // brand files) fall through to the fake they belong to.
 
 import { applyDataEdits, parseDataEditOps } from '../../../src/shared/data/edit-ops.ts';
-import { dataAnchorWords, parseDataAnchorInput } from '../../../src/shared/data/anchor.ts';
+import { dataAnchorWords } from '../../../src/shared/data/anchor.ts';
 import type { TypedComment } from '../../../src/shared/artifact-types.ts';
 import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataPreviewBody, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey, SavedRowsResponse } from '../../../src/shared/api.ts';
 import type { ColumnType, DataJson, Dataset, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
@@ -30,12 +30,14 @@ import { typeCell, type Cell } from '../../../src/shared/data/read/table-builder
 import { DEFAULT_VALUE_CONTEXT } from '../../../src/shared/data/read/values.ts';
 import { applySavedOps, parseSavedOps, SAVED_SENTENCES } from '../../../src/shared/data/saved-ops.ts';
 import { DATA_SAVED_ROWS_MAX, DATA_TABLE_PAGE_ROWS } from '../../../src/shared/limits.ts';
+import { NO_DATA, NO_ROWS } from '../../../src/shared/data/query/page.ts';
 import { drawPartPicture, PART_PICTURE_INSET, TEXT_PART_PICTURE } from '../../../src/shared/data/part-picture-svg.ts';
 import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
 import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindingData, type DesignChip } from '../../../src/shared/types.ts';
 import { countFindings, sortFindings, withMessage } from '../../../src/shared/checks.ts';
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { DATA_PREVIEW_ROWS } from '../../../src/shared/limits.ts';
+import { fakeDataComments } from './fake-data-comments.ts';
 import { ServiceError } from './service-error.ts';
 
 type Req = { params: Record<string, string>; query: Record<string, string>; body: unknown };
@@ -56,7 +58,8 @@ export type FakeDataHooks = {
   /** List the sample pages and the one with a story (`launch-story`). */
   seedStory: () => void;
   /** List the regional-sales page, whose query answers from its own 240 orders under the filters it is sent (WP-D2). */
-  seedFilters: () => void;
+  /** `stepRegions` gives each of its two story steps a filter of its own on the region. */
+  seedFilters: (stepRegions?: readonly string[]) => void;
   /** A comment made elsewhere (another window, or before the point it names went away). */
   putComment: (slug: string, anchor: Record<string, unknown>, body: string) => void;
   /** The comments of a page and the words of every message sent about it. */
@@ -67,6 +70,8 @@ export type FakeDataHooks = {
   seedSaved: () => void;
   /** The same page at the 5,000-row limit (saved-full), so Add row says why it is off. */
   seedSavedFull: () => void;
+  /** The same page with 150 rows and a Region filter (saved-many): rows past the first 100, and a filter that hides a new row. */
+  seedSavedMany: () => void;
   /** The agent changes one saved cell behind the window's back, so the window's next write gets a 409. */
   agentEditSaved: (slug: string, dataset: string, rowId: string, column: string, value: RowValue) => void;
   /** Every saved-rows patch and undo this fake answered. */
@@ -334,7 +339,7 @@ const storyDefinition = (): DataJson => ({
   story: [
     { id: 'where-we-are', title: 'Where we are', text: 'The quarter closed strong. Revenue is up on the 90 days before.', parts: ['revenue', 'orders-count'] },
     { id: 'what-drove-it', title: 'What drove it', text: 'Revenue reached {{revenue:money}} on {{orders-count}} orders, led by the web.', parts: ['orders-by-day'] },
-    { id: 'who-buys', title: 'Who buys', text: 'Most customers are on the Pro plan, and the EU brings in the most.', parts: ['plan-mix', 'revenue-by-region'] },
+    { id: 'who-buys', title: 'Who buys', text: 'Most customers are on the Pro plan, and the EU brings in the most.', parts: ['plan-mix', 'revenue-by-region'], filters: { region: 'EU' } },
     { id: 'what-next', title: 'What next', text: 'Signups doubled after the October launch. Keep the launch going.', parts: ['signups-weekly'] },
   ],
 }) as unknown as DataJson;
@@ -643,7 +648,8 @@ const salesAnswer = (body: QueryBody): DataResultsResponse => {
 
 // ---------------------------------------------------------------- saved rows (T11)
 
-const SAVED_DATASET = (): Dataset => ({
+/** `called`: with a date and time column too (the saved-many page). */
+const SAVED_DATASET = (called = false): Dataset => ({
   id: 'targets',
   title: 'Quarter targets',
   columns: [
@@ -653,6 +659,7 @@ const SAVED_DATASET = (): Dataset => ({
     { name: 'status', type: 'text', allowed: ['On track', 'At risk', 'Behind'] },
     { name: 'done', type: 'yesno' },
     { name: 'review', type: 'date' },
+    ...(called ? [{ name: 'called', type: 'datetime' as const }] : []),
   ],
   source: { kind: 'saved' },
 });
@@ -664,16 +671,17 @@ const SAVED_TABLE_COLUMNS: { name: string; label: string; format: ValueFormat }[
   { name: 'done', label: 'Done', format: { type: 'yesno' } },
   { name: 'review', label: 'Review', format: { type: 'date' } },
 ];
-const savedDefinition = (): DataJson =>
+const CALLED_COLUMN: { name: string; label: string; format: ValueFormat } = { name: 'called', label: 'Called', format: { type: 'datetime' } };
+const savedDefinition = (called = false): DataJson =>
   ({
     schema: 'design-chamber/data@1',
-    datasets: [SAVED_DATASET()],
+    datasets: [SAVED_DATASET(called)],
     formulas: [{ id: 'total-target', label: 'Total target', explain: 'Every region target added up.', expr: 'SUM(targets.target)' }],
     parts: [
       { id: 'total-target', kind: 'number', title: 'Total target', value: { formula: 'total-target' } },
       { id: 'regions', kind: 'number', title: 'Regions', value: { expr: 'COUNT(targets)' } },
       { id: 'target-by-region', kind: 'bar', title: 'Target by region', dataset: 'targets', x: { column: 'region' }, y: [{ measure: { expr: 'SUM(target)' }, label: 'Target' }], summary: 'Targets for each region.' },
-      { id: 'targets-table', kind: 'table', title: 'Quarter targets', dataset: 'targets', editable: true, columns: SAVED_TABLE_COLUMNS.map((c) => ({ column: c.name, label: c.label })) },
+      { id: 'targets-table', kind: 'table', title: 'Quarter targets', dataset: 'targets', editable: true, columns: [...SAVED_TABLE_COLUMNS, ...(called ? [CALLED_COLUMN] : [])].map((c) => ({ column: c.name, label: c.label })) },
     ],
     layout: {
       rows: [
@@ -724,6 +732,7 @@ const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {
   approval: 'none',
   certifiedIn: null,
   verified: null,
+  loadedWith: null,
   badValues: 0,
   usedBy: [],
   ...fields,
@@ -788,8 +797,11 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
     return typeof typed === 'symbol' ? null : (typed as RowValue);
   };
   const savedAnswer = (slug: string, body: QueryBody): DataResultsResponse => {
-    const dataset = SAVED_DATASET();
-    const doc = savedFiles.get(savedKey(slug, dataset.id)) ?? { sha: '', rows: [] };
+    const dataset = SAVED_DATASET(slug === 'saved-many');
+    const file = savedFiles.get(savedKey(slug, dataset.id)) ?? { sha: '', rows: [] };
+    // The page's Region filter (`seedSavedMany`), so an added blank row is one the filter hides.
+    const region = body.filters?.region;
+    const doc = typeof region === 'string' && region !== '' ? { sha: file.sha, rows: file.rows.filter((row) => row.values.region === region) } : file;
     const cells = doc.rows.map((row) => dataset.columns.map((column) => savedTyped(Object.hasOwn(row.values, column.name) ? row.values[column.name] : undefined, column)));
     let total = 0;
     const byRegion = new Map<string, number>();
@@ -803,13 +815,27 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       ok('total-target', { kind: 'number', value: Math.round(total * 100) / 100, format: money }),
       ok('regions', { kind: 'number', value: cells.length, format: { type: 'number' } }),
       ok('target-by-region', { kind: 'chart', chart: 'bar', x: { label: 'Region', format: { type: 'text' }, values: [...byRegion.keys()] }, series: [{ name: 'Target', values: [...byRegion.values()] }], y: { label: 'Target', format: money } }),
-      ok('targets-table', { kind: 'table', dataset: 'targets', editable: true, columns: SAVED_TABLE_COLUMNS, rows: doc.rows.slice(0, DATA_TABLE_PAGE_ROWS).map((row, index) => ({ id: row.id, cells: cells[index] ?? [] })), total: cells.length } as never),
+      ok('targets-table', {
+        kind: 'table',
+        dataset: 'targets',
+        editable: true,
+        columns: slug === 'saved-many' ? [...SAVED_TABLE_COLUMNS, CALLED_COLUMN] : SAVED_TABLE_COLUMNS,
+        rows: doc.rows.slice(0, DATA_TABLE_PAGE_ROWS).map((row, index) => ({ id: row.id, cells: cells[index] ?? [] })),
+        total: cells.length,
+        sha: doc.sha,
+        ...(cells.length > DATA_TABLE_PAGE_ROWS ? { rowIds: doc.rows.map((row) => row.id) } : {}),
+      } as never),
     ];
+    // A page with no rows answers as the service does (`needRows` in src/shared/data/query/page.ts): a state, no data.
+    if (cells.length === 0) {
+      const none = file.rows.length === 0 ? ({ state: 'empty', message: NO_DATA } as const) : ({ state: 'no-rows', message: NO_ROWS } as const);
+      results.forEach((result, index) => void (results[index] = { ...result, ...none, data: null }));
+    }
     const wanted = body.parts;
     return {
       results: Array.isArray(wanted) ? results.filter((r) => wanted.includes(r.part)) : results,
       formulas: [{ id: 'total-target', value: Math.round(total * 100) / 100, reason: null }],
-      filterOptions: {},
+      filterOptions: slug === 'saved-many' ? { region: { values: ['EU', 'UK'], more: 0 } } : {},
       readAloud: [],
       rejected: [],
     };
@@ -930,51 +956,11 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   const wait = (): Promise<void> => (hold > 0 ? new Promise((resolve) => setTimeout(resolve, hold)) : Promise.resolve());
 
   // T13: comments on a data page's parts, as the service keeps them, and hand edits to its data.json (route 20).
-  const comments = new Map<string, TypedComment[]>();
-  const commentsOf = (slug: string): TypedComment[] => comments.get(slug) ?? [];
+  const comments = fakeDataComments({ known: (slug) => pages.has(slug), changed: (slug) => deps.emitEvent({ slug, kind: 'comments' }) });
+  const commentsOf = comments.of;
   const sentPrompts: string[] = [];
-  let commentSerial = 0;
-  const commentChanged = (slug: string): void => deps.emitEvent({ slug, kind: 'comments' });
   const commentRoutes: Partial<Record<RouteKey, Handler>> = {
-    'POST /designs/:slug/comments': (req) => {
-      const slug = req.params.slug ?? '';
-      pageOf(slug);
-      const body = req.body as { anchor?: unknown; body?: string };
-      const anchor = parseDataAnchorInput(body.anchor);
-      if (anchor === null) throw new ServiceError('invalid', 'That comment has no place on this page.');
-      commentSerial += 1;
-      const comment: TypedComment = { id: `c_data${String(commentSerial).padStart(4, '0')}`, anchor, body: String(body.body), status: 'open', created: new Date().toISOString(), sentAt: null, sentVersion: null };
-      comments.set(slug, [...commentsOf(slug), comment]);
-      commentChanged(slug);
-      return { comment };
-    },
-    'PATCH /designs/:slug/comments/:id': (req) => {
-      const slug = req.params.slug ?? '';
-      const comment = commentsOf(slug).find((one) => one.id === req.params.id);
-      if (comment === undefined) throw new ServiceError('not-found', 'That comment no longer exists.');
-      const patch = req.body as { body?: string; status?: TypedComment['status'] };
-      if (typeof patch.body === 'string') comment.body = patch.body;
-      if (patch.status !== undefined) comment.status = patch.status;
-      commentChanged(slug);
-      return { comment: { ...comment } };
-    },
-    'DELETE /designs/:slug/comments/:id': (req) => {
-      const slug = req.params.slug ?? '';
-      comments.set(slug, commentsOf(slug).filter((one) => one.id !== req.params.id));
-      commentChanged(slug);
-      return { ok: true };
-    },
-    'POST /designs/:slug/comments/mark-sent': (req) => {
-      const slug = req.params.slug ?? '';
-      const ids = new Set((req.body as { ids?: string[] }).ids ?? []);
-      const changed = commentsOf(slug).filter((one) => ids.has(one.id));
-      for (const comment of changed) {
-        comment.status = 'sent';
-        comment.sentAt = new Date().toISOString();
-      }
-      commentChanged(slug);
-      return { comments: changed };
-    },
+    ...comments.routes,
     'POST /data/:slug/edits': (req) => {
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
@@ -1192,7 +1178,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       if (ops.ops.length === 0) return { sha: doc.sha, rows: doc.rows, undoId: null } satisfies SavedRowsResponse;
       if (typeof body.baseSha !== 'string') throw new ServiceError('bad-request', 'Say which saved rows you saw with "baseSha".');
       if (body.baseSha !== doc.sha) throw new ServiceError('stale', SAVED_SENTENCES.stale);
-      const dataset = SAVED_DATASET();
+      const dataset = SAVED_DATASET(slug === 'saved-many');
       const live = doc.rows.map((row) => row.id);
       const applied = applySavedOps({ dataset, rows: doc.rows, live, ops: ops.ops, now: new Date().toISOString(), newId: newSavedId });
       if (!applied.ok) throw new ServiceError(applied.refusal.code, applied.refusal.message);
@@ -1331,7 +1317,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const slug = req.params.slug ?? '';
       const summary = summaries.get(slug);
       if (summary === undefined) throw new ServiceError('not-found', 'That data page isn’t there any more.');
-      const body = (req.body ?? {}) as { sessionId?: string | null };
+      const body = (req.body ?? {}) as { sessionId?: string | null; projectDirectory?: string };
+      if (body.projectDirectory !== undefined) {
+        const next = { ...summary, projectDirectory: body.projectDirectory };
+        summaries.set(slug, next);
+        deps.updateArtifact(next);
+      }
       if (body.sessionId !== undefined) linkPage(slug, body.sessionId);
       return { design: null, artifact: summaries.get(slug) };
     },
@@ -1442,16 +1433,20 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       hooks.seed();
       if (!pages.has('launch-story')) add('launch-story', 'Launch review', { definition: storyDefinition, results: storeResults });
     },
-    seedFilters: () => {
+    seedFilters: (stepRegions) => {
       if (pages.has('regional-sales')) return;
-      add('regional-sales', 'Regional sales', { definition: salesDefinition, results: () => salesAnswer({}).results, compute: salesAnswer });
+      const stepped = (): DataJson => {
+        const base = salesDefinition();
+        return stepRegions === undefined ? base : { ...base, story: (base.story ?? []).map((step, i) => ({ ...step, filters: { region: stepRegions[i] ?? '' } })) };
+      };
+      add('regional-sales', 'Regional sales', { definition: stepped, results: () => salesAnswer({}).results, compute: salesAnswer });
     },
     seedSaved: () => {
       if (pages.has('quarter-targets')) return;
       savedFiles.set(savedKey('quarter-targets', 'targets'), { sha: `saved-quarter-targets-0`, rows: SAVED_SEED_ROWS() });
       savedShaTick += 1;
       add('quarter-targets', 'Quarter targets', {
-        definition: savedDefinition,
+        definition: () => savedDefinition(),
         results: () => savedAnswer('quarter-targets', {}).results,
         compute: (body) => savedAnswer('quarter-targets', body),
       });
@@ -1462,9 +1457,20 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       savedFiles.set(savedKey('saved-full', 'targets'), { sha: 'saved-saved-full-0', rows });
       savedShaTick += 1;
       add('saved-full', 'All targets', {
-        definition: savedDefinition,
+        definition: () => savedDefinition(),
         results: () => savedAnswer('saved-full', {}).results,
         compute: (body) => savedAnswer('saved-full', body),
+      });
+    },
+    seedSavedMany: () => {
+      if (pages.has('saved-many')) return;
+      const rows = Array.from({ length: 150 }, (_, i) => ({ id: `s_m${i.toString(36).padStart(9, '0')}`, values: { region: i % 3 === 0 ? 'UK' : 'EU', target: 1000 + i, owner: `Owner ${i + 1}`, called: '2026-12-23T10:00:45Z' } as Record<string, RowValue> }));
+      savedFiles.set(savedKey('saved-many', 'targets'), { sha: 'saved-saved-many-0', rows });
+      savedShaTick += 1;
+      add('saved-many', 'Many targets', {
+        definition: () => ({ ...(savedDefinition(true) as unknown as Record<string, unknown>), filters: [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'targets', column: 'region' }], rule: { values: 'column' } }] }) as unknown as DataJson,
+        results: () => savedAnswer('saved-many', {}).results,
+        compute: (body) => savedAnswer('saved-many', body),
       });
     },
     agentEditSaved: (slug, dataset, rowId, column, value) => {
@@ -1473,8 +1479,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       if (doc === undefined) return;
       const row = doc.rows.find((one) => one.id === rowId);
       if (row === undefined) return;
-      row.values[column] = value;
-      doc.sha = nextSavedSha(slug);
+      // A new file, as the agent's write is: answers already sent keep the rows they had.
+      savedFiles.set(key, { sha: nextSavedSha(slug), rows: doc.rows.map((one) => (one === row ? { id: one.id, values: { ...one.values, [column]: value } } : one)) });
     },
     savedLog: () => ({ patches: savedLog.patches.map((one) => ({ ...one })), undos: [...savedLog.undos] }),
     lastQuery: () => lastQueryBody,

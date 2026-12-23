@@ -157,6 +157,10 @@ export const keyboardLift = (bottom: number, viewport: number, keyboard: number,
 /** The board as the user can see it: its size and what the bars floating over it cover on each side, px. */
 export type RevealArea = { w: number; h: number; top: number; right: number; bottom: number; left: number };
 
+/** The zoom typing starts at or above: the surface's own least, and close enough that text of `size` (world px) shows at `minTextPx`, never past 100%. */
+export const readableScale = (ask: { minScale: number; minTextPx?: number }, size: number): number =>
+  Math.max(ask.minScale, ask.minTextPx === undefined || size <= 0 ? 0 : Math.min(1, ask.minTextPx / size));
+
 /** How far a revealed field stays from the edge of the clear area, px. */
 const REVEAL_MARGIN = 8;
 
@@ -186,6 +190,19 @@ export const revealCamera = (camera: Camera, box: Box, area: RevealArea, minScal
 };
 
 /**
+ * What `revealCamera` brings into the clear at `scale` for a field that starts typing: the whole item it is in, with
+ * `edge` px round it for the handles and dots beside it, or the field alone when the item is too big for the clear area.
+ */
+export const revealTarget = (field: Box, item: Box | null, area: RevealArea, scale: number, room: number, edge: number): Box => {
+  if (item === null || edge <= 0) return field;
+  const wide = item.w * scale + 2 * (edge + REVEAL_MARGIN);
+  const high = item.h * scale + room + edge + 2 * REVEAL_MARGIN;
+  if (wide > area.w - area.left - area.right || high > area.h - area.top - area.bottom) return field;
+  const side = edge / scale;
+  return { x: item.x - side, y: item.y, w: item.w + side * 2, h: item.h + side };
+};
+
+/**
  * The keyboard's height: what the host reports (`ready.device.keyboard`), or what the visual viewport lost to it,
  * whichever is larger. Never negative.
  */
@@ -195,12 +212,14 @@ export const keyboardHeight = (host: number, innerHeight: number, visual: { heig
 };
 
 /**
- * Where the formatting bar goes, px in the layer: above the item (clear of its rotate handle), else below it, held
- * inside the layer. `item` is the item's box on screen, px in the layer.
+ * Where the formatting bar goes, px in the layer: above the item (clear of its rotate handle), else below it, else
+ * close above it (a low rail has no room for more), held inside the layer. `item` is the item's box on screen, px in the layer.
  */
 export const barPlace = (item: { top: number; bottom: number; left: number }, bar: { w: number; h: number }, layer: { w: number; h: number }, clearance: number): { x: number; y: number } => {
   const above = item.top - clearance - bar.h;
-  const y = above >= 4 ? above : Math.min(layer.h - bar.h - 4, item.bottom + 8);
+  const close = item.top - 8 - bar.h;
+  const lowest = layer.h - bar.h - 4;
+  const y = above >= 4 ? above : item.bottom + 8 > lowest && close >= 4 ? close : Math.min(lowest, item.bottom + 8);
   const x = Math.max(4, Math.min(layer.w - bar.w - 4, item.left));
   return { x: Math.round(x), y: Math.round(Math.max(4, y)) };
 };

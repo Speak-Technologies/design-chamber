@@ -103,7 +103,7 @@ export const openAddSource = (options: AddSourceOptions): { close: () => void } 
   const chooseStep = (): void => {
     enter('Add a source');
     sheet.body.replaceChildren(
-      choice('document', 'A file', 'CSV, TSV or JSON', 'Stays on your computer', false, () => {
+      choice('document', 'A file', 'CSV, TSV, JSON or XLSX', 'Stays on your computer', false, () => {
         sheet.close();
         options.onAddFile();
       }),

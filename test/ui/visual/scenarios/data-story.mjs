@@ -97,7 +97,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         const targets = await p.guest('return [...doc.querySelectorAll(".dc-story-nav button")].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })');
         check(targets.every(([w, h]) => w >= 44 && h >= 44), `${tag}: Previous and Next are 44 px or more (${JSON.stringify(targets)})`);
         check(await p.guest('return doc.querySelector(".dc-story-nav button").disabled === true'), `${tag}: Previous is off on the first step`);
-        check(await p.guest('return !doc.querySelector(".dc-story .dc-data-filter") && (doc.querySelector(".dc-data-chips")?.hidden ?? true)'), `${tag}: no step filter chips`);
+        check(await p.guest('return !doc.querySelector(".dc-story-step[data-step=\\"0\\"] .dc-data-filter") && doc.querySelectorAll(".dc-story-step[data-step=\\"2\\"] .dc-data-filter").length === 1'), `${tag}: only the step with its own filter has a chip`);
         // The second step's numbers are worked out by the service: no {{ }} left on screen.
         await checkSoon(async () => !String(await wordsOf(p, 1)).includes('{{') && String(await wordsOf(p, 1)).includes('1,284,312'), `${tag}: the numbers in step 2's words are filled in (${await wordsOf(p, 1)})`, 6000);
         await noSideways(p, tag);

@@ -11,6 +11,7 @@
 
 import { sha256Hex } from '../../shared/agent/ownership.ts';
 import type { ApiErrorCode, ApprovalView, DataApprovalsResponse, DataPageResponse, DatasetStatus, DatasetView, RefreshResponse, RefreshRunState, RefreshRunView, RefreshSkipReason } from '../../shared/api.ts';
+import { PROJECT_MOVED } from '../../shared/data/project-link.ts';
 import type { DataId, LiveSource } from '../../shared/data/types.ts';
 import { DATA_AGENT_WAIT_MS } from '../../shared/limits.ts';
 import type { DataChangeReason } from '../../shared/types.ts';
@@ -19,8 +20,11 @@ export const FAKE_LIVE_SENTENCES = {
   hashChanged: 'The query changed while you were reviewing it. Review it again.',
   gone: "That source isn't on this page any more.",
   heldGone: 'There are no held rows for this source any more.',
+  heldNewer: 'Newer rows arrived while you were reviewing these. Review them again.',
+  heldApprovalChanged: "This source's approval changed while you were reviewing the rows. Review them again.",
   runGone: 'Design Chamber restarted while refreshing. Refresh again.',
   busy: 'The refresh chat is busy. Try again when it finishes.',
+  projectMoved: PROJECT_MOVED,
   previewAgain: 'That address changed since its preview. Preview it again.',
 } as const;
 
@@ -86,6 +90,7 @@ export const liveDataset = (status: DatasetStatus, over: Partial<DatasetView> & 
     approval: status === 'declined' ? 'declined' : status === 'not-approved' || status === 'query-changed' ? 'none' : 'approved',
     certifiedIn: null,
     verified: null,
+    loadedWith: loaded ? (web ? [] : [{ name: 'since', value: '2026-10-01', changed: false }]) : null,
     badValues: 0,
     usedBy: [],
     ...over,
@@ -109,6 +114,8 @@ export const liveApproval = (state: ApprovalView['state'], over: Partial<Approva
     params: web ? [] : [{ name: 'since', type: 'date', min: '2026-01-01', default: '2026-10-01' }],
     expectedColumns: ['region', 'revenue'],
     state,
+    project: '/home/you/shop',
+    projectAsk: null,
     looksLikeWrite: false,
     isToolOrScript: false,
     loopback: null,
@@ -193,6 +200,8 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
   const iso = (at = now()): string => new Date(at).toISOString();
   let runCounter = 0;
   let stagedCounter = 0;
+  /** The values a run was asked with, by run id: what its rows are then loaded with. */
+  const askedWith = new Map<string, Record<string, string | number>>();
 
   const pageOf = (slug: string | undefined): { slug: string; page: FakeLivePage } => {
     const name = slug ?? '';
@@ -213,7 +222,8 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
     if (page === undefined || entry === undefined || settled(entry.state)) return;
     entry.state = state;
     entry.message = message ?? RUN_MESSAGE[state];
-    if (state === 'done') setStatus(page, dataset, 'fresh', { acceptedAt: iso() });
+    const loadedWith = Object.entries(askedWith.get(runId) ?? {}).map(([name, value]) => ({ name, value, changed: true }));
+    if (state === 'done') setStatus(page, dataset, 'fresh', { acceptedAt: iso(), loadedWith });
     else if (state === 'failed') setStatus(page, dataset, 'failed', { reason: entry.message });
     else if (state === 'held') setStatus(page, dataset, 'held');
     else if (state === 'cancelled') setStatus(page, dataset, before.get(`${slug} ${dataset}`) ?? 'stale');
@@ -274,10 +284,11 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
         const view = page.approvals.get(String(one.dataset)) ?? deps.fail('not-found', FAKE_LIVE_SENTENCES.gone);
         if (view.hash !== one.hash) return deps.fail('conflict', FAKE_LIVE_SENTENCES.hashChanged);
         if (view.refused !== null && one.decision === 'approve') return deps.fail('invalid', view.refused);
+        if (one.decision === 'approve' && view.kind === 'agent' && view.project !== body.project) return deps.fail('conflict', FAKE_LIVE_SENTENCES.projectMoved);
         return { view, approve: one.decision === 'approve' };
       });
       for (const { view, approve } of known) {
-        page.approvals.set(view.dataset, { ...view, state: approve ? 'approved' : 'declined' });
+        page.approvals.set(view.dataset, { ...view, state: approve ? 'approved' : 'declined', projectAsk: null });
         const loaded = page.datasets.get(view.dataset)?.acceptedAt != null;
         setStatus(page, view.dataset, !approve ? 'declined' : loaded ? 'stale' : 'never-loaded', { approval: approve ? 'approved' : 'declined' });
       }
@@ -305,8 +316,12 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
       if (view === undefined || view.held === null) return deps.fail('not-found', FAKE_LIVE_SENTENCES.heldGone);
       if (view.held.hash !== body.hash) return deps.fail('conflict', FAKE_LIVE_SENTENCES.hashChanged);
       if (body.decision !== 'approve' && body.decision !== 'discard') return deps.fail('bad-request', 'Use the held rows or discard them.');
-      // Using the rows approves their query too only when it is the one the page has now.
-      const approves = body.decision === 'approve' && view.held.hash === view.hash;
+      if (view.held.at !== body.at) return deps.fail('conflict', FAKE_LIVE_SENTENCES.heldNewer);
+      // Using the rows approves their query too only when it is the one the page has now and the review said so.
+      const approves = body.decision === 'approve' && view.held.hash === view.hash && view.state !== 'approved';
+      if (body.decision === 'approve' && view.hash !== body.pageHash) return deps.fail('conflict', FAKE_LIVE_SENTENCES.hashChanged);
+      if (body.decision === 'approve' && approves !== body.approves) return deps.fail('conflict', FAKE_LIVE_SENTENCES.heldApprovalChanged);
+      if (approves && view.project !== body.project) return deps.fail('conflict', FAKE_LIVE_SENTENCES.projectMoved);
       const state = approves ? 'approved' : view.state;
       page.approvals.set(view.dataset, { ...view, state, held: null });
       const status: DatasetStatus = state === 'approved' ? (body.decision === 'approve' ? 'fresh' : 'stale') : state === 'declined' ? 'declined' : state === 'changed' ? 'query-changed' : 'not-approved';
@@ -329,6 +344,8 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
       }
       const had = page.runs.length;
       skipped.push(...startRuns(slug, page, asked));
+      // Safe: the window sends strings and numbers (`RefreshBody.params`).
+      if (isRec(body.params)) for (const run of page.runs.slice(0, page.runs.length - had)) askedWith.set(run.id, body.params as Record<string, string | number>);
       if (page.runs.length > had) deps.changed(slug, 'runs');
       return { runs: page.runs, skipped };
     },

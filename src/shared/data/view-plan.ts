@@ -23,6 +23,7 @@ import {
   DATA_SUMMARY_MAX,
   DATA_TEXT_MAX,
 } from '../limits.ts';
+import { loadedText, type LoadedValue } from './loaded-with.ts';
 import { chartShape } from './scene/charts.ts';
 import { donutShape } from './scene/donut.ts';
 import { TABLE } from './scene/table.ts';
@@ -61,6 +62,11 @@ export const DATA_VIEW_METRICS = Object.freeze({
    * result is known it holds that many rows, at least `minRows` and at most `rows` (it scrolls inside past them).
    */
   table: Object.freeze({ head: TABLE.headerH, row: TABLE.rowH, footer: TABLE.footerH, rows: 12, minRows: 3 }),
+  /**
+   * An editable table on a finger-sized page: its cells and its header (with Add row) are `--dc-touch` tall, so the
+   * plan gives it that many rows instead (still at most 8, so the card stays a card).
+   */
+  savedTouch: Object.freeze({ row: 45, title: 44, rows: 8 }),
   text: Object.freeze({
     /** The estimator's average advance of one character, in em, for wrapping text before it is drawn. */
     advance: 0.52,
@@ -83,6 +89,8 @@ export type PlanDataViewInput = {
   definition: unknown;
   /** The query's results; `null` while they load. */
   results: readonly PartResult[] | null;
+  /** What each source's rows were loaded with (a page answer's `datasets`): the header says it when it isn't the usual. */
+  datasets?: readonly { id: string; loadedWith?: readonly LoadedValue[] | null }[];
   /** CSS px of the area the page is drawn in. */
   width: number;
   /** Default the dashboard. */
@@ -91,6 +99,8 @@ export type PlanDataViewInput = {
   locale?: string;
   /** IANA; an invalid one falls back to UTC. */
   timeZone?: string;
+  /** A finger-sized page (coarse pointer): editable tables plan with touch-sized rows. */
+  touch?: boolean;
 };
 
 export type PlanPartKind = 'number' | 'line' | 'area' | 'bar' | 'scatter' | 'combo' | 'donut' | 'table' | 'text' | 'unknown';
@@ -166,7 +176,7 @@ export type ViewPlan = {
     title: string;
     viewName: string;
     filters: { id: string; label: string; value: string }[];
-    /** The newest of the parts' times: the page is as fresh as its freshest data; an older part says its own. */
+    /** The oldest of the parts' times, so the page never promises newer numbers than a card shows; a newer part says its own. */
     asOf: string | null;
     staleChip: string | null;
     story: { step: number; of: number; title: string | null; text: string } | null;
@@ -348,8 +358,13 @@ const chipValue = (value: unknown): string => {
   return 'All';
 };
 
-/** The header's chips: each filter at its default. A story step's own filters are not used (Phase 5). */
-const readChips = (filters: unknown): ViewPlan['header']['filters'] => {
+/**
+ * The header's chips: each filter at its default, or at the value its source was really loaded with, then the values
+ * loaded that no filter names. A story step's own filters aren't read here: a caller puts them in as the defaults
+ * (`planSaying` in step-filters.ts).
+ */
+const readChips = (filters: unknown, datasets: unknown, loaded: NonNullable<PlanDataViewInput['datasets']>): ViewPlan['header']['filters'] => {
+  const changed = new Map<string, LoadedValue & { id: string }>(loaded.flatMap(({ id, loadedWith }) => (loadedWith ?? []).filter((one) => one.changed).map((one) => [`${id}:${one.name}`, { id, ...one }] as const)));
   const out: ViewPlan['header']['filters'] = [];
   const seen = new Set<string>();
   const list = listOf(filters);
@@ -358,7 +373,14 @@ const readChips = (filters: unknown): ViewPlan['header']['filters'] => {
     const raw = list[i];
     if (!isObject(raw) || typeof raw.id !== 'string' || !DATA_ID_PATTERN.test(raw.id) || seen.has(raw.id)) continue;
     seen.add(raw.id);
-    out.push({ id: raw.id, label: oneLine(raw.label, DATA_LABEL_MAX) || raw.id, value: chipValue(raw.default) });
+    const asks = isObject(raw.asksSource) && typeof raw.asksSource.dataset === 'string' && typeof raw.asksSource.param === 'string' ? `${raw.asksSource.dataset}:${raw.asksSource.param}` : '';
+    const now = changed.get(asks);
+    changed.delete(asks);
+    out.push({ id: raw.id, label: oneLine(raw.label, DATA_LABEL_MAX) || raw.id, value: now === undefined ? chipValue(raw.default) : loadedText(now.value) });
+  }
+  for (const [key, { id, name, value }] of [...changed].slice(0, DATA_FILTERS_MAX)) {
+    const title = oneLine(listOf(datasets).find((one): one is Loose => isObject(one) && one.id === id)?.title, DATA_LABEL_MAX) || id;
+    out.push({ id: key, label: `${title}, ${name}`, value: loadedText(value) });
   }
   return out;
 };
@@ -388,7 +410,7 @@ const tableRowsOf = (data: unknown): { rows: number; footer: boolean } => {
  * loading and error keep the shape they had. Once a result is known, a chart is as tall as `chartShape` says its
  * drawing needs (never under its usual height) and a table as tall as its rows.
  */
-const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow: boolean, result: ReadResult | null | undefined, format: { locale?: string; timeZone?: string }): number => {
+const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow: boolean, result: ReadResult | null | undefined, format: { locale?: string; timeZone?: string }, touch: boolean): number => {
   const { card } = DATA_VIEW_METRICS;
   switch (kind) {
     case 'number':
@@ -402,13 +424,18 @@ const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow:
       return Math.max(base, card.padding * 2 + card.title + Math.ceil(need));
     }
     case 'table': {
-      const { table } = DATA_VIEW_METRICS;
+      const { table, savedTouch } = DATA_VIEW_METRICS;
       if (result === undefined) return card.padding * 2 + card.title + table.head + table.rows * table.row;
-      const got = tableRowsOf(result?.state === 'ok' ? result.data : null);
-      const rows = Math.min(table.rows, Math.max(table.minRows, got.rows));
+      const data = result?.state === 'ok' ? result.data : null;
+      const saved = touch && isObject(data) && data.editable === true;
+      const rowH = saved ? savedTouch.row : table.row;
+      const titleH = saved ? savedTouch.title : card.title;
+      const most = saved ? savedTouch.rows : table.rows;
+      const got = tableRowsOf(data);
+      const rows = Math.min(most, Math.max(table.minRows, got.rows));
       // The "N of M rows" line is drawn under the last row: room for it when every row is shown.
-      const footer = got.footer && got.rows <= table.rows ? table.footer : 0;
-      return card.padding * 2 + card.title + table.head + rows * table.row + footer;
+      const footer = got.footer && got.rows <= most ? table.footer : 0;
+      return card.padding * 2 + titleH + table.head + rows * rowH + footer;
     }
     case 'text': {
       const style = DATA_VIEW_METRICS.text[part.textStyle ?? 'body'];
@@ -572,7 +599,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     lastSource = slot.source;
     const boxWidth = floor2(trackWidth * span + gap * (span - 1));
     const result = results === null ? undefined : (results.get(slot.part.id) ?? null);
-    placed.push({ slot, kind, col, span, row: rowSources.length - 1, width: boxWidth, natural: naturalHeight(slot.part, kind, boxWidth, narrow, result, { locale: input.locale, timeZone: input.timeZone }) });
+    placed.push({ slot, kind, col, span, row: rowSources.length - 1, width: boxWidth, natural: naturalHeight(slot.part, kind, boxWidth, narrow, result, { locale: input.locale, timeZone: input.timeZone }, input.touch === true) });
     col += span;
   }
 
@@ -588,7 +615,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
 
   // Cards.
   const { card } = DATA_VIEW_METRICS;
-  let newest: number | null = null;
+  let oldest: number | null = null;
   let anyStale = false;
   const planned: PlannedPart[] = placed.map((entry) => {
     const { part } = entry.slot;
@@ -611,7 +638,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     }
     const stale = result?.stale === true;
     const at = result?.asOf ?? null;
-    if (at !== null && (newest === null || at > newest)) newest = at;
+    if (at !== null && (oldest === null || at < oldest)) oldest = at;
     if (stale) anyStale = true;
     const boxHeight = row?.height ?? entry.natural;
     const titled = entry.kind !== 'text';
@@ -669,8 +696,8 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     header: {
       title: oneLine(input.title, DATA_LABEL_MAX) || 'Untitled data page',
       viewName,
-      filters: readChips(definition.filters),
-      asOf: newest === null ? null : asOfText(format, newest),
+      filters: readChips(definition.filters, definition.datasets, input.datasets ?? []),
+      asOf: oldest === null ? null : asOfText(format, oldest),
       staleChip: anyStale ? 'Stale' : null,
       story,
     },

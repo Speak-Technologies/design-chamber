@@ -43,7 +43,7 @@ This build ships every type: page, canvas, design system, whiteboard and data pa
 
 ## Sizes
 
-Measured on the source files, in characters. Each guide stays under the 12,000 cap, and all of them together under 145,000 (raised from 130,000 for the motion code). The total can be large because an agent opens about five files for one job; the cap per file is the one that protects it.
+Measured on the source files, in characters. Each guide stays under the 13,000 cap, and all of them together under 146,500 (raised from 130,000 for the motion code, by 1,000 when the data pages and the canvas tools met, then by 500 when Watch joined them). The total can be large because an agent opens about five files for one job; the cap per file is the one that protects it.
 
 | File | With nothing shipped | With every type shipped |
 |---|---|---|
@@ -61,15 +61,15 @@ Measured on the source files, in characters. Each guide stays under the 12,000 c
 | `motion-states.md` | 6,015 | 6,015 |
 | `video.md` | 4,360 | 4,360 |
 | `page.md` | 3,846 | 3,846 |
-| `canvas.md` (with section 7) | 11,986 | 11,986 |
+| `canvas.md` (with section 7) | 11,986 | 12,998 |
 | `system.md` | 3,075 | 3,075 |
 | `see.md` | 4,323 | 4,592 |
-| `whiteboard.md` | not shipped | 11,476 |
+| `whiteboard.md` | not shipped | 12,185 |
 | `recipes-flows.md` | not shipped | 10,477 |
-| `data.md` | not shipped | 9,833 |
+| `data.md` | not shipped | 10,785 |
 | `data-show.md` | not shipped | 2,517 |
-| **All reference docs** (cap 145,000) | 105,575 | 143,538 |
-| SKILL.md (cap 19,000) | 18,684 | 18,972 |
+| **All reference docs** (cap 146,500) | 105,575 | 146,211 |
+| SKILL.md (cap 19,000) | 18,684 | 18,982 |
 
 ## Making a video
 

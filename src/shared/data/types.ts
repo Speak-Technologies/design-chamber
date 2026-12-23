@@ -75,7 +75,7 @@ export type LiveSource = Extract<Source, { kind: 'web' | 'agent' }>;
  * The source kinds this build ships. `web` joins with WP-D4 and `agent` with WP-D5 (both Phase 5, moved from Phase 4 on 2026-12-21); until then the guide's
  * `[data-web]` and `[data-agent]` lines of `rules/reference/data.md` are filtered out (§12.1).
  */
-export const DATA_SOURCE_KINDS_SHIPPED: readonly SourceKind[] = Object.freeze(['file', 'saved', 'calc']);
+export const DATA_SOURCE_KINDS_SHIPPED: readonly SourceKind[] = Object.freeze(['file', 'saved', 'calc', 'web', 'agent']);
 
 export type Dataset = { id: DataId; title: string; description?: string; columns: Column[]; source: Source };
 
@@ -212,10 +212,17 @@ export type DataLive = {
    */
   seq: number;
   settings: { cacheAge: CacheAge | null; cacheAgeBySource: Record<DataId, CacheAge>; refreshOnOpen: boolean };
-  /** `canonical` is the approved text, each parameter's default included (`canonicalSource`), and `hash` its sha256. */
-  approvals: Record<DataId, { decision: 'approved' | 'declined'; hash: string; canonical: string; at: IsoDate; loopback: { host: string; port: number } | null }>;
-  /** `read`: how the user had this source's answer read, absent when nothing was chosen. */
-  rows: Record<DataId, { sha256: string; acceptedAt: IsoDate; by: 'web' | 'agent'; hash: string | null; run: string | null; startedBy: string | null; verified: string | null; count: number; read?: ReadOptions }>;
+  /**
+   * `canonical` is the approved text, each parameter's default included (`canonicalSource`), and `hash` its sha256.
+   * `project`: the folder an approved query's refresh chat runs in, null when the page had none; absent on a web address, a
+   * declined source and an approval from before it was kept, which asks again.
+   */
+  approvals: Record<DataId, { decision: 'approved' | 'declined'; hash: string; canonical: string; at: IsoDate; loopback: { host: string; port: number } | null; project?: string | null }>;
+  /**
+   * `read`: how the user had this source's answer read, absent when nothing was chosen. `params`: every parameter value the
+   * rows were loaded with, defaults included; absent when they never said, or were kept by an older build.
+   */
+  rows: Record<DataId, { sha256: string; acceptedAt: IsoDate; by: 'web' | 'agent'; hash: string | null; run: string | null; startedBy: string | null; verified: string | null; count: number; read?: ReadOptions; params?: Record<string, string | number> }>;
   held: Record<DataId, { hash: string; canonical: string; reason: 'changed-query' | 'declined' | 'params'; at: IsoDate; count: number }>;
   /** ≤ `DATA_HISTORY_MAX`, newest first, never a value, a query or an address. */
   history: {
@@ -225,7 +232,8 @@ export type DataLive = {
     by: 'click' | 'open' | 'approve' | 'agent' | 'scheduled-task';
     result?: string;
   }[];
-  refreshChat: { sessionId: string; startedAt: IsoDate } | null;
+  /** `project`: where it runs. The page's refreshes use it only while that is the page's project. */
+  refreshChat: { sessionId: string; startedAt: IsoDate; project?: string } | null;
   /** The one-time "rows are saved in this folder" notice. */
   noticeShown: boolean;
   mac: string;

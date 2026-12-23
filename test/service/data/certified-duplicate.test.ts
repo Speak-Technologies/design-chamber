@@ -66,7 +66,7 @@ const certifiedIn = async (r: DataRig): Promise<string | null | undefined> => (a
 const stateIn = async (r: DataRig, slug = SLUG): Promise<string | undefined> => ((await r.call('GET', `/data/${slug}/approvals`)).json as DataApprovalsResponse).approvals[0]?.state;
 const approve = async (r: DataRig): Promise<void> => {
   const list = (await r.call('GET', `/data/${SLUG}/approvals`)).json as DataApprovalsResponse;
-  const answer = await r.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'orders', hash: list.approvals[0]?.hash, decision: 'approve' }], refreshNow: false, agent: null });
+  const answer = await r.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'orders', hash: list.approvals[0]?.hash, decision: 'approve' }], refreshNow: false, agent: null, project: list.approvals[0]?.project });
   assert.equal(answer.status, 200, answer.text);
 };
 
@@ -96,7 +96,7 @@ test('certified: any change drops the label, and a missing folder says nothing',
   await rm(path.join(made.dir, '.design-chamber'), { recursive: true });
   const view = await page(r);
   assert.equal(view.datasets[0]?.certifiedIn, null);
-  assert.deepEqual(view.warnings.map((warning) => warning.code), ['data-source-not-shipped']);
+  assert.deepEqual(view.warnings, []);
 });
 
 test('certified: links are not followed, big files and files past 200 are not read, and nothing inside the designs folder counts', async (t) => {
@@ -132,7 +132,7 @@ const full = async (t: TestContext) => {
   await approve(r);
   const deps = { keyFile: r.keyFile, now: Date.now, log: r.ctx.log };
   const hash = ((await r.call('GET', `/data/${SLUG}/approvals`)).json as DataApprovalsResponse).approvals[0]?.hash ?? null;
-  await acceptRows(deps, { slug: SLUG, dir: r.dir }, 'orders', TABLE, { by: 'agent', hash, run: null, startedBy: null, verified: null, history: 'agent' });
+  await acceptRows(deps, { slug: SLUG, dir: r.dir }, 'orders', TABLE, { by: 'agent', hash, run: null, startedBy: null, verified: null, history: 'agent', params: { since: '2026-11-01' } });
   await updateLive(deps, SLUG, r.dir, 'chat', (draft) => {
     draft.refreshChat = { sessionId: 'chat-refresh', startedAt: '2026-12-01T10:00:00.000Z' };
     draft.settings.refreshOnOpen = true;
@@ -174,7 +174,7 @@ test('duplicate: the copy holds the data and no approval, comment, version, inco
   assert.equal(view.datasets[0]?.rows, 1);
   assert.equal(view.datasets[0]?.status, 'not-approved');
   assert.equal(view.settings.refreshOnOpen, false);
-  assert.deepEqual(view.warnings.map((warning) => warning.code), ['data-source-not-shipped']);
+  assert.deepEqual(view.warnings, []);
   assert.equal(await stateIn(r, slug), 'pending');
   const live = await liveOf(r, slug);
   assert.deepEqual({ ...live.approvals }, {});
@@ -193,9 +193,11 @@ test('duplicate: kept approvals are signed for the new name, and a second copy g
   const view = await page(r, slug);
   assert.equal(view.datasets[0]?.status, 'fresh');
   assert.equal(view.settings.refreshOnOpen, true);
+  assert.deepEqual(view.datasets[0]?.loadedWith, [{ name: 'since', value: '2026-11-01', changed: true }]);
   assert.notEqual((await liveOf(r, slug)).mac, (await liveOf(r, SLUG)).mac);
   assert.equal(await duplicate(r, { title: 'Sales copy', keepApprovals: false }), 'sales-copy-2');
   assert.equal(await stateIn(r, 'sales-copy-2'), 'pending');
+  assert.deepEqual((await page(r, 'sales-copy-2')).datasets[0]?.loadedWith, view.datasets[0]?.loadedWith);
   assert.equal(await stateIn(r), 'approved');
 });
 

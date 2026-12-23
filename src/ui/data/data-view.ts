@@ -46,18 +46,19 @@ import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
 import { addedLine, lostRuns, pageChip, RESTARTED_LINE, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
 import { openDuplicateSheet } from './duplicate-sheet.ts';
-import { DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, parseDataExportId, type DataExportInput } from '../model/data-export-model.ts';
+import { DATA_EXPORT_FILTERED_ID, DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, dataExportScopeEntries, dataExportScopeNotes, exportTakesFilters, parseDataExportId, type DataExportChoice, type DataExportInput } from '../model/data-export-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
 import { dragCarriesData, filesOf } from './data-new.ts';
 import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, refreshOnOpen, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
-import { formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, valueFormulaOf } from '../model/data-filters-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partActionFor, partName, partLink, sourceNeedsAttention, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { chipsInUse, chipsOf, columnIndexOf, filterDefsOf, filtersSentence, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, stepChipsOf, valueFormulaOf, wholePageFilters, type FilterChip, type FilterOptions } from '../model/data-filters-model.ts';
 import { mountFilters } from './filters-bar.ts';
 import { openFormulaCard, type FormulaCard } from './formula-card.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
+import { stepOwnFilters } from '../../shared/data/step-filters.ts';
 import type { ColumnType, FilterValue, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
 import type { ItemLink } from '../../guest/flows.ts';
@@ -65,13 +66,13 @@ import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
 import { createSavedTable, type SavedTableView } from './saved-table.ts';
-import { editableTableOf } from '../model/data-saved-model.ts';
+import { editableTableOf, emptyEditableTableOf } from '../model/data-saved-model.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-trace-model.ts';
 import { omittedNote } from '../../shared/data/view-html.ts';
 import { whenIdle } from './idle.ts';
 import { presentReason, presentSlidesOf } from '../model/data-present-model.ts';
-import { NO_STORY_ASK, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName } from '../model/data-story-model.ts';
+import { NO_STORY_ASK, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName, type StoryStepRef } from '../model/data-story-model.ts';
 import { isReading, type ScriptItem } from '../model/read-aloud-model.ts';
 import { mountDataPresent, type DataPresent } from './data-present.ts';
 import { createPartEditor } from './part-menu.ts';
@@ -386,7 +387,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   /** The sheets this view opened: closed with it, so nothing they started acts after the page has gone. */
   let rowsSheet: { close: () => void } | null = null;
   let addSheet: { close: () => void } | null = null;
-  const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string, partId: string): void => {
+  const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string, partId: string, under: Record<string, FilterValue> = filters.body()): void => {
     rowsSheet = openRowsSheet(root, {
       title: heading,
       subtitle: filters.clicked() ? `${subtitle} · ${CLICKS_NOT_COUNTED}` : subtitle,
@@ -397,7 +398,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       timeZone,
       source: {
         cap: ref !== null ? DATA_SHOW_ROWS_MAX : null,
-        load: (offset, limit) => client.call('POST /data/:slug/rows', { params: { slug }, body: { ...(ref !== null ? { ref } : {}), ...(dataset !== null ? { dataset } : {}), filters: filters.body(), offset, limit } }),
+        load: (offset, limit) => client.call('POST /data/:slug/rows', { params: { slug }, body: { ...(ref !== null ? { ref } : {}), ...(dataset !== null ? { dataset } : {}), filters: under, offset, limit } }),
       },
     });
   };
@@ -410,6 +411,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const openTrace = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart): void => {
     trace?.close();
     const ref = mark.ref;
+    const under = filtersAt(button);
     traceOn = { partId: part.id, ref: markRefKey(ref) };
     // The number says its card is open (and keeps a tint) until the card closes.
     button.setAttribute('aria-haspopup', 'dialog');
@@ -420,11 +422,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       layout,
       locale: locale(),
       markLabel: mark.label,
-      load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: filters.body() } }),
+      load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: under } }),
       ...(filters.clicked() ? { note: CLICKS_NOT_COUNTED } : {}),
       onShowRows: (view) => {
         trace?.close();
-        rowsFor(ref, null, `Rows behind ${view.shown}`, `${partName(part)} · ${view.dataset}`, part.id);
+        rowsFor(ref, null, `Rows behind ${view.shown}`, `${partName(part)} · ${view.dataset}`, part.id, under);
       },
       onClosed: () => {
         (trace?.anchor() ?? button).setAttribute('aria-expanded', 'false');
@@ -470,10 +472,10 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     if (now === null || now === doc.body || !now.isConnected) (marksOf(partId).find((b) => b.tabIndex === 0) ?? header.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   };
 
-  const showPartRows = (part: PlannedPart): void => {
+  const showPartRows = (part: PlannedPart, anchor?: Element): void => {
     const dataset = datasetOfPart(page?.definition, part.id);
     const ref: TraceRef | null = dataset === null ? { part: part.id, slot: 'value', key: {} } : null;
-    rowsFor(ref, dataset, `Rows of ${partName(part)}`, partName(part), part.id);
+    rowsFor(ref, dataset, `Rows of ${partName(part)}`, partName(part), part.id, anchor === undefined ? filters.body() : filtersAt(anchor));
   };
 
   const onLink = (href: string): void => {
@@ -523,7 +525,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
    */
   const onMark = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart, how: 'press' | 'menu'): void => {
     watch?.touch(part.id);
-    const targets = filters.targetsOf(mark.ref, mark.value);
+    // A step with filters of its own is held as the agent set it: a press there traces.
+    const targets = button.closest('.dc-story-step[data-filtered]') === null ? filters.targetsOf(mark.ref, mark.value) : [];
     // Comments are pinned on the dashboard only; the Story view's numbers trace and filter as before.
     const canComment = !showingStory;
     if (targets.length === 0 && !(how === 'menu' && canComment)) {
@@ -550,7 +553,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
           if (target !== undefined) filters.toggle(target);
         } else if (id === 'trace') openTrace(button, mark, part);
         else if (id === 'comment') pins.compose(part, mark);
-        else showPointRows(mark, part);
+        else showPointRows(mark, part, filtersAt(button));
       },
     );
   };
@@ -559,7 +562,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const target = filters.targetsOf(mark.ref, mark.value)[0];
     return target === undefined ? null : filters.menuLabel(target);
   };
-  const showPointRows = (mark: SceneMark, part: PlannedPart): void => rowsFor(mark.ref, null, `Rows behind ${mark.value}`, `${partName(part)} · ${mark.label}`, part.id);
+  const showPointRows = (mark: SceneMark, part: PlannedPart, under: Record<string, FilterValue>): void => rowsFor(mark.ref, null, `Rows behind ${mark.value}`, `${partName(part)} · ${mark.label}`, part.id, under);
 
   const onMenu = (part: PlannedPart, id: PartMenuId, anchor: HTMLElement): void => {
     watch?.touch(part.id);
@@ -568,14 +571,16 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       return;
     }
     if (id === 'show-rows') {
-      showPartRows(part);
+      showPartRows(part, anchor);
       return;
     }
     if (id === 'formula') {
       showFormula(part, anchor);
       return;
     }
-    const button = marksOf(part.id).find((b) => markOf(b)?.ref.slot === 'value');
+    // The same part can sit on two story steps: take the number from the step whose menu this is.
+    const step = anchor.closest('.dc-story-step');
+    const button = marksOf(part.id).find((b) => (step === null || step.contains(b)) && markOf(b)?.ref.slot === 'value');
     const mark = button ? markOf(button) : undefined;
     if (button && mark) openTrace(button, mark, part);
   };
@@ -660,7 +665,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       return;
     }
     if (width <= 0) return;
-    plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone });
+    plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone, touch: coarse });
     // The plan's fingerprint (a hash, no data text): the parity scenario holds it to the check document's own.
     root.dataset.plan = planFingerprint(plan);
 
@@ -724,7 +729,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     for (const part of plan.parts) {
       seen.add(part.id);
       const result = results?.get(part.id) ?? null;
-      const tableData = editableTableOf(result);
+      const tableData = editableTableOf(result) ?? emptyEditableTableOf(result, page.definition);
       const datasetId = tableData !== null && typeof tableData.dataset === 'string' && DATA_ID_PATTERN.test(tableData.dataset) ? tableData.dataset : null;
       if (tableData !== null && datasetId !== null) {
         const existing = savedTables.get(part.id);
@@ -749,13 +754,14 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
             locale: () => locale(),
             timeZone,
             definition: () => page?.definition,
+            filters: () => JSON.stringify(asked()),
             canEdit: () => (readOnly() ? 'Update Design Chamber to change this data page.' : null),
             hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0,
             onMenu,
             editing: editor,
             onChanged: () => {
               watch?.touch(part.id);
-              if (phase.kind === 'ready' && broken === null) void query(null);
+              if (!disposed && phase.kind === 'ready' && broken === null) void query(null);
             },
             say: sayAgain,
           });
@@ -913,7 +919,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       if (typeof result?.part === 'string' && (only === null || only.includes(result.part))) next.set(result.part, result);
     }
     results = next;
-    scripts.clear();
+    answers.clear();
   };
 
   /** Every part, or only `parts`; the old numbers stay on show until the new ones arrive. */
@@ -1043,6 +1049,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     if (action === 'retry') void query([part.id]);
     else if (action === 'reset-filters') filters.reset();
     else if (action === 'show-rows') showPartRows(part);
+    else if (action === 'review') openSources();
     else void continueChat();
   };
 
@@ -1100,7 +1107,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const line = page === null ? '' : sourcesHeadLine(page.datasets);
     sourcesButton.setAttribute('aria-label', line === '' ? 'Sources' : `Sources: ${line}`);
     sourcesButton.title = line === '' ? 'Sources' : `Sources: ${line}`;
-    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => d.status === 'failed' || d.status === 'unreadable' || d.status === 'held'));
+    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => sourceNeedsAttention(d.status)));
   };
   /** A route answered the page as it is now: draw it, ask for its numbers again, and let the panel follow. */
   const pageChanged = (next: DataPageResponse): void => {
@@ -1215,7 +1222,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // ---------------------------------------------------------------- Story, Present and Read aloud (WP-D6)
   const noop = (): void => undefined;
-  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, onAction, onMenu, onHint: showTip, onLink });
+  const partAction = (part: PlannedPart): PartAction | null => {
+    const dataset = datasetOfPart(page?.definition, part.id);
+    const status = dataset === null ? null : (page?.datasets.find((one) => one.id === dataset)?.status ?? null);
+    return partActionFor(part, status);
+  };
+  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, partAction, onAction, onMenu, onHint: showTip, onLink });
 
   /** The numbers as one list, the same array until they change (the Story view asks the service again for a new one). */
   let listedFor: Map<string, PartResult> | null = null;
@@ -1228,27 +1240,69 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     return listedResults;
   };
 
-  /** The service's read-aloud scripts by view, kept until the numbers change: a story step's words and Read aloud share them. */
-  const scripts = new Map<string, Promise<ScriptItem[]>>();
-  const scriptFor = (key: string, body: { view: 'dashboard' } | { view: 'story'; step: string }): Promise<ScriptItem[]> => {
-    const hit = scripts.get(key);
+  // ---------------------------------------------------------------- a story step's filters
+  // A step with no usable id can't be asked about, so it is drawn (and said) as the page is.
+  const stepOwn = (step: StoryStepRef | null): Record<string, FilterValue> => (step === null || step.id === null ? {} : stepOwnFilters(page?.definition, step.filters));
+  const stepRefAt = (index: number): StoryStepRef | null => storyStepsOf(page?.definition)[index] ?? null;
+  /** The filters of what was pressed: the page's, with the step's own on top when it sits on a story step. */
+  const filtersAt = (el: Element): Record<string, FilterValue> => {
+    const at = el.closest('.dc-story-step[data-filtered]')?.getAttribute('data-step');
+    return { ...filters.body(), ...(at === null || at === undefined ? {} : stepOwn(stepRefAt(Number(at)))) };
+  };
+  /** What the service refused of each step's filters, from its last answer. Kept while the next answer is on its way. */
+  const refusals = new Map<string, { rejected: Record<string, string>; options: FilterOptions }>();
+  const refusalKey = (stepId: string, own: Record<string, FilterValue>): string => `${stepId}|${JSON.stringify(own)}`;
+  /**
+   * Chips worded as the bar words them, for a step's own values: a refused one warns, and is never shown as on. Until the
+   * service has answered, a chip holds its place unseen.
+   */
+  const ownChips = (step: StoryStepRef | null, own: Record<string, FilterValue>): (FilterChip & { pending: boolean })[] => {
+    const refusal = step?.id == null ? undefined : refusals.get(refusalKey(step.id, own));
+    return stepChipsOf({ defs: filterDefsOf(page?.definition), own, columns: columnIndexOf(page?.definition), options: refusal?.options ?? {}, rejected: refusal?.rejected ?? {} }).map((chip) => ({ ...chip, pending: refusal === undefined }));
+  };
+  const stepFilters = (step: StoryStepRef) => {
+    const own = stepOwn(step);
+    return { filtered: Object.keys(own).length > 0, chips: ownChips(step, own) };
+  };
+  /** Present has no filter bar, so a slide says everything it is drawn under. */
+  const slideFilters = (step: StoryStepRef | null) => {
+    const own = stepOwn(step);
+    const shown = chipsInUse(filters.chips()).filter((chip) => !(chip.kind !== 'click' && Object.hasOwn(own, chip.id)));
+    return { filtered: Object.keys(own).length > 0, chips: [...shown, ...ownChips(step, own)] };
+  };
+
+  /** The service's answers by view, kept until the numbers change: a story step's words, its numbers and Read aloud share them. */
+  type Answer = { lines: ScriptItem[]; results: PartResult[] };
+  const answers = new Map<string, Promise<Answer>>();
+  const answerFor = (key: string, body: { view: 'dashboard' } | { view: 'story'; step: string }): Promise<Answer> => {
+    const hit = answers.get(key);
     if (hit !== undefined) return hit;
-    const run = client.call('POST /data/:slug/query', { params: { slug }, body: { ...asked(), ...body } }).then((answer) => {
+    const question = asked();
+    const own = body.view === 'story' ? stepOwn(storyStepsOf(page?.definition).find((one) => one.id === body.step) ?? null) : {};
+    if (body.view === 'story') Object.assign(question, { filters: { ...question.filters, ...own } });
+    const run = client.call('POST /data/:slug/query', { params: { slug }, body: { ...question, ...body } }).then((answer) => {
       const lines: ScriptItem[] = [];
       for (const line of Array.isArray(answer.readAloud) ? answer.readAloud.slice(0, 1_000) : []) {
         if (typeof line?.text === 'string' && (line.part === null || typeof line.part === 'string')) lines.push({ part: line.part, text: line.text });
       }
-      return lines;
+      if (body.view === 'story' && Object.keys(own).length > 0) {
+        const rejected: Record<string, string> = {};
+        for (const one of Array.isArray(answer.rejected) ? answer.rejected : []) if (typeof one?.message === 'string' && Object.hasOwn(own, one.filter)) rejected[one.filter] = one.message;
+        refusals.set(refusalKey(body.step, own), { rejected, options: answer.filterOptions ?? {} });
+      }
+      return { lines, results: Array.isArray(answer.results) ? answer.results : [] };
     });
-    scripts.set(key, run);
-    run.catch(() => scripts.delete(key));
+    answers.set(key, run);
+    run.catch(() => answers.delete(key));
     return run;
   };
+  const scriptFor = (key: string, body: { view: 'dashboard' } | { view: 'story'; step: string }): Promise<ScriptItem[]> => answerFor(key, body).then((answer) => answer.lines);
   const stepScript = (stepId: string): Promise<ScriptItem[]> => scriptFor(`story:${stepId}`, { view: 'story', step: stepId });
+  const stepResults = (stepId: string): Promise<PartResult[]> => answerFor(`story:${stepId}`, { view: 'story', step: stepId }).then((answer) => answer.results);
 
   const ensureStory = (): StoryView => {
     if (story === null) {
-      story = createStoryView({ cardDeps: cardDeps(), stepScript, onStep: hideTip, onAsk: () => void ask(NO_STORY_ASK) });
+      story = createStoryView({ cardDeps: cardDeps(), stepScript, stepResults, stepFilters, onStep: hideTip, onAsk: () => void ask(NO_STORY_ASK) });
       scroll.after(story.el);
     }
     return story;
@@ -1413,6 +1467,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       // The numbers in Present are for looking at: a press opens nothing under the stage.
       cardDeps: { ...cardDeps(), onMark: noop, onAction: noop, onMenu: noop, onHint: noop, onLink: noop },
       stepScript,
+      stepResults,
+      slideFilters,
       startAt: showingStory && story !== null ? story.current() : null,
       onMessage: (text) => void host.toast({ kind: 'error', message: text }),
       onExit: (index) => {
@@ -1453,6 +1509,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     empty: page !== null && dashboardIsEmpty(page.definition),
     story: page !== null && storyStepsOf(page.definition).length > 0,
     datasets: (page?.datasets ?? []).map((dataset) => ({ id: dataset.id, title: dataset.title })),
+    clicked: filters.clicked(),
   });
   const focusExport = (): void => (compact ? moreButton : exportButton.el).focus({ preventScroll: true });
   const exportNoticesHandle = mountExportNotices({
@@ -1493,8 +1550,25 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       await exportZip();
       return;
     }
-    const body = dataExportBody(choice, slug);
-    if (body === null) return;
+    // A filtered page asks which numbers go in the file.
+    const narrowed = filters.body();
+    if (exportTakesFilters(choice) && Object.keys(narrowed).length > 0) {
+      const anchor = compact ? moreButton : exportButton.el;
+      const whole = wholePageFilters(filterDefsOf(page?.definition));
+      // A clicked bar can't go into a file, so the question doesn't name it as one of the filters.
+      const said = filtersSentence(filters.chips().filter((chip) => chip.kind !== 'click'));
+      // After this pick's own menu has closed.
+      queueMicrotask(() => {
+        if (disposed) return;
+        openMenu(anchor, dataExportScopeEntries(), (answer) => void runDataExport(choice, answer === DATA_EXPORT_FILTERED_ID ? narrowed : whole), dataExportScopeNotes(said, filters.clicked()), focusExport);
+      });
+      return;
+    }
+    await runDataExport(choice, {});
+  };
+  const runDataExport = async (choice: DataExportChoice, chosen: Record<string, FilterValue>): Promise<void> => {
+    const body = dataExportBody(choice, slug, chosen);
+    if (body === null || disposed) return;
     try {
       await startExport(body);
     } catch (error) {
@@ -1561,10 +1635,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
           slug,
           title: page.title,
           live: page.datasets.some((one) => one.approval === 'approved'),
-          onDone: (copy, name) => {
+          onDone: (copy, name, open) => {
             void host.toast({ kind: 'success', message: `Made ${name}.` });
-            ctx.actions.onOpen(copy);
+            if (open && !disposed) ctx.actions.onOpen(copy);
           },
+          onFailed: (message) => void host.toast({ kind: 'error', message }),
         });
       else if (id === 'reveal') void revealDesign(slug);
       else if (id === 'path') void copyPath(slug);

@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { DataPageResponse, DatasetStatus, DatasetView, DataVersionOnShow, RefreshRunView } from '../../shared/api.ts';
 import { parseArtifactJson } from '../../shared/artifact-types.ts';
 import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
+import { loadedValues } from '../../shared/data/loaded-with.ts';
 import { parseDataJson, type ParseDataJsonResult } from '../../shared/data/data-json.ts';
 import { ENCODING_LABEL } from '../../shared/data/read/encoding.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
@@ -17,11 +18,12 @@ import { savedTable } from '../../shared/data/query/build.ts';
 import { DATA_JSON_SCHEMA, DATA_SAVED_SCHEMA, DATA_SOURCE_KINDS_SHIPPED, type DataId, type DataJson, type Dataset, type LiveSource, type Part, type SourceKind } from '../../shared/data/types.ts';
 import { ARTIFACT_JSON_MAX_BYTES, DATA_FILE_BYTES_MAX, DATA_JSON_MAX_BYTES, DATA_SAVED_BYTES_MAX } from '../../shared/limits.ts';
 import type { DesignWarning, IsoDate } from '../../shared/types.ts';
+import { readArtifactState } from '../artifacts/store.ts';
 import { acceptedSource, isStale } from './accept-rows.ts';
 import type { Certified } from './certified.ts';
 import type { EngineDataset } from './engine.ts';
 import { plainFileBytes, readPlainBytes, statPlain, type PlainBytes } from './files.ts';
-import { approvalState, emptyLive, type LiveRead, type LiveRecord } from './live.ts';
+import { approvalState, emptyLive, projectAsk, type LiveRead, type LiveRecord } from './live.ts';
 import type { DataStore } from './store.ts';
 import { readSystemTokensCss, SYSTEM_TOKENS_CSS_MAX, SYSTEM_TOKENS_SEGMENTS, systemCssText } from './system-copy.ts';
 import type { VersionFiles } from './version-files.ts';
@@ -46,6 +48,8 @@ export type PageFiles = {
   slug: string;
   dir: string;
   title: string;
+  /** The project the page is linked to, as its state file says: the agent can write that file, so a query runs there only when its approval names the same one. */
+  project: string | null;
   /** data.json as read. */
   data: PlainBytes;
   /** sha256 of data.json's bytes, or '' when there is no data.json (the CAS base of a page without one). */
@@ -98,7 +102,8 @@ export const readPage = async (slug: string, dir: string, version?: VersionFiles
     default:
       parsed = noDefinition('data-unreadable', DATA_JSON_UNREADABLE);
   }
-  return { slug, dir, title, data, sha: data.kind === 'ok' ? data.sha : '', parsed, definition: parsed.definition ?? emptyDefinition(), ...(version === undefined ? {} : { version }) };
+  const project = (await readArtifactState(dir).catch(() => null))?.projectDirectory ?? null;
+  return { slug, dir, title, project, data, sha: data.kind === 'ok' ? data.sha : '', parsed, definition: parsed.definition ?? emptyDefinition(), ...(version === undefined ? {} : { version }) };
 };
 
 /** What a version on show is, for the answers: it says so when some of its rows are today's. */
@@ -153,7 +158,7 @@ export const pageDatasets = async (page: PageFiles, localeDateOrder?: 'dmy' | 'm
     if (source.kind === 'web' || source.kind === 'agent') {
       const record = live.rows[dataset.id];
       if (record === undefined) out.push({ id: dataset.id, dataset, source: null, failed: NEVER_LOADED, asOf: null, stale: false, bytes: null });
-      else out.push({ id: dataset.id, dataset, ...(await acceptedSource(pageKeyPrefix(page.slug), page.dir, dataset, record, again)), asOf: record.acceptedAt, stale: isStale(page.definition, live, dataset.id, now()) });
+      else out.push({ id: dataset.id, dataset, ...(await acceptedSource(pageKeyPrefix(page.slug), page.dir, dataset, record, again)), asOf: record.acceptedAt, stale: isStale(page.definition, live, dataset.id, now()), loadedWith: loadedValues(source, record.params) });
       continue;
     }
     if (source.kind === 'file') {
@@ -299,7 +304,7 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
     }
     const source = dataset.source.kind === 'web' || dataset.source.kind === 'agent' ? shownSource(dataset.source) : dataset.source;
     const fileName = source.kind === 'file' ? sourceFileName(source.path) : null;
-    const approval = source.kind === 'web' || source.kind === 'agent' ? approvalState(source, live.approvals[dataset.id]) : 'pending';
+    const approval = source.kind === 'web' || source.kind === 'agent' ? approvalState(source, live.approvals[dataset.id], page.project) : 'pending';
     const record = live.rows[dataset.id];
     const isLive = (source.kind === 'web' || source.kind === 'agent') && kinds.includes(source.kind);
     if (isLive) {
@@ -312,7 +317,7 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
       if (refreshing.has(dataset.id)) set('refreshing');
       else if (loadedOutside) set('changed-outside', reason);
       else if (approval === 'declined') set('declined', DECISION_SENTENCE.declined);
-      else if (approval === 'changed') set('query-changed', DECISION_SENTENCE.changed);
+      else if (approval === 'changed') set('query-changed', projectAsk(source, live.approvals[dataset.id], page.project) ?? DECISION_SENTENCE.changed);
       else if (approval === 'pending') set('not-approved', DECISION_SENTENCE['not-approved']);
       else if (live.held[dataset.id] !== undefined) set('held', live.held[dataset.id]?.reason === 'params' ? HELD_VALUES : HELD_QUERY);
       // The line of a refused rows file holds the sentence itself (`ingest.ts`); any other holds a code.
@@ -348,6 +353,7 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
       // A label only: it never changes `approval` or the status above.
       certifiedIn: isLive && dataset.source.kind === 'agent' && certified?.hashes.has(canonicalSource(dataset.source).hash) === true ? certified.project : null,
       verified: isLive ? (record?.verified ?? null) : null,
+      loadedWith: rows === null ? null : (found?.loadedWith ?? null),
       badValues: 0,
       usedBy: usedByOf(page.definition, dataset.id),
     });

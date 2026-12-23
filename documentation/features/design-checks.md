@@ -904,7 +904,8 @@ in its head): a document drawn from any other plan is the error `data-plan-misma
 
 **Findings.** Static ones, with no browser: `data-definition` (a part of data.json skipped, the parser's sentence as
 the detail), `data-missing-dataset`, `data-missing-column`, `data-stale` (a dataset with no rows warns; one only past
-its cache age is a note), `data-part-error` and `data-chart-empty` (the dashboard's parts as the engine answers them),
+its cache age is a note; a web address or query the user hasn't approved, changed since, or declined is a note that says
+which, for the agent to pass on; saved rows changed outside Design Chamber warn), `data-part-error` and `data-chart-empty` (the dashboard's parts as the engine answers them),
 and the layout the plan estimates at 1,400 and 400 px: `data-label-cut`, `data-axis-unreadable`, `data-table-clipped`
 (with how many columns are shown), `data-number-clipped`, `data-legend-crowded`, `data-text-clipped`. When the views
 are drawn, the measured layout replaces the estimate for the same view and width (titles cut in the browser, axis

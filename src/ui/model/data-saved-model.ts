@@ -7,13 +7,17 @@
 // - one request at a time, so two quick edits never race the same `baseSha`;
 // - a 409 (`stale`) reads the file again (`ops: []`), keeps the request as a conflict with the fresh rows and its new sha,
 //   and only sends it again when the user says so;
+// - a file someone else changed is known by its sha (the table's answer carries it, `seen`): an edit begun after those
+//   rows were drawn goes out on the new sha, an edit begun before them only when its own row is as it was, else the
+//   service refuses it as a conflict (`mark`, `baseFor`);
 // - a service that is not running keeps the typed value and sends it when the service answers again;
 // - the table's own limits are said in the service's words (5,000 rows) before the user tries.
 
 import type { SavedRowsBody, SavedRowsResponse, SavedRowOp } from '../../shared/api.ts';
 import type { PartResult } from '../../shared/api.ts';
 import { SAVED_SENTENCES, checkSavedValue } from '../../shared/data/saved-ops.ts';
-import { DEFAULT_VALUE_CONTEXT } from '../../shared/data/read/values.ts';
+import { DEFAULT_VALUE_CONTEXT, parseDateTime } from '../../shared/data/read/values.ts';
+import { NO_DATA, NO_ROWS } from '../../shared/data/query/page.ts';
 import { typeCell, type Cell } from '../../shared/data/read/table-builder.ts';
 import { formatValue, type FormatOptions } from '../../shared/data/scene/format.ts';
 import type { ValueFormat } from '../../shared/data/scene/types.ts';
@@ -106,6 +110,37 @@ export const editableTableOf = (result: PartResult | null | undefined): TableRes
   return table.editable === true ? table : null;
 };
 
+const emptyTables = new WeakMap<PartResult, TableResult>();
+
+/**
+ * An editable table whose answer holds no rows (none saved yet, all deleted, or the filters leave none): the service then
+ * sends a state and no data, but the table still has to offer Add row and Undo. Null when the part is anything else, or
+ * its rows couldn't be read. The same answer gives the same object, so a repaint doesn't read as new rows.
+ */
+export const emptyEditableTableOf = (result: PartResult | null | undefined, definition: unknown): TableResult | null => {
+  if (result === null || result === undefined || result.data !== null) return null;
+  if (!((result.state === 'empty' && result.message === NO_DATA) || (result.state === 'no-rows' && result.message === NO_ROWS))) return null;
+  const known = emptyTables.get(result);
+  if (known !== undefined) return known;
+  if (!isRec(definition) || !Array.isArray(definition.parts) || !Array.isArray(definition.datasets)) return null;
+  const part: unknown = definition.parts.slice(0, 500).find((one) => isRec(one) && one.id === result.part);
+  if (!isRec(part) || part.kind !== 'table' || part.editable !== true || typeof part.dataset !== 'string' || !Array.isArray(part.columns)) return null;
+  const dataset: unknown = definition.datasets.slice(0, 200).find((one) => isRec(one) && one.id === part.dataset);
+  if (!isRec(dataset) || !isRec(dataset.source) || dataset.source.kind !== 'saved') return null;
+  const columns: TableResult['columns'] = [];
+  for (const one of part.columns.slice(0, DATA_COLUMNS_MAX)) {
+    // A table that adds up (a measure) is never editable.
+    if (!isRec(one) || typeof one.column !== 'string') return null;
+    const own: unknown = Array.isArray(dataset.columns) ? dataset.columns.find((column) => isRec(column) && column.name === one.column) : undefined;
+    const type = isRec(own) && typeof own.type === 'string' && COLUMN_TYPES.has(own.type) ? (own.type as ColumnType) : 'text';
+    columns.push({ name: one.column, ...(typeof one.label === 'string' && one.label !== '' ? { label: one.label } : {}), format: { type } });
+  }
+  if (columns.length === 0) return null;
+  const table: TableResult = { kind: 'table', part: result.part, title: '', columns, rows: [], total: 0, dataset: part.dataset, editable: true };
+  emptyTables.set(result, table);
+  return table;
+};
+
 // ---------------------------------------------------------------- controls and values
 
 export type SavedInputKind = 'text' | 'number' | 'select' | 'checkbox' | 'date' | 'datetime';
@@ -145,6 +180,13 @@ export const displayCell = (value: RowValue | undefined, column: Pick<SavedColum
   return formatValue(value, formatOf(column), safeFormatOptions(opts));
 };
 
+/** A raw saved value as the engine types it for the table's rows; one that doesn't fit its column is blank. */
+export const cellFromRaw = (value: RowValue | undefined, column: Pick<SavedColumn, 'type' | 'currency'>): RowValue => {
+  if (value === null || value === undefined) return null;
+  const typed = typeCell(value as Cell, column.type, DEFAULT_VALUE_CONTEXT, column.currency);
+  return typeof typed === 'symbol' ? null : (typed as RowValue);
+};
+
 /** A raw saved value (from the file, maybe a string) typed by its column, for showing beside a draft or after an edit. */
 export const displayFromRaw = (value: RowValue | undefined, column: Pick<SavedColumn, 'type' | 'currency' | 'noTimeZone'>, opts: { locale: string; timeZone: string }): string => {
   if (value === null || value === undefined) return '';
@@ -163,26 +205,25 @@ const isoDayOf = (day: number): string => {
   return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
 };
 
-const zonedParts = (ms: number, timeZone: string): { y: string; m: string; d: string; h: string; min: string } | null => {
+const zonedParts = (ms: number, timeZone: string): { y: string; m: string; d: string; h: string; min: string; s: string } | null => {
   if (!Number.isFinite(ms)) return null;
   const date = new Date(ms);
   if (Number.isNaN(date.getTime())) return null;
   try {
-    const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(date);
     const get = (type: Intl.DateTimeFormatPartTypes): string => parts.find((part) => part.type === type)?.value ?? '';
-    const out = { y: get('year'), m: get('month'), d: get('day'), h: get('hour'), min: get('minute') };
-    if (out.y === '' || out.m === '' || out.d === '' || out.h === '' || out.min === '') return null;
+    const out = { y: get('year'), m: get('month'), d: get('day'), h: get('hour'), min: get('minute'), s: get('second') };
+    if (out.s === '' || out.y === '' || out.m === '' || out.d === '' || out.h === '' || out.min === '') return null;
     return out;
   } catch {
-    return { y: String(date.getFullYear()), m: pad(date.getMonth() + 1), d: pad(date.getDate()), h: pad(date.getHours()), min: pad(date.getMinutes()) };
+    return { y: String(date.getFullYear()), m: pad(date.getMonth() + 1), d: pad(date.getDate()), h: pad(date.getHours()), min: pad(date.getMinutes()), s: pad(date.getSeconds()) };
   }
 };
 
-const plainNumber = (n: number): string => {
-  if (!Number.isFinite(n)) return '';
-  const rounded = Math.round(n * 1e6) / 1e6;
-  return String(Object.is(rounded, -0) ? 0 : rounded);
-};
+/** Every digit the number has: an edit starts from the value itself, never from a rounded one. */
+const plainNumber = (n: number): string => (Number.isFinite(n) ? String(Object.is(n, -0) ? 0 : n) : '');
+/** A fraction as its percentage, without the binary noise of the multiplication (0.07 is 7, not 7.000000000000001). */
+const percentNumber = (n: number): string => plainNumber(Number((n * 100).toPrecision(15)));
 
 /** The text an edit control starts with for a typed cell value. */
 export const editInitial = (value: RowValue | undefined, column: Pick<SavedColumn, 'type' | 'allowed' | 'noTimeZone'>, opts: { locale: string; timeZone: string }): string => {
@@ -194,10 +235,10 @@ export const editInitial = (value: RowValue | undefined, column: Pick<SavedColum
   if (input.kind === 'datetime') {
     if (typeof value !== 'number') return typeof value === 'string' ? value : '';
     const parts = zonedParts(value, column.noTimeZone === true ? 'UTC' : opts.timeZone);
-    return parts === null ? '' : `${parts.y}-${parts.m}-${parts.d}T${parts.h}:${parts.min}`;
+    return parts === null ? '' : `${parts.y.padStart(4, '0')}-${parts.m}-${parts.d}T${parts.h}:${parts.min}${parts.s === '00' ? '' : `:${parts.s}`}`;
   }
   if (input.kind === 'number') {
-    if (column.type === 'percent') return typeof value === 'number' ? plainNumber(value * 100) : typeof value === 'string' ? value.replace(/\s*%$/, '') : '';
+    if (column.type === 'percent') return typeof value === 'number' ? percentNumber(value) : typeof value === 'string' ? value.replace(/\s*%$/, '') : '';
     return typeof value === 'number' ? plainNumber(value) : typeof value === 'string' ? value : '';
   }
   return typeof value === 'string' ? value : typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
@@ -222,6 +263,63 @@ export const valueFromEdit = (text: string, column: Pick<SavedColumn, 'type' | '
     case 'checkbox':
       return trimmed === 'true';
   }
+};
+
+const RAW_TIME = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}([.,]\d{1,9})?)?\s?(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+const FIELD_TIME = /^(\d{4,6}-\d{2}-\d{2})T(\d{2}:\d{2})(?::(\d{2})(?:\.\d{1,3})?)?$/;
+
+/** The offset of a zone written as `Z`, `+02:00`, `+0200` or `+02`, in minutes. */
+const offsetMinutes = (zone: string): number => {
+  if (zone.toUpperCase() === 'Z') return 0;
+  const digits = zone.slice(1).replace(':', '');
+  return (zone[0] === '-' ? -1 : 1) * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2, 4) || '0'));
+};
+
+/** The instant a wall time (as if it were UTC, in ms) names in a time zone. */
+const instantOf = (wallMs: number, timeZone: string): number => {
+  let at = wallMs;
+  for (let i = 0; i < 2; i += 1) {
+    const parts = zonedParts(at, timeZone);
+    if (parts === null) return wallMs;
+    const shown = Date.UTC(Number(parts.y), Number(parts.m) - 1, Number(parts.d), Number(parts.h), Number(parts.min), Number(parts.s));
+    at += wallMs - shown;
+  }
+  return at;
+};
+
+/** Whether any of a column's saved values names a time zone, so a value typed into a blank cell names one too. */
+export const zonedValues = (values: Iterable<RowValue | undefined>): boolean => {
+  for (const value of values) if (typeof value === 'string' && parseDateTime(value)?.offset === true) return true;
+  return false;
+};
+
+/**
+ * What a date and time field sends. The field shows the time in the viewer's zone (a wall-time column: as written), so an
+ * edit is written back the way the cell was: in the cell's own zone or offset, with its seconds. `raw` is the value in
+ * the file; `zoned` says what a cell with none should get (`zonedValues`).
+ */
+export const datetimeFromEdit = (text: string, cell: { raw: RowValue | undefined; zoned: boolean }, column: Pick<SavedColumn, 'noTimeZone'>, timeZone: string): RowValue => {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  const field = FIELD_TIME.exec(trimmed);
+  if (field === null) return trimmed;
+  const written = typeof cell.raw === 'string' ? RAW_TIME.exec(cell.raw.trim()) : null;
+  const zone = written === null ? (cell.zoned ? 'Z' : '') : (written[3] ?? '');
+  const seconds = field[3] ?? '00';
+  // Seconds the cell never had stay out of it; a fraction of a second, which the field doesn't show, stays in.
+  const tail = seconds === '00' && written?.[1] === undefined ? '' : `:${seconds}${written?.[2] ?? ''}`;
+  if (zone === '') return `${field[1]}T${field[2]}${tail}`;
+  const wall = Date.parse(`${field[1]}T${field[2]}:${seconds}Z`);
+  if (!Number.isFinite(wall)) return trimmed;
+  const there = new Date(instantOf(wall, column.noTimeZone === true ? 'UTC' : timeZone) + offsetMinutes(zone) * 60_000);
+  return Number.isNaN(there.getTime()) ? trimmed : `${there.toISOString().slice(0, 16)}${tail}${zone}`;
+};
+
+/** Why a field that holds something its type can't read ("50-0" in a number field) stays open. */
+export const badInputSentence = (kind: SavedInputKind): string => {
+  if (kind === 'date') return 'That date isn’t complete, so it wasn’t saved. Fill in the day, month and year, or press Escape to keep the old one.';
+  if (kind === 'datetime') return 'That date and time isn’t complete, so it wasn’t saved. Fill in every part, or press Escape to keep the old one.';
+  return 'That isn’t a number, so it wasn’t saved. Type a number, or press Escape to keep the old one.';
 };
 
 /** One value held to its column as the service would hold it, or the service's sentence. */
@@ -288,6 +386,18 @@ export const gridNext = (spot: GridSpot, key: string, rows: number, cols: number
   }
 };
 
+/** "Rows 101 to 150 of 150": which rows of a long table are on show. */
+export const pageLine = (page: number, total: number, size: number, locale: string): string => {
+  const n = (value: number): string => {
+    try {
+      return value.toLocaleString(locale);
+    } catch {
+      return value.toLocaleString('en-US');
+    }
+  };
+  return `Rows ${n(page * size + 1)} to ${n(Math.min(total, (page + 1) * size))} of ${n(total)}`;
+};
+
 /** The words for the Undo notice after a delete: the row's first readable cell, or just "Row removed". */
 export const undoTitleFor = (label: string): string => {
   const clean = stripDisplayControls(label).replace(/\s+/g, ' ').trim();
@@ -330,7 +440,8 @@ export type SavedRequest = {
 };
 
 export type SavedOutcome =
-  | { ok: true; response: SavedRowsResponse }
+  /** `added` is the ids of the rows this request added. */
+  | { ok: true; response: SavedRowsResponse; added: string[] }
   | { ok: false; kind: 'conflict'; message: string; freshRows: SavedRowsResponse['rows']; sha: string }
   | { ok: false; kind: 'error'; message: string };
 
@@ -347,17 +458,39 @@ export type SavedControllerState = {
 
 export type SavedApply = { request: SavedRequest; result: Promise<SavedOutcome> };
 
+/** How the writes still waiting ended once the table was left; `lost` is the last one that couldn't be saved. */
+export type SavedLeft = { saved: boolean; lost: { kind: 'conflict' | 'error'; message: string } | null };
+
+/** Said when the user has left the table and their change didn't make it into the file. */
+export const leftUnsavedSentence = (title: string, reason: { kind: 'conflict' | 'error'; message: string } | 'unreadable'): string => {
+  const why = reason === 'unreadable' ? 'What you typed doesn’t fit that column.' : reason.kind === 'conflict' ? 'The agent changed these rows while you were editing.' : reason.message;
+  return `Your last change to “${title}” wasn’t saved. ${why}`;
+};
+
+/** The rows as they were when an edit began: taken with `mark`, handed back with `apply`. */
+export type SavedMark = { readonly epoch: number };
+
 export type SavedRowsController = {
   state: () => SavedControllerState;
+  /** Every row of the file as the service last answered it (from before, while a changed file is being read), or null. */
+  rows: () => SavedRowsResponse['rows'] | null;
   start: () => void;
-  apply: (ops: SavedRowOp[]) => SavedApply;
+  /** `ofRows`: the edit is about a row shown from `rows()`, which may still be from before a change. */
+  mark: (ofRows?: boolean) => SavedMark;
+  /** Without a mark the edit is about the rows as they are now. */
+  apply: (ops: SavedRowOp[], mark?: SavedMark) => SavedApply;
+  /** New rows are drawn, read from the file with this sha (undefined when the answer doesn't say). */
+  seen: (sha: string | undefined) => void;
   retryNow: () => void;
   undo: (undoId: string) => Promise<SavedRowsResponse>;
   subscribe: (listener: () => void) => () => void;
-  dispose: () => void;
+  /** Takes no more edits, but the ones waiting are still sent. `done` is called once, when the last of them has ended. */
+  dispose: (done?: (left: SavedLeft) => void) => void;
 };
 
 const RETRY_DELAYS_MS = [800, 1_600, 3_000, 5_000];
+/** How often a write is tried again once its table was left (about 20 seconds), before the user is told. */
+const LEFT_RETRIES_MAX = 6;
 const OFFLINE_CODES: ReadonlySet<string> = new Set(['REQUEST_FAILED', 'NO_SERVICE', 'SERVICE_FAILED', 'HOST_TIMEOUT', 'HOST_UNAVAILABLE']);
 
 const codeOf = (error: unknown): string | null => (isRec(error) && typeof error.code === 'string' ? error.code : null);
@@ -370,7 +503,12 @@ const isOfflineError = (error: unknown): boolean => {
   return code !== null && OFFLINE_CODES.has(code);
 };
 
-type QueueEntry = { request: SavedRequest; resolve: (outcome: SavedOutcome) => void };
+/** Files seen before the current one, kept to tell what changed under an edit still open. */
+const EPOCHS_KEPT = 20;
+/** No file has this sha: the service answers it with its conflict. */
+const NO_FILE_SHA = '0'.repeat(64);
+
+type QueueEntry = { request: SavedRequest; mark: SavedMark; resolve: (outcome: SavedOutcome) => void };
 
 export const createSavedRowsController = (options: { transport: SavedRowsTransport; schedule?: SavedSchedule }): SavedRowsController => {
   const schedule: SavedSchedule =
@@ -380,6 +518,8 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
       return () => clearTimeout(timer);
     });
   const listeners = new Set<() => void>();
+  /** The table was left: the waiting writes end, then `disposed`. */
+  let closing: { done: (left: SavedLeft) => void; left: SavedLeft; retries: number } | null = null;
   let disposed = false;
   let loaded = false;
   let loading = false;
@@ -393,9 +533,26 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
   let sending: QueueEntry | null = null;
   let cancelRetry: (() => void) | null = null;
   let retryAttempt = 0;
+  /** The current file's rows; null while they aren't read yet (`lastRows` still has the ones before). */
+  let rows: SavedRowsResponse['rows'] | null = null;
+  let lastRows: SavedRowsResponse['rows'] | null = null;
+  /** Goes up each time someone else changed the file; `past` is the file as it was at the end of each earlier one. */
+  let epoch = 0;
+  const past = new Map<number, { sha: string | null; rows: SavedRowsResponse['rows'] | null }>();
+  const known = new Set<string>();
+  let refreshing = false;
+  let refreshWanted = false;
+  let undoing = 0;
+  let unread: { sha: string | undefined } | null = null;
 
   const emit = (): void => {
     if (disposed) return;
+    if (closing !== null && queue.length === 0 && sending === null) {
+      disposed = true;
+      clearRetry();
+      closing.done(closing.left);
+      return;
+    }
     for (const listener of [...listeners]) listener();
   };
   const snapshot = (): SavedControllerState => ({
@@ -412,7 +569,18 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
     cancelRetry?.();
     cancelRetry = null;
   };
-  const accept = (response: SavedRowsResponse): void => {
+  const moved = (): void => {
+    past.set(epoch, { sha, rows });
+    past.delete(epoch - EPOCHS_KEPT);
+    epoch += 1;
+  };
+  /** Takes the file as answered. `own`: the answer to this window's own write, so nobody else changed it. */
+  const accept = (response: SavedRowsResponse, own: boolean): void => {
+    if (loaded && !own && response.sha !== sha) moved();
+    refreshWanted = false;
+    known.add(response.sha);
+    rows = response.rows;
+    lastRows = response.rows;
     loaded = true;
     loading = false;
     offline = false;
@@ -424,18 +592,112 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
     clearRetry();
   };
 
+  const rowText = (list: SavedRowsResponse['rows'], id: string): string => JSON.stringify(list.find((one) => one.id === id)?.values ?? null);
+  /** The sha an edit goes out on: the current one, or the one it began on when its own row changed since. */
+  const baseFor = (entry: QueueEntry): string => {
+    if (entry.mark.epoch === epoch) return sha ?? '';
+    const was = past.get(entry.mark.epoch);
+    const now = rows;
+    const before = was?.rows ?? null;
+    if (now !== null && before !== null && entry.request.ops.every((op) => op.op === 'add' || rowText(before, op.row) === rowText(now, op.row))) return sha ?? '';
+    return was?.sha ?? NO_FILE_SHA;
+  };
+
   let flush: () => void = () => undefined;
+
+  /** The writes of a table that was left can't be sent: they end here, and `done` says so. */
+  const giveUp = (message: string): void => {
+    const waiting = queue;
+    queue = [];
+    for (const entry of waiting) {
+      entry.request.status = 'error';
+      entry.request.message = message;
+      entry.resolve({ ok: false, kind: 'error', message });
+    }
+    emit();
+  };
 
   const scheduleRetry = (): void => {
     if (disposed || cancelRetry !== null) return;
+    if (closing !== null) {
+      closing.retries += 1;
+      if (closing.retries > LEFT_RETRIES_MAX) {
+        giveUp('Design Chamber’s service isn’t running.');
+        return;
+      }
+    }
     const delay = RETRY_DELAYS_MS[Math.min(retryAttempt, RETRY_DELAYS_MS.length - 1)] ?? 5_000;
     retryAttempt += 1;
     cancelRetry = schedule(() => {
       cancelRetry = null;
       if (disposed) return;
       if (!loaded) load();
+      else if (refreshWanted) refresh();
       else flush();
     }, delay);
+  };
+
+  /** Reads the file again (its rows and sha); nothing is sent while that runs. */
+  const refresh = (): void => {
+    if (disposed || !loaded || refreshing) return;
+    refreshWanted = true;
+    if (sending !== null || undoing > 0) return;
+    refreshing = true;
+    options.transport.patch({ baseSha: '', ops: [] }).then(
+      (response) => {
+        if (disposed) return;
+        refreshing = false;
+        accept(response, false);
+        emit();
+        settle();
+      },
+      (cause: unknown) => {
+        if (disposed) return;
+        refreshing = false;
+        if (isOfflineError(cause)) {
+          offline = true;
+          emit();
+          scheduleRetry();
+          return;
+        }
+        // Not asked again on its own; the edits waiting go out and get the service's own answer.
+        refreshWanted = false;
+        loadError = messageOf(cause);
+        emit();
+        flush();
+      },
+    );
+  };
+
+  /** After a write or a read is over: rows drawn meanwhile are looked at, then the next edit goes out. */
+  const settle = (): void => {
+    if (disposed || sending !== null || undoing > 0) return;
+    const late = unread;
+    unread = null;
+    if (late !== null) seen(late.sha);
+    if (refreshWanted) refresh();
+    flush();
+  };
+
+  const seen = (shown: string | undefined): void => {
+    if (disposed) return;
+    if (!loaded) {
+      if (shown !== undefined) unread = { sha: shown };
+      return;
+    }
+    if (shown === sha) return;
+    // The answer to this window's own write may still be on its way: it says whose file this is.
+    if (sending !== null || undoing > 0) {
+      unread = { sha: shown };
+      return;
+    }
+    if (shown !== undefined && !known.has(shown)) {
+      moved();
+      sha = shown;
+      rows = null;
+      known.add(shown);
+    }
+    refresh();
   };
 
   const load = (): void => {
@@ -445,9 +707,9 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
     options.transport.patch({ baseSha: '', ops: [] }).then(
       (response) => {
         if (disposed) return;
-        accept(response);
+        accept(response, false);
         emit();
-        flush();
+        settle();
       },
       (cause: unknown) => {
         if (disposed) return;
@@ -461,12 +723,13 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
         }
         emit();
         if (offline) scheduleRetry();
+        else if (closing !== null) giveUp(loadError ?? '');
       },
     );
   };
 
   flush = (): void => {
-    if (disposed || sending !== null || !loaded || queue.length === 0) return;
+    if (disposed || sending !== null || refreshing || !loaded || queue.length === 0) return;
     const entry = queue[0];
     if (entry === undefined) return;
     const request = entry.request;
@@ -474,15 +737,18 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
     request.status = 'sending';
     request.message = null;
     emit();
-    options.transport.patch({ baseSha: sha ?? '', ops: request.ops }).then(
+    options.transport.patch({ baseSha: baseFor(entry), ops: request.ops }).then(
       (response) => {
         if (disposed) return;
         queue.shift();
         sending = null;
-        accept(response);
-        entry.resolve({ ok: true, response });
+        const had = new Set((rows ?? []).map((one) => one.id));
+        const adds = request.ops.filter((op) => op.op === 'add').length;
+        accept(response, true);
+        // Added rows go at the end of the file.
+        entry.resolve({ ok: true, response, added: adds === 0 ? [] : response.rows.slice(-adds).flatMap((one) => (had.has(one.id) ? [] : [one.id])) });
         emit();
-        flush();
+        settle();
       },
       (cause: unknown) => {
         if (disposed) return;
@@ -493,14 +759,14 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
             (fresh) => {
               if (disposed) return;
               sending = null;
-              accept(fresh);
+              accept(fresh, false);
               queue = queue.filter((one) => one !== entry);
               request.status = 'conflict';
               request.message = messageOf(cause);
               request.freshRows = fresh.rows;
               entry.resolve({ ok: false, kind: 'conflict', message: messageOf(cause), freshRows: fresh.rows, sha: fresh.sha });
               emit();
-              flush();
+              settle();
             },
             (refreshCause: unknown) => {
               if (disposed) return;
@@ -520,7 +786,7 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
               request.freshRows = [];
               entry.resolve({ ok: false, kind: 'conflict', message, freshRows: [], sha: sha ?? '' });
               emit();
-              flush();
+              settle();
             },
           );
           return;
@@ -540,24 +806,38 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
         request.message = message;
         entry.resolve({ ok: false, kind: 'error', message });
         emit();
-        flush();
+        settle();
       },
     );
   };
 
   return {
     state: snapshot,
+    rows: () => lastRows,
+    mark: (ofRows = false) => ({ epoch: ofRows && rows === null && epoch > 0 ? epoch - 1 : epoch }),
+    seen,
     start: () => {
       if (!loaded && !loading) load();
     },
-    apply: (ops) => {
+    apply: (ops, mark = { epoch }) => {
       nextId += 1;
       const request: SavedRequest = { id: nextId, ops, status: 'queued', message: null, freshRows: null };
       let resolve: (outcome: SavedOutcome) => void = () => undefined;
       const result = new Promise<SavedOutcome>((done) => {
         resolve = done;
       });
-      const entry: QueueEntry = { request, resolve };
+      const settled = resolve;
+      const entry: QueueEntry = {
+        request,
+        mark,
+        resolve: (outcome) => {
+          if (closing !== null) {
+            if (outcome.ok) closing.left.saved = true;
+            else closing.left.lost = { kind: outcome.kind, message: outcome.message };
+          }
+          settled(outcome);
+        },
+      };
       queue.push(entry);
       emit();
       if (!loaded && !loading) load();
@@ -568,24 +848,33 @@ export const createSavedRowsController = (options: { transport: SavedRowsTranspo
       clearRetry();
       offline = false;
       if (!loaded) load();
+      else if (refreshWanted || rows === null) refresh();
       else flush();
     },
     undo: async (undoId) => {
-      const response = await options.transport.undo(undoId);
-      if (!disposed) {
-        accept(response);
-        emit();
+      undoing += 1;
+      try {
+        const response = await options.transport.undo(undoId);
+        if (!disposed) {
+          accept(response, true);
+          emit();
+        }
+        return response;
+      } finally {
+        undoing -= 1;
+        settle();
       }
-      return response;
     },
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    dispose: () => {
-      disposed = true;
-      clearRetry();
+    dispose: (done = () => undefined) => {
+      if (disposed || closing !== null) return;
       listeners.clear();
+      closing = { done, left: { saved: false, lost: null }, retries: 0 };
+      emit();
+      if (!loaded && !loading && cancelRetry === null) load();
     },
   };
 };

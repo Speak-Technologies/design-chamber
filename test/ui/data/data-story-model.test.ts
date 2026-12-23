@@ -20,6 +20,7 @@ import {
   viewStateKey,
   viewStateWith,
 } from '../../../src/ui/model/data-story-model.ts';
+import { stepOwnFilters } from '../../../src/shared/data/step-filters.ts';
 
 const key = (k: string, over: Partial<{ ctrl: boolean; meta: boolean; alt: boolean }> = {}) => storyKeyAction({ key: k, ctrl: false, meta: false, alt: false, ...over });
 
@@ -27,9 +28,9 @@ describe('the steps of a story', () => {
   test('are the entries the plan counts: objects only, ids checked, `{{` marks a step whose words hold numbers', () => {
     const steps = storyStepsOf({ story: [{ id: 'one', text: 'Revenue grew.', parts: [] }, 'junk', null, { id: 'Bad Id', text: 'It was {{revenue}} in all.' }, { text: 7 }] });
     assert.deepEqual(steps, [
-      { index: 0, id: 'one', hasValues: false },
-      { index: 1, id: null, hasValues: true },
-      { index: 2, id: null, hasValues: false },
+      { index: 0, id: 'one', hasValues: false, filters: {} },
+      { index: 1, id: null, hasValues: true, filters: {} },
+      { index: 2, id: null, hasValues: false, filters: {} },
     ]);
   });
 
@@ -138,5 +139,19 @@ describe('the view the user chose', () => {
     assert.deepEqual(viewStateWith({ filters: { a: 1 }, panel: true }, 'story'), { filters: { a: 1 }, panel: true, view: 'story' });
     assert.deepEqual(viewStateWith(null, 'dashboard'), { view: 'dashboard' });
     assert.deepEqual(viewStateWith('junk', 'story'), { view: 'story' });
+  });
+});
+
+describe('a step with filters of its own', () => {
+  test('keeps the ones the page declares and can apply, never one that asks the source', () => {
+    const definition = {
+      filters: [
+        { id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }] },
+        { id: 'since', label: 'Since', kind: 'search', target: [{ dataset: 'orders', column: 'day' }], asksSource: { dataset: 'orders', param: 'since' } },
+      ],
+    };
+    const [step] = storyStepsOf({ story: [{ id: 'one', text: 'EU only', parts: ['a'], filters: { region: 'EU', since: 'x', gone: 'y' } }] });
+    assert.deepEqual(stepOwnFilters(definition, step?.filters ?? {}), { region: 'EU' });
+    assert.deepEqual(storyStepsOf({ story: [{ text: 'x', filters: 'EU' }] })[0]?.filters, {});
   });
 });

@@ -28,6 +28,9 @@ export type FakeDataLiveHooks = {
   held: (slug: string, dataset: string, text: string, quiet?: boolean) => void;
   /** Make one of the page's filters ask the source for this parameter. */
   asks: (slug: string, filter: string, dataset: string, param: string) => void;
+  /** Keep Duplicate waiting until `releaseDuplicate`, as a big page would. */
+  holdDuplicate: () => void;
+  releaseDuplicate: () => void;
   /** The service restarted: its runs are gone and the sources are as they were. */
   restart: (slug: string) => void;
   /** What an address answers. */
@@ -82,7 +85,12 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
     for (const dataset of definition.datasets) if (dataset.id === ask.dataset) dataset.source = { kind: 'agent', tool: 'warehouse_query', language: 'sql', query: 'select 1', params: [{ name: ask.param, type: 'text', default: '' }] };
     return { ...page, definition };
   };
-  handlers['POST /data/:slug/duplicate'] = (req) => ({ slug: req.params.slug ?? '' });
+  let copying: Promise<void> | null = null;
+  let copied: () => void = () => {};
+  handlers['POST /data/:slug/duplicate'] = async (req) => {
+    await copying;
+    return { slug: `${req.params.slug ?? ''}-copy` };
+  };
   handlers['GET /data/:slug'] = pageOf;
   handlers['PATCH /data/:slug/settings'] = (req) => {
     const slug = req.params.slug ?? '';
@@ -191,12 +199,22 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
       const page = live.pages.get(slug);
       const view = page?.approvals.get(dataset);
       if (page === undefined || view === undefined) return;
-      page.approvals.set(dataset, { ...view, held: { text, hash: canonicalSource({ kind: 'agent', tool: view.tool ?? '', language: 'sql', query: text }).hash, count: 42, at: new Date(Date.now() - 12 * 60_000).toISOString() } });
+      // Hashed as the page's own query is, so rows that came from that very text count as the same.
+      page.approvals.set(dataset, { ...view, held: { text, hash: hashOf({ ...view, text }), count: 42, at: new Date(Date.now() - 12 * 60_000).toISOString() } });
       if (!quiet) emit(slug, 'held');
     },
     asks: (slug, filter, dataset, param) => {
       asking.set(slug, { filter, dataset, param });
       emit(slug, 'rows');
+    },
+    holdDuplicate: () => {
+      copying = new Promise((resolve) => {
+        copied = resolve;
+      });
+    },
+    releaseDuplicate: () => {
+      copying = null;
+      copied();
     },
     restart: (slug) => {
       const page = live.pages.get(slug);

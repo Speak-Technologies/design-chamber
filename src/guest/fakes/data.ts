@@ -231,6 +231,7 @@ export const register = (fake: FakeLane): DataFakes => {
         approval: 'none',
         certifiedIn: null,
         verified: null,
+        loadedWith: null,
         badValues: 0,
         usedBy,
       };

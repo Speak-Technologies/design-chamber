@@ -7,7 +7,7 @@ import { plural } from '../model/format.ts';
 import { frameAabb } from '../model/board/geometry.ts';
 import { revealPan } from '../model/screens-model.ts';
 import { panBy } from '../../guest/camera.ts';
-import { canvasKeyAction, canvasToolSet } from '../model/canvas-tools-model.ts';
+import { canvasKeyAction, canvasPalettes, canvasToolSet } from '../model/canvas-tools-model.ts';
 import { BOARD_DUPLICATE_OFFSET } from '../../guest/whiteboard/clipboard.ts';
 import type { ChromeActions, ChromeState } from '../whiteboard/chrome/port.ts';
 import { palettesFor } from '../whiteboard/chrome/palettes.ts';
@@ -23,6 +23,9 @@ import type { FeatureMount } from './view-context.ts';
 const FLUSH_WAIT_MS = 4000;
 /** Room kept round a drawing Find brought into view, px. */
 const FOUND_MARGIN = 24;
+/** Words being typed keep this from the foot of the wall, and this much over them for the field's bar, px. */
+const TYPED_MARGIN = 8;
+const TYPED_BAR_ROOM = 96;
 /** Where a letter is the control's own: a button that has the keyboard still lets the row's letters through. */
 const KEEPS_LETTERS = 'select, [role="combobox"], [role="listbox"], [role="menu"], [role="dialog"], .dc-pop, .dc-composer, .dc-thread';
 
@@ -129,7 +132,7 @@ export const mount: FeatureMount = (ctx) => {
         draw: tools.draw(),
         route: tools.route(),
         selection: { items },
-        palettes: palettesFor(layer.view.scheme()),
+        palettes: canvasPalettes(palettesFor(layer.view.scheme())),
         canUndo: state.canUndo,
         canRedo: state.canRedo,
         // An older service has nothing to save and nothing to say about it.
@@ -239,6 +242,22 @@ export const mount: FeatureMount = (ctx) => {
   const bar = row;
   ctx.slots.overlay.append(bar.el);
 
+  // A tablet's keyboard (or a drawer) takes the lower part of the wall while words are typed: the wall moves so they stay in sight,
+  // with the field's own bar above them. Of words taller than what is left, the end shows.
+  const keepTyped = new ResizeObserver(() => {
+    const field = document.activeElement?.closest('.dc-draw-layer :is(.dc-wb-editor, .dc-wb-cell-input)');
+    if (field == null) return;
+    const box = field.getBoundingClientRect();
+    const area = wall.el.getBoundingClientRect();
+    const room = area.height - bar.height();
+    const over = Math.min(TYPED_BAR_ROOM, Math.max(0, room - box.height - TYPED_MARGIN));
+    const h = Math.min(box.height, Math.max(0, room - over - TYPED_MARGIN));
+    const top = box.bottom - h - area.top;
+    const to = Math.min(Math.max(top, over), Math.max(over, room - TYPED_MARGIN - h));
+    if (Math.abs(to - top) >= 1) wall.setCamera(panBy(wall.getCamera(), 0, to - top));
+  });
+  if (ctx.surface === 'panel') keepTyped.observe(wall.el);
+
   setDrawingSeam(wall, {
     picked: () => drawings.selected().map((item) => item.id),
     clear: () => drawings.view.setSelection([]),
@@ -293,6 +312,7 @@ export const mount: FeatureMount = (ctx) => {
   return () => {
     wall.el.removeEventListener('keydown', onKey, true);
     stopNotes();
+    keepTyped.disconnect();
     stopUndo();
     setDrawingSeam(wall, null);
     setDrawingFind(wall, null);

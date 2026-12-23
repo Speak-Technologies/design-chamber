@@ -227,7 +227,7 @@ export class PageRun {
   /**
    * Checks filter values against their rules and keeps the ones that pass. On the first pass a refused value of a
    * filter aimed at a calc dataset is handed back to be checked again once the calculations exist. A story step's own
-   * `filters` are not read here or anywhere: they wait for Phase 5, so a step draws the dashboard's numbers.
+   * `filters` are not read here: whoever asks for a step sends them as its values (`data/step-filters.ts`).
    */
   private async checkFilters(filters: readonly Filter[], first: boolean): Promise<Filter[]> {
     const deferred: Filter[] = [];
@@ -847,6 +847,10 @@ export class PageRun {
       }
       const rows = Array.from(order.subarray(0, DATA_TABLE_PAGE_ROWS), (row) => ({ id: rowIdOf(table, row), cells: cols.map((col) => (col.kind === 'column' ? (table.store.value(row, col.col) as RowValue) : null)) }));
       const data: TableResult = { kind: 'table', part: part.id, title: cleanText(part.title, DATA_LABEL_MAX), columns: columnsOut, rows, total: sel.length, dataset: ds, editable };
+      if (editable && table.savedSha !== undefined) {
+        data.sha = table.savedSha;
+        if (order.length > rows.length) data.rowIds = Array.from(order, (row) => rowIdOf(table, row));
+      }
       return {
         data,
         datasets: [ds],

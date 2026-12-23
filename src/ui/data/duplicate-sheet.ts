@@ -9,14 +9,16 @@ import { textField } from '../components/fields.ts';
 import { btn, openSheet } from '../components/kit.ts';
 import { client } from '../guest.ts';
 
-export const openDuplicateSheet = (options: { host: HTMLElement; slug: string; title: string; live: boolean; onDone: (slug: string, title: string) => void }): void => {
+export const openDuplicateSheet = (options: { host: HTMLElement; slug: string; title: string; live: boolean; onDone: (slug: string, title: string, open: boolean) => void; onFailed: (message: string) => void }): void => {
   let title = `${options.title.slice(0, TITLE_MAX - 5)} copy`;
   let keepApprovals = false;
   let busy = false;
+  let closed = false;
   const sheet = openSheet(options.host, {
     title: 'Duplicate data page',
     variant: 'dialog',
     onClose: () => {
+      closed = true;
       field.dispose();
       keep?.dispose();
     },
@@ -48,12 +50,16 @@ export const openDuplicateSheet = (options: { host: HTMLElement; slug: string; t
     confirm.set({ loading: true });
     try {
       const { slug } = await client.call('POST /data/:slug/duplicate', { params: { slug: options.slug }, body: { title: title.trim(), keepApprovals } });
-      sheet.close();
-      options.onDone(slug, title.trim());
+      // Cancelled or left while it was being made: say it exists, and leave the user where they are.
+      const open = !closed && options.host.isConnected;
+      if (open) sheet.close();
+      options.onDone(slug, title.trim(), open);
     } catch (error) {
       busy = false;
       confirm.set({ loading: false });
-      failure.textContent = `Couldn’t duplicate this page. ${errorText(error)}`;
+      const message = `Couldn’t duplicate this page. ${errorText(error)}`;
+      if (closed) return options.onFailed(message);
+      failure.textContent = message;
       failure.hidden = false;
     }
   };

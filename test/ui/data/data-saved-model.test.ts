@@ -6,17 +6,22 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { SavedRowsBody, SavedRowsResponse } from '../../../src/shared/api.ts';
-import type { RowValue } from '../../../src/shared/data/types.ts';
+import type { PartResult } from '../../../src/shared/api.ts';
+import { parseDateTime } from '../../../src/shared/data/read/values.ts';
 import {
   SAVED_FULL_SENTENCE,
   SAVED_OFFLINE_SENTENCE,
+  badInputSentence,
   createSavedRowsController,
+  datetimeFromEdit,
   displayCell,
   displayFromRaw,
   editInitial,
   editableTableOf,
+  emptyEditableTableOf,
   gridNext,
   inputFor,
+  pageLine,
   rowLabelOf,
   sameSavedValue,
   savedColumnsOf,
@@ -25,7 +30,9 @@ import {
   undoTitleFor,
   validateSavedCell,
   valueFromEdit,
+  zonedValues,
   type SavedColumn,
+  type SavedLeft,
 } from '../../../src/ui/model/data-saved-model.ts';
 
 const opts = { locale: 'en-US', timeZone: 'UTC' };
@@ -362,4 +369,230 @@ test('undo sends the id and takes the file it answers with', async () => {
   assert.equal(controller.state().sha, 'sha-2');
   assert.equal(controller.state().total, 2);
   controller.dispose();
+});
+
+// ---------------------------------------------------------------- the fixes to T11 (review of 2026-12-23)
+
+test('a number opens with every digit it has', () => {
+  assert.equal(editInitial(0.12345678, { type: 'number' }, opts), '0.12345678');
+  assert.equal(editInitial(1234567.891234, { type: 'money' }, opts), '1234567.891234');
+  assert.equal(editInitial(0.0123456789, { type: 'percent' }, opts), '1.23456789');
+  assert.equal(editInitial(0.07, { type: 'percent' }, opts), '7');
+});
+
+test('an edited date and time keeps its zone and its seconds', () => {
+  const berlin = 'Europe/Berlin';
+  const zoned: SavedColumn = { name: 'when', label: 'When', type: 'datetime' };
+  const ms = (raw: string): number => parseDateTime(raw)?.ms ?? NaN;
+  const cases: [string, string, string][] = [
+    // raw in the file, what the user types (Berlin time), what is written
+    ['2026-12-23T10:00:00Z', '2026-12-23T12:30', '2026-12-23T11:30:00Z'],
+    ['2026-07-01T10:00Z', '2026-07-01T13:00', '2026-07-01T11:00Z'],
+    ['2026-12-23T10:00:45.250+05:30', '2026-12-23T06:30:45', '2026-12-23T11:00:45.250+05:30'],
+    ['2026-12-23T23:30:00-0800', '2026-12-24T09:00', '2026-12-24T00:00:00-0800'],
+  ];
+  for (const [raw, typed, written] of cases) {
+    assert.equal(datetimeFromEdit(typed, { raw, zoned: true }, zoned, berlin), written, raw);
+    // And opened as it is, it stays the same moment.
+    assert.equal(parseDateTime(String(datetimeFromEdit(editInitial(ms(raw), zoned, { locale: 'en-US', timeZone: berlin }), { raw, zoned: true }, zoned, berlin)))?.ms, ms(raw), raw);
+  }
+  // A wall time has no zone to keep; its seconds are shown and kept.
+  const wall = { type: 'datetime' as const, noTimeZone: true };
+  assert.equal(editInitial(ms('2026-12-23T10:00:45'), wall, { locale: 'en-US', timeZone: berlin }), '2026-12-23T10:00:45');
+  assert.equal(datetimeFromEdit('2026-12-23T11:15:45', { raw: '2026-12-23T10:00:45', zoned: false }, wall, berlin), '2026-12-23T11:15:45');
+  assert.equal(datetimeFromEdit('2026-12-23T11:15', { raw: '2026-12-23 10:00', zoned: false }, wall, berlin), '2026-12-23T11:15');
+  // A blank cell follows its column.
+  assert.equal(datetimeFromEdit('2026-12-23T11:15', { raw: null, zoned: true }, zoned, berlin), '2026-12-23T10:15Z');
+  assert.equal(datetimeFromEdit('2026-12-23T11:15', { raw: null, zoned: false }, zoned, berlin), '2026-12-23T11:15');
+  assert.equal(datetimeFromEdit('', { raw: '2026-12-23T10:00Z', zoned: true }, zoned, berlin), null);
+  assert.equal(zonedValues([null, 'x', '2026-12-23T10:00']), false);
+  assert.equal(zonedValues([null, '2026-12-23T10:00+01:00']), true);
+});
+
+test('a field that holds something its type cannot read says so', () => {
+  assert.match(badInputSentence('number'), /isn’t a number, so it wasn’t saved/);
+  assert.match(badInputSentence('date'), /isn’t complete/);
+  assert.equal(pageLine(1, 150, 100, 'en-US'), 'Rows 101 to 150 of 150');
+  assert.equal(pageLine(0, 5_000, 100, 'en-US'), 'Rows 1 to 100 of 5,000');
+});
+
+test('an editable table with no rows is still a table, and only that', () => {
+  const definition = {
+    datasets: [{ id: 'targets', columns: [{ name: 'region', type: 'text' }, { name: 'target', type: 'money' }], source: { kind: 'saved' } }, { id: 'orders', columns: [], source: { kind: 'file', path: 'x.csv' } }],
+    parts: [
+      { id: 't', kind: 'table', dataset: 'targets', editable: true, columns: [{ column: 'region', label: 'Region' }, { column: 'target' }] },
+      { id: 'read', kind: 'table', dataset: 'targets', columns: [{ column: 'region' }] },
+      { id: 'file', kind: 'table', dataset: 'orders', editable: true, columns: [{ column: 'region' }] },
+    ],
+  };
+  const answer = (part: string, state: PartResult['state'], message: string): PartResult => ({ part, state, message, asOf: null, stale: false, data: null });
+  const empty = answer('t', 'empty', 'No data yet.');
+  const table = emptyEditableTableOf(empty, definition);
+  assert.equal(table?.editable, true);
+  assert.equal(table?.dataset, 'targets');
+  assert.deepEqual(table?.columns.map((c) => [c.name, c.label, c.format.type]), [['region', 'Region', 'text'], ['target', undefined, 'money']]);
+  assert.equal(emptyEditableTableOf(empty, definition), table, 'the same answer is the same table');
+  assert.ok(emptyEditableTableOf(answer('t', 'no-rows', 'No rows match these filters.'), definition));
+  assert.equal(emptyEditableTableOf(answer('t', 'empty', 'Targets couldn’t be loaded: it is not JSON.'), definition), null, 'rows that could not be read are not an empty table');
+  assert.equal(emptyEditableTableOf(answer('t', 'error', 'No data yet.'), definition), null);
+  assert.equal(emptyEditableTableOf(answer('read', 'empty', 'No data yet.'), definition), null);
+  assert.equal(emptyEditableTableOf(answer('file', 'empty', 'No data yet.'), definition), null);
+  assert.equal(emptyEditableTableOf(answer('t', 'empty', 'No data yet.'), null), null);
+});
+
+const set = (row: string, value: string) => [{ op: 'set' as const, row, column: 'owner', value }];
+const A = 's_aaaaaaaaaa';
+const B = 's_bbbbbbbbbb';
+const two = (a: string, b: string): SavedRowsResponse['rows'] => [{ id: A, values: { owner: a } }, { id: B, values: { owner: b } }];
+
+test('an edit begun after the agent’s rows are on screen goes out on the agent’s file', async () => {
+  const { controller, calls } = makeController();
+  controller.start();
+  calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  controller.seen('sha-1');
+  assert.equal(calls.patch.length, 1, 'the file it knows is not read again');
+  controller.seen('sha-agent');
+  assert.deepEqual(calls.patch[1]?.body, { baseSha: '', ops: [] });
+  const applied = controller.apply(set(B, 'Zed'), controller.mark());
+  assert.equal(calls.patch.length, 2, 'nothing is sent while the file is read');
+  calls.patch[1]?.ok(answerOf('sha-agent', two('Agent', 'Mei')));
+  await tick();
+  assert.equal(calls.patch[2]?.body.baseSha, 'sha-agent');
+  calls.patch[2]?.ok(answerOf('sha-3', two('Agent', 'Zed')));
+  assert.equal((await applied.result).ok, true);
+  controller.dispose();
+});
+
+test('an edit begun before the agent changed its row is still a conflict, and one to another row is not', async () => {
+  for (const [row, base] of [[A, 'sha-1'], [B, 'sha-agent']] as const) {
+    const { controller, calls } = makeController();
+    controller.start();
+    calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+    await tick();
+    const mark = controller.mark();
+    controller.seen('sha-agent');
+    calls.patch[1]?.ok(answerOf('sha-agent', two('Agent', 'Mei')));
+    await tick();
+    void controller.apply(set(row, 'Zed'), mark);
+    assert.equal(calls.patch[2]?.body.baseSha, base, `${row} goes out on ${base}`);
+    controller.dispose();
+  }
+});
+
+test('a row shown from before a change is held to the rows it was shown from', async () => {
+  const { controller, calls } = makeController();
+  controller.start();
+  calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  controller.seen('sha-agent');
+  assert.deepEqual(controller.rows(), two('Sam', 'Mei'), 'the rows stay on show while the file is read');
+  void controller.apply(set(A, 'Zed'), controller.mark(true));
+  calls.patch[1]?.ok(answerOf('sha-agent', two('Agent', 'Mei')));
+  await tick();
+  assert.equal(calls.patch[2]?.body.baseSha, 'sha-1');
+  controller.dispose();
+});
+
+test('the window’s own save is never taken for the agent’s, also when its rows are drawn before its answer', async () => {
+  const { controller, calls } = makeController();
+  controller.start();
+  calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  const mark = controller.mark();
+  const first = controller.apply(set(A, 'Ana'), mark);
+  controller.seen('sha-2');
+  assert.equal(calls.patch.length, 2);
+  calls.patch[1]?.ok(answerOf('sha-2', two('Ana', 'Mei')));
+  await first.result;
+  await tick();
+  assert.equal(calls.patch.length, 2, 'its own file is not read again');
+  // The same mark (a field opened before the save landed) still goes out on the new file.
+  void controller.apply(set(A, 'Ada'), mark);
+  assert.equal(calls.patch[2]?.body.baseSha, 'sha-2');
+  // An answer from before the save, late: nothing goes back to it.
+  calls.patch[2]?.ok(answerOf('sha-3', two('Ada', 'Mei')));
+  await tick();
+  controller.seen('sha-2');
+  calls.patch[3]?.ok(answerOf('sha-3', two('Ada', 'Mei')));
+  await tick();
+  assert.equal(controller.state().sha, 'sha-3');
+  controller.dispose();
+});
+
+test('an added row is named by its id, whatever else is in the file', async () => {
+  const { controller, calls } = makeController();
+  controller.start();
+  calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  const applied = controller.apply([{ op: 'add', values: {} }]);
+  calls.patch[1]?.ok(answerOf('sha-2', [...two('Sam', 'Mei'), { id: 's_cccccccccc', values: {} }]));
+  const outcome = await applied.result;
+  assert.deepEqual(outcome.ok && outcome.added, ['s_cccccccccc']);
+  controller.dispose();
+});
+
+// ---------------------------------------------------------------- leaving the page
+
+test('closing the controller lets the queued writes finish, then stops', async () => {
+  const { controller, calls } = makeController();
+  controller.start();
+  calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  void controller.apply(set(A, 'Ana'));
+  void controller.apply(set(B, 'Bo'));
+  const ends: SavedLeft[] = [];
+  controller.dispose((left) => ends.push(left));
+  calls.patch[1]?.ok(answerOf('sha-2', two('Ana', 'Mei')));
+  await tick();
+  assert.deepEqual(calls.patch[2]?.body, { baseSha: 'sha-2', ops: set(B, 'Bo') });
+  assert.equal(ends.length, 0);
+  calls.patch[2]?.ok(answerOf('sha-3', two('Ana', 'Bo')));
+  await tick();
+  assert.deepEqual(ends, [{ saved: true, lost: null }]);
+  controller.seen('sha-9');
+  assert.equal(calls.patch.length, 3, 'nothing is read or sent after that');
+});
+
+test('closing before the file was read still sends the write; closing with nothing waiting ends at once', async () => {
+  const one = makeController();
+  one.controller.start();
+  void one.controller.apply(set(A, 'Ana'));
+  one.controller.dispose();
+  one.calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  assert.deepEqual(one.calls.patch[1]?.body, { baseSha: 'sha-1', ops: set(A, 'Ana') });
+
+  const idle = makeController();
+  idle.controller.start();
+  const ends: SavedLeft[] = [];
+  idle.controller.dispose((left) => ends.push(left));
+  assert.deepEqual(ends, [{ saved: false, lost: null }]);
+  idle.calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  assert.equal(idle.controller.state().loaded, false);
+});
+
+test('a write that cannot be saved after leaving is told once, and the retries end', async () => {
+  const { controller, calls, timers } = makeController();
+  controller.start();
+  calls.patch[0]?.ok(answerOf('sha-1', two('Sam', 'Mei')));
+  await tick();
+  void controller.apply(set(A, 'Ana'));
+  const ends: SavedLeft[] = [];
+  controller.dispose((left) => ends.push(left));
+  for (let i = 0; i < 20 && ends.length === 0; i += 1) {
+    calls.patch.at(-1)?.fail(errorOf('REQUEST_FAILED', 'The Design Chamber service did not answer.'));
+    await tick();
+    const timer = timers.find((one) => !one.cancelled);
+    if (timer === undefined) break;
+    timer.cancelled = true;
+    timer.fn();
+    await tick();
+  }
+  assert.equal(ends.length, 1);
+  assert.equal(ends[0]?.saved, false);
+  assert.equal(ends[0]?.lost?.kind, 'error');
+  assert.equal(timers.filter((one) => !one.cancelled).length, 0);
+  assert.ok(calls.patch.length > 2, 'it was tried again first');
 });

@@ -2,15 +2,21 @@
 
 **What it does:** a data page can get rows from a web address, or from a query the user's own agent runs. Neither runs
 until the user has read it word for word and approved it. This page describes what is built so far: approvals,
-refreshing web addresses, asking the agent through the refresh chat, reading the rows it writes, and held rows. None of these sources is offered until its kind is switched on in this build.
+refreshing web addresses, asking the agent through the refresh chat, reading the rows it writes, and held rows. Web addresses and queries through the agent are both switched on (`DATA_SOURCE_KINDS_SHIPPED`).
 
 ## Approving a source
 - **What is approved.** The exact query and its tool and language, or the exact address, format and JSON path, with every
   parameter, its limits **and its default**. A title, a description, a column, a connector's name or a link is not part
   of it. Different line endings and spaces at the end of a line don't matter. Any other change does.
+- **A query is approved for one project.** The refresh chat runs in the page's project, so the sheet names that folder and
+  the approval is signed with it. If the page's project is another one later, however that came about, nothing is started
+  or sent, and the source says "This page's project changed since you approved this query. Approve it again to refresh."
+  The one exception: a query approved while the page had no project runs in the project the user then picks with **Link to a
+  project…**. A project that only appears in the page's files doesn't count. Queries approved in an earlier version name no
+  project, so they ask once more. Web addresses don't run in a project.
 - **The sheet shows what would run.** Its text is read back out of the text being approved, not out of `data.json`.
 - **A decision names what the user read.** If the agent changed the query while the sheet was open, the answer is "The
-  query changed while you were reviewing it. Review it again." and nothing in that request is saved.
+  query changed while you were reviewing it. Review it again." and nothing in that request is saved. The same goes for the project.
 - **States.** Pending (never decided), approved, declined, changed (decided for another text; it asks again).
 - **Repeating is safe.** Approving or declining the same text twice changes nothing and adds no second history line.
 - **Remove approval** forgets the decision and keeps the rows already loaded.
@@ -30,6 +36,7 @@ settings folder make a written or copied decision worthless:
 | Write an approval into `live.json` | The signature (made with `data-key`) fails, so nothing in the file counts |
 | Copy the page to another name or computer | The signature fails |
 | Change the query, address, a parameter or its default | The text no longer matches the approval |
+| Change the page's project in `artifact-state.json` | The project no longer matches the approval, so no chat is started there and none is messaged |
 | Put an older, correctly signed `live.json` back | Its number is lower than the page's in `data-approvals.json`, so its approvals, held rows and "refresh on open" don't count. Its rows, history and cache ages do |
 
 **The counter.** `data-approvals.json` holds one number per page folder name. Every change to the page's approvals, its held
@@ -75,8 +82,12 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
 - **What can start it.** Refresh, Refresh all, and Approve with Refresh now. Never opening the page, whatever its settings
   say, and there is no schedule: each one is a turn of the user's own agent.
 - **One chat per page.** The first refresh starts a chat called "Refresh: <title>" in the page's project, and later ones use
-  it again. Its id is kept in the signed `live.json`. A page with no project says to continue in chat first.
-- **A new chat only when the old one is gone,** meaning OpenChamber says there is no such chat. A timeout, a refusal or an
+  it again. Its id is kept in the signed `live.json`. A new data page belongs to the project open in
+  OpenChamber when it is made. A page with no project (made in a chat without one, say) fails its first refresh with that
+  reason and **Link to a project…** on the source's card: it lists the user's OpenChamber projects, and the pick is kept
+  on the page. Only the user can link one, never the agent or a file in the folder, and only to a folder that exists.
+  When the page's project changes, its refresh chat is forgotten: the next refresh starts one in the new project.
+- **Within a project, a new chat only when the old one is gone,** meaning OpenChamber says there is no such chat. A timeout, a refusal or an
   error never starts another.
 - **What is sent.** The approved text, read out of the approvals right before it is sent, with the chosen values beside it
   and where to write the rows. Never a row. An approval taken back or a query changed after the click is not run.
@@ -131,12 +142,24 @@ The agent writes its rows to `incoming/<source>.json` in the page's folder, with
 One set per source, in `.chamber/data/held/`; newer ones replace it. The signed `live.json` keeps the query they name.
 - **In the window** a source with held rows has **Review rows…**: a drawer with both queries, the differing lines marked
   with a sign and a tone.
-- **Use these rows** needs the query you read: if other rows were held meanwhile, "Review it again." The query is approved with
-  them only when it is the one the page has now.
-- **Discard** removes them. Nothing else changes.
+- **Use these rows** goes by what you read. The press names the rows, the page's query and whether the review said that using
+  them approves that query. If newer rows arrived, the page's query changed, or the approval changed (declined in another
+  window), nothing is used and it says "Review them again." The query is approved with them only when it is the one the page
+  has now and the review said so.
+- **Discard** removes the rows you read, never newer ones. Nothing else changes.
 - **Changed outside.** A held file that isn't the one Design Chamber wrote for this very hold can only be discarded.
 - **Room.** The held queries of one page may take 512 KB together, so they can't crowd out the approvals. Rows past that are
   refused.
+
+## Rows loaded with other values
+A filter that asks the source loads rows for the value you picked, and they stay on the page for every window. The signed
+`live.json` keeps every value they were loaded with, so each source's view carries `loadedWith`: name, value, and whether it
+differs from the page's usual value. It is empty for a source with no values, and unknown (null) when nothing is loaded, when
+used held rows never said, or when an older build loaded them.
+- **Exports** say it: a note such as "Orders was loaded with Region: US, not with its usual values.", and in a picture, a PDF
+  or a snapshot the filter chip shows the loaded value instead of the default. A CSV has only the note; in the ZIP each
+  `rows/<source>.json` lists its values under `params`.
+- **A duplicated page** keeps the record with the rows.
 
 ## Adding an address by hand
 The address is fetched once for the preview, and its answer waits in the designs folder's upload area. Other read options
@@ -181,7 +204,7 @@ kept. It is **Duplicate…** in the page's ⋯ menu.
 A dialog on the full-screen page. On the rail and the phone it fills the screen and slides up from the bottom. **Review…** on
 a source's card in the [Sources panel](../pages/data-page.md) opens it.
 
-- **What it shows, in order:** the source's name; the tool, or the address's host with its format and where the rows are
+- **What it shows, in order:** the source's name; the tool and the project it runs in, or the address's host with its format and where the rows are
   in the JSON; the columns it returns; warnings; the whole text with numbered lines; each value it can use with its
   limits and default; what Design Chamber can't check. Limits show for dates and numbers only, because a text value is
   never checked against any. Each choice has its own box, so one called "EU, UK" can't pass for two.
@@ -200,8 +223,7 @@ a source's card in the [Sources panel](../pages/data-page.md) opens it.
 - **Refresh now** is ticked to start with. It loads the web addresses just approved.
 
 ## Adding a web address by hand
-Off until web addresses ship (`DATA_SOURCE_KINDS_SHIPPED`); the Sources panel then says **Add source…** instead of **Add
-file…**. It asks which kind: a file, or a public web address. **Through your agent** joins them when that ships.
+In the Sources panel, **Add source…** asks which kind: a file, a public web address, or **Through your agent**.
 
 1. Type the address. The format is taken from it and can be changed; JSON also asks where the rows are.
 2. The sheet shows exactly what will be fetched. That text is what is hashed and sent. A name in another alphabet reads as

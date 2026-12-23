@@ -15,6 +15,7 @@ import { btn, openSheet, type SheetHandle } from '../components/kit.ts';
 import { foldBlock } from '../components/motion.ts';
 import {
   ASK_NOTE,
+  ASK_UNKNOWN,
   checkRange,
   checkSearch,
   FILTER_GONE_NOTE,
@@ -413,7 +414,7 @@ export const openFiltersSheet = (options: FiltersSheetOptions): FiltersSheet => 
       if (note !== undefined) {
         note.hidden = chip?.note == null;
         note.textContent = chip?.note ?? '';
-        note.dataset.tone = chip?.note === FILTER_GONE_NOTE || chip?.note === ASK_NOTE ? 'info' : 'warning';
+        note.dataset.tone = chip?.note === FILTER_GONE_NOTE || chip?.note === ASK_NOTE || chip?.note === ASK_UNKNOWN ? 'info' : 'warning';
       }
     }
     reset.el.hidden = !options.canReset();

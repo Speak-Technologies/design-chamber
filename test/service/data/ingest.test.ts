@@ -12,16 +12,17 @@ import { access, mkdir, readFile, symlink, truncate, writeFile } from 'node:fs/p
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
-import type { ApprovalView, DataPageResponse, DatasetView, RefreshResponse } from '../../../src/shared/api.ts';
+import type { ApprovalView, DataPageResponse, DatasetView, HeldRowsBody, RefreshResponse } from '../../../src/shared/api.ts';
 import { canonicalSource } from '../../../src/shared/data/approval.ts';
 import type { OpenRun } from '../../../src/shared/data/ingest-decision.ts';
 import type { DataLive, LiveSource, SourceKind } from '../../../src/shared/data/types.ts';
 import { FAKE_LIVE_SENTENCES } from '../../../src/guest/fakes/data-live.ts';
-import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
 import type { HostCalls, TurnEventType } from '../../../src/service/context.ts';
 import { approvalCounterPath } from '../../../src/service/data/approval-counter.ts';
+import { PROJECT_MOVED } from '../../../src/shared/data/project-link.ts';
+import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
 import { HASH_CHANGED } from '../../../src/service/data/approvals.ts';
-import { createIngest, HELD_CHANGED, HELD_FOR_VALUES, HELD_GONE, HELD_TOO_LONG, INCOMPLETE_MS, type IngestService } from '../../../src/service/data/ingest.ts';
+import { createIngest, HELD_APPROVAL_CHANGED, HELD_CHANGED, HELD_FOR_VALUES, HELD_GONE, HELD_NEWER, HELD_TOO_LONG, INCOMPLETE_MS, type IngestService } from '../../../src/service/data/ingest.ts';
 import type { TurnEvent } from '../../../src/service/turn-events.ts';
 import { OTHER_ROWS } from '../../../src/service/data/page.ts';
 import { serveData, sha256, SLUG, type DataRig } from './data-fixtures.ts';
@@ -106,7 +107,7 @@ const approvalsOf = async (rig: DataRig): Promise<ApprovalView[]> => ((await rig
 const decide = async (rig: DataRig, ids: string[], decision: 'approve' | 'decline'): Promise<void> => {
   if (ids.length === 0) return;
   const list = await approvalsOf(rig);
-  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions: ids.map((dataset) => ({ dataset, hash: list.find((one) => one.dataset === dataset)?.hash, decision })), refreshNow: false, agent: null });
+  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions: ids.map((dataset) => ({ dataset, hash: list.find((one) => one.dataset === dataset)?.hash, decision })), refreshNow: false, agent: null, project: list[0]?.project });
   assert.equal(answer.status, 200, answer.text);
 };
 const chamber = (rig: DataRig, ...rest: string[]): string => path.join(rig.dir, '.chamber', 'data', ...rest);
@@ -137,7 +138,15 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
   }
   assert.fail(`never happened: ${what}`);
 };
-const hold = (rig: DataRig, hash: string | undefined, decision: string, dataset = 'orders') => rig.call('POST', `/data/${SLUG}/held/${dataset}`, { hash, decision });
+/** What the review sheet shows now, as the press sends it. */
+const reviewed = async (rig: DataRig, decision: HeldRowsBody['decision'] = 'approve', dataset = 'orders'): Promise<HeldRowsBody> => {
+  const view = (await approvalsOf(rig)).find((one) => one.dataset === dataset);
+  assert.ok(view, dataset);
+  const { held } = view;
+  return { hash: held?.hash ?? view.hash, at: held?.at ?? '2026-12-22T10:00:00.000Z', pageHash: view.hash, approves: held?.hash === view.hash && view.state !== 'approved', decision, project: view.project };
+};
+const press = (rig: DataRig, body: HeldRowsBody, dataset = 'orders') => rig.call('POST', `/data/${SLUG}/held/${dataset}`, body);
+const hold = async (rig: DataRig, hash: string | undefined, decision: HeldRowsBody['decision'], dataset = 'orders') => press(rig, { ...(await reviewed(rig, decision, dataset)), hash: String(hash) }, dataset);
 const messageOf = (answer: { json: unknown }): string => (answer.json as { message: string }).message;
 /** Every refusal here leaves the accepted rows alone, says why, and never reaches the approvals. */
 const refusedWith = async (r: Rig, why: RegExp): Promise<void> => {
@@ -441,6 +450,7 @@ test('a run hears what became of its rows; rows after Stop are thrown away', asy
   await r.drop(rowsOf({ run: RUN, queryHash: hash, params: { region: 'US' } }));
   await r.look();
   assert.deepEqual(r.settled, [{ run: RUN, dataset: 'orders', state: 'done', message: undefined }]);
+  assert.deepEqual((await viewOf(r.rig)).loadedWith, [{ name: 'region', value: 'US', changed: true }]);
   // Other values than the ones asked for.
   await r.drop(rowsOf({ run: RUN, queryHash: hash, params: { region: 'EU' }, rows: [['EU', 9]] }));
   await r.look();
@@ -486,6 +496,106 @@ test("using held rows of the page's own query approves it", async (t) => {
   assert.deepEqual([live.approvals.orders?.decision, live.approvals.orders?.hash, await kept(r.rig)], ['approved', HASH, [['EU', 1], ['US', 2]]]);
 });
 
+test('rows whose review said their query stays unapproved never approve it: the page took that query just before the press', async (t) => {
+  const r = await ingestRig(t);
+  await r.drop(rowsOf({ queryHash: undefined, query: OTHER, rows: [['XX', 5]] }));
+  await r.look();
+  const body = await reviewed(r.rig);
+  assert.equal(body.approves, false);
+  await writeFile(path.join(r.rig.dir, 'data.json'), JSON.stringify(definition([agentSet('orders', { query: OTHER.text })])));
+  const now = await reviewed(r.rig);
+  assert.deepEqual([now.pageHash === body.hash, now.approves], [true, true]);
+  for (const [stale, why] of [[body, HASH_CHANGED], [{ ...now, approves: false }, HELD_APPROVAL_CHANGED]] as const) {
+    const answer = await press(r.rig, stale);
+    assert.deepEqual([answer.status, messageOf(answer)], [409, why]);
+    const live = await liveOf(r.rig);
+    assert.deepEqual([await kept(r.rig), live.approvals.orders?.hash, live.held.orders?.count], [null, HASH, 1]);
+  }
+  // Read again, with the sentence that says so, it approves.
+  assert.equal((await press(r.rig, now)).status, 200);
+  assert.equal((await liveOf(r.rig)).approvals.orders?.hash, body.hash);
+});
+
+test('using held rows approves their query for the project the review named, and for no other', async (t) => {
+  const r = await ingestRig(t);
+  await r.drop(rowsOf({ queryHash: undefined, query: OTHER, rows: [['XX', 5]] }));
+  await r.look();
+  await writeFile(path.join(r.rig.dir, 'data.json'), JSON.stringify(definition([agentSet('orders', { query: OTHER.text })])));
+  const body = await reviewed(r.rig);
+  assert.deepEqual([body.approves, body.project], [true, null]);
+  await ensureArtifactStore(r.rig.ctx).patch(SLUG, { projectDirectory: '/home/you/other' });
+  const answer = await press(r.rig, body);
+  assert.deepEqual([answer.status, messageOf(answer), await kept(r.rig), (await liveOf(r.rig)).held.orders?.count], [409, PROJECT_MOVED, null, 1]);
+  assert.equal((await press(r.rig, await reviewed(r.rig))).status, 200);
+  assert.equal((await liveOf(r.rig)).approvals.orders?.project, '/home/you/other');
+});
+
+test('newer rows of the same query are neither used nor discarded by a press on the older ones', async (t) => {
+  const r = await ingestRig(t);
+  const send = async (rows: unknown[]): Promise<void> => {
+    await r.drop(rowsOf({ queryHash: undefined, query: OTHER, rows }));
+    await r.look();
+    r.clock.now += 1_000;
+  };
+  await send([['XX', 5]]);
+  const body = await reviewed(r.rig);
+  await send([['XX', 5], ['YY', 6], ['ZZ', 7]]);
+  for (const decision of ['approve', 'discard'] as const) {
+    const answer = await press(r.rig, { ...body, decision });
+    assert.deepEqual([answer.status, messageOf(answer), await kept(r.rig), (await liveOf(r.rig)).held.orders?.count], [409, HELD_NEWER, null, 3]);
+  }
+  assert.equal((await press(r.rig, await reviewed(r.rig))).status, 200);
+  assert.equal(((await kept(r.rig)) as unknown[]).length, 3);
+  assert.equal((await viewOf(r.rig)).loadedWith, null, 'they never said their values');
+});
+
+test('held rows that are used keep the values they were loaded with', async (t) => {
+  const params = [{ name: 'region', type: 'text' as const, default: 'EU' }, { name: 'since', type: 'date' as const, default: '2026-10-01' }];
+  const { hash } = canonicalSource(source({ params }));
+  const r = await ingestRig(t, { datasets: [agentSet('orders', { params })] });
+  await r.drop(rowsOf({ queryHash: hash }));
+  await r.look();
+  assert.deepEqual((await viewOf(r.rig)).loadedWith?.map((one) => one.changed), [false, false], 'silent about them: the usual ones');
+  await r.drop(rowsOf({ queryHash: hash, params: { region: 'US' } }));
+  await r.look();
+  assert.equal((await press(r.rig, await reviewed(r.rig))).status, 200);
+  assert.deepEqual((await viewOf(r.rig)).loadedWith, [{ name: 'region', value: 'US', changed: true }, { name: 'since', value: '2026-10-01', changed: false }]);
+});
+
+test('a query declined after the review is not approved by using its rows, also when it is declined during the save', async (t) => {
+  const params = [{ name: 'region', type: 'text' as const, default: 'EU' }];
+  const { hash } = canonicalSource(source({ params }));
+  for (const during of [false, true]) {
+    const r = await ingestRig(t, { datasets: [agentSet('orders', { params })] });
+    await r.drop(rowsOf({ queryHash: hash, params: { region: 'US' } }));
+    await r.look();
+    const body = await reviewed(r.rig);
+    assert.deepEqual([body.hash, body.pageHash, body.approves], [hash, hash, false]);
+    const files = [chamber(r.rig, 'live.json'), approvalCounterPath(r.rig.keyFile)];
+    const read = () => Promise.all(files.map((file) => readFile(file)));
+    const write = (contents: Buffer[]): void => files.forEach((file, at) => writeFileSync(file, contents[at] ?? ''));
+    const approved = await read();
+    await decide(r.rig, ['orders'], 'decline');
+    if (during) {
+      const declined = await read();
+      write(approved);
+      const { now } = r.clock;
+      let swapped = false;
+      // The clock is first asked when the rows are about to be written.
+      Object.defineProperty(r.clock, 'now', {
+        get: () => {
+          if (!swapped) write(declined);
+          swapped = true;
+          return now;
+        },
+      });
+    }
+    await assert.rejects(r.ingest.decideHeld({ slug: SLUG, dir: r.rig.dir }, 'orders', body), { code: 'conflict', message: HELD_APPROVAL_CHANGED });
+    const live = await liveOf(r.rig);
+    assert.deepEqual([await kept(r.rig), live.approvals.orders?.decision, live.held.orders?.count], [null, 'declined', 2], String(during));
+  }
+});
+
 test('a held file changed, or put back from an earlier hold, is never used; it can be discarded', async (t) => {
   const r = await ingestRig(t);
   const file = chamber(r.rig, 'held', 'orders.json');
@@ -522,12 +632,12 @@ test('held queries too long to keep are refused, and the approvals beside them s
 
 test('route 14 refuses a missing or wrong token, a traversal, and a body that names nothing', async (t) => {
   const r = await ingestRig(t);
-  const body = { hash: HASH, decision: 'approve' };
+  const body = { hash: HASH, at: '2026-12-22T10:00:00.000Z', pageHash: HASH, approves: false, decision: 'approve', project: null };
   for (const token of [null, 'wrong']) assert.equal((await r.rig.call('POST', `/data/${SLUG}/held/orders`, body, token)).status, 401);
   for (const url of [`/data/..%2F${SLUG}/held/orders`, `/data/${SLUG}/held/..%2Forders`, `/data/${SLUG}/held/Orders`]) assert.equal((await r.rig.call('POST', url, body)).status, 400, url);
-  for (const bad of [{}, { ...body, hash: 'x' }, { ...body, decision: 'accept' }, { ...body, more: 1 }]) assert.equal((await r.rig.call('POST', `/data/${SLUG}/held/orders`, bad)).status, 400, JSON.stringify(bad));
+  for (const bad of [{}, { ...body, hash: 'x' }, { ...body, decision: 'accept' }, { ...body, more: 1 }, { hash: HASH, decision: 'approve' }, { ...body, at: 'then' }, { ...body, at: undefined }, { ...body, pageHash: 'x' }, { ...body, approves: 'no' }]) assert.equal((await r.rig.call('POST', `/data/${SLUG}/held/orders`, bad)).status, 400, JSON.stringify(bad));
   assert.deepEqual([(await hold(r.rig, HASH, 'approve')).status, (await hold(r.rig, HASH, 'discard')).status], [404, 404]);
-  assert.deepEqual([FAKE_LIVE_SENTENCES.heldGone, FAKE_LIVE_SENTENCES.hashChanged], [HELD_GONE, HASH_CHANGED]);
+  assert.deepEqual([FAKE_LIVE_SENTENCES.heldGone, FAKE_LIVE_SENTENCES.hashChanged, FAKE_LIVE_SENTENCES.heldNewer, FAKE_LIVE_SENTENCES.heldApprovalChanged], [HELD_GONE, HASH_CHANGED, HELD_NEWER, HELD_APPROVAL_CHANGED]);
 });
 
 // ---- the service around it ----

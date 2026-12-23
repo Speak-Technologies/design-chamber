@@ -5,6 +5,8 @@
 //   refresh    the spy: opening, scrolling, filtering, resizing and a theme change ask for nothing; then Refresh, a double
 //              click, Stop, a failure and an answer, with the old numbers' age; Refresh all and what it leaves out;
 //              offline; an approval from Review…; the open rule asks once, when the page opens
+//   folder     Show in folder (a file's card and the ⋯ menu) and Copy path (⋯): the page's own folder is what is sent
+//   project    a query on a page with no project: why, Link to a project…, the user's projects, and Try again after
 // DATA_SOURCES=<part> runs one part (development only).
 
 const FAKE = 'window.frames[0].__dcFake';
@@ -88,6 +90,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(/saved in this data page’s folder/.test(await p.guest('const n = doc.querySelector(".dc-data-live-first"); return n.hidden ? "" : n.textContent')), `${tag}: the one-time line shows`);
         check(await p.guest('const c = doc.querySelector(".dc-data-meta .dc-data-chip"); return !c.hidden && c.textContent === "Refreshing" && !doc.querySelector(".dc-data-asof").hidden && doc.querySelectorAll(".dc-data-part").length > 5'), `${tag}: the page says Refreshing beside its As of, with its numbers still there`);
         await fits(p, tag);
+        if (s.width === 320) check(await p.guest('return [...doc.querySelectorAll(".dc-data-source-head")].every((head) => { const chip = head.querySelector(".dc-data-chip"); return !chip || chip.getBoundingClientRect().top >= head.querySelector(".dc-data-source-title").getBoundingClientRect().bottom - 1; })'), `${tag}: the status sits under the name, not squeezing it`);
         if (s.device) {
           const small = await p.guest('return [...doc.querySelectorAll(".dc-data-sources-sheet button, .dc-data-sources-sheet summary")].filter((n) => n.getClientRects().length > 0 && n.getBoundingClientRect().height < 43.5).map((n) => (n.getAttribute("aria-label") ?? n.textContent).trim())');
           check(small.length === 0, `${tag}: every control is big enough for a finger (${small.join(', ')})`);
@@ -107,6 +110,26 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check((await refreshes(p)).length === 0, `${tag}: drawing every state asked for nothing`);
         await p.close();
       }
+    }
+  }
+
+  if (part('unloaded')) {
+    PAGE = 'support-desk';
+    for (const [s, theme] of [[SIZES[0], 'dark'], [SIZES[3], 'light']]) {
+      const tag = `${s.name}-${theme}-data-sources-unloaded`;
+      console.log(tag);
+      const p = await open(s, theme, tag);
+      await seed(p, [{ id: 'tickets', title: 'Tickets', kind: 'web', status: 'never-loaded' }]);
+      await sleep(700);
+      const card = '.dc-data-part[data-part="csat"]';
+      const label = await p.guest(`return doc.querySelector(${JSON.stringify(`${card} .dc-data-part-message button`)})?.textContent.trim() ?? ''`);
+      check(label === 'Review', `${tag}: a source that was never loaded offers Review first (${label})`);
+      check(await p.guest('return doc.querySelector(".dc-data-sources-btn")?.dataset.attention === "true"'), `${tag}: the Sources button shows its dot`);
+      await p.guest(`doc.querySelector(${JSON.stringify(`${card} .dc-data-part-message button`)}).click(); return true`);
+      await p.waitFor('return !!doc.querySelector(".dc-data-sources-sheet")', 'the Sources sheet from Review');
+      await fits(p, tag);
+      await p.shot(`${tag}-01-review`);
+      await p.close();
     }
   }
 
@@ -160,6 +183,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await sleep(700);
       await press(p, 'signups');
       await checkSoon(async () => (await says(p, 'signups')).status === 'stale', `${tag}: Stop leaves it as it was`);
+      const stopped = await says(p, 'signups');
+      check(stopped.chip === 'Stopped' && stopped.line.startsWith('Stopped.'), `${tag}: and says Stopped rather than going back to Fresh (${JSON.stringify(stopped)})`);
 
       await press(p, 'signups');
       await checkSoon(async () => (await says(p, 'signups')).status === 'refreshing', `${tag}: refreshing again`);
@@ -240,6 +265,59 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(JSON.stringify(after) === JSON.stringify([{ datasets: 'all', reason: 'open', agent: null }]), `${tag}: opening the page asks once, as an open (${JSON.stringify(after)})`);
       await openPanel(p, 'signups');
       check((await says(p, 'signups')).status === 'refreshing' && (await says(p, 'quotas')).status === 'stale', `${tag}: and only the web address runs`);
+      await p.close();
+    }
+  }
+
+  if (part('folder')) {
+    PAGE = STORE;
+    for (const [s, theme] of [[SIZES[0], 'light'], [SIZES[1], 'dark']]) {
+      const tag = `${s.name}-${theme}-data-sources-folder`;
+      console.log(tag);
+      const p = await open(s, theme, tag);
+      // The fake's designs folder (fake-backend.ts).
+      const folder = `C:\\Users\\you\\Documents\\Designs\\${PAGE}`;
+      const revealed = async () => JSON.parse(await p.host(`JSON.stringify(${FAKE}.systems.revealLog())`));
+      const menu = async (label) => {
+        await p.guest('doc.querySelector(\'.dc-data-view [aria-label="More actions"]\').click(); return true');
+        await p.waitFor('return !!doc.querySelector("[role=menuitem]")', 'the menu');
+        await p.guest(`[...doc.querySelectorAll('[role=menuitem]')].find((one) => one.textContent.trim() === ${JSON.stringify(label)}).click(); return true`);
+      };
+      await menu('Copy path');
+      await checkSoon(async () => (await p.host('window.__host.clipboard.at(-1) ?? null')) === folder, `${tag}: Copy path copies the page's folder`);
+      await menu('Show in folder');
+      await checkSoon(async () => JSON.stringify(await revealed()) === JSON.stringify([{ path: folder }]), `${tag}: ⋯ Show in folder asks for the page's folder`);
+      await p.guest('doc.querySelector(".dc-data-sources-btn")?.click(); return true');
+      await p.waitFor('return [...doc.querySelectorAll(".dc-data-sources-sheet button")].some((b) => b.textContent.trim() === "Show in folder")', 'a file on its card');
+      await p.guest('[...doc.querySelectorAll(".dc-data-sources-sheet button")].find((b) => b.textContent.trim() === "Show in folder").click(); return true');
+      await checkSoon(async () => JSON.stringify(await revealed()) === JSON.stringify([{ path: folder }, { path: folder }]), `${tag}: so does the card's`);
+      check(await p.guest('return !/Couldn’t/.test(doc.querySelector(".dc-data-sources-sheet").textContent)'), `${tag}: and nothing failed`);
+      await p.close();
+    }
+  }
+
+  if (part('project')) {
+    PAGE = STORE;
+    for (const [s, theme] of [[SIZES[0], 'light'], [SIZES[1], 'dark'], [SIZES[2], 'light'], [SIZES[3], 'dark']]) {
+      const tag = `${s.name}-${theme}-data-sources-project`;
+      console.log(tag);
+      const p = await open(s, theme, tag);
+      const reason = "This data page isn't linked to a project, so the agent can't refresh it. Link it to a project, then try again.";
+      await seed(p, [{ id: 'quotas', title: 'Quotas', kind: 'agent', status: 'failed', acceptedAt: TODAY, reason }]);
+      await openPanel(p, 'quotas');
+      const link = `${card('quotas')} [data-do=link-project]`;
+      check(/isn’t linked to a project/.test((await says(p, 'quotas')).line) && (await p.guest(`return doc.querySelector(${JSON.stringify(link)})?.textContent.trim()`)) === 'Link to a project…', `${tag}: the card says why and offers the way out`);
+      await fits(p, tag);
+      await p.shot(`${tag}-01-card`);
+      await p.guest(`const b = doc.querySelector(${JSON.stringify(link)}); b.focus(); b.click(); return true`);
+      await p.waitFor('return !!doc.querySelector("[role=menuitem]")', 'the projects');
+      await sleep(300);
+      await p.shot(`${tag}-02-projects`);
+      const name = await p.guest('const one = doc.querySelector("[role=menuitem]"); const words = one.textContent.trim(); one.click(); return words');
+      await checkSoon(async () => /^Linked to .+\. Try again to refresh\./.test((await says(p, 'quotas')).line), `${tag}: the pick is kept and the card says what is next (${name})`);
+      check((await says(p, 'quotas')).focused && (await p.guest(`return doc.querySelector(${JSON.stringify(link)}) === null`)), `${tag}: Try again has the focus and the link is no longer offered`);
+      check((await refreshes(p)).length === 0, `${tag}: linking asks the agent for nothing`);
+      await p.shot(`${tag}-03-linked`);
       await p.close();
     }
   }

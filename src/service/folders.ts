@@ -9,7 +9,7 @@
 // - The path goes through `resolveInside` (for `.chamber`) and `resolvePlainTarget` (for the file),
 //   so a `.chamber` link leading out of the root refuses every write, and a `folders.json` that is a
 //   link or not a regular file reads as damaged.
-// - `.chamber` is made with a non-recursive mkdir: a missing root is never re-created here.
+// - `.chamber` is made with a non-recursive mkdir: only New folder (`create`) makes a missing root, as New design does.
 // - The file is untrusted: size-capped before it is read, validated by `parseFoldersRegistry`; a
 //   broken file reads as `damaged` and no write replaces it until the user acts. The first user
 //   action renames it aside to `folders.damaged-<stamp>.json`, then writes fresh. A prune never does.
@@ -46,6 +46,7 @@ import type { DesignSummary, FolderRecord, IsoDate, ProjectMembersRecord } from 
 import type { ChangeHub, DesignStore, Logger, SettingsStore } from './context.ts';
 import { ApiError } from './http.ts';
 import { isInsideOrEqual, isSlug, resolveInside, resolvePlainTarget, writeFileAtomic } from './paths.ts';
+import { makeRoot } from './root.ts';
 
 export const FOLDERS_FILE_SEGMENTS = ['.chamber', 'folders.json'] as const;
 /** A registry larger than this reads as damaged (§2.8). */
@@ -640,8 +641,9 @@ export const createFoldersService = (deps: FoldersDeps): FoldersService => {
       return listView(read, live);
     },
 
-    create(rawName) {
+    async create(rawName) {
       const name = normalizeFolderName(rawName);
+      await makeRoot(settings.root());
       return mutate((registry, live, at) => {
         assertNameFree(registry, name, null);
         if (registry.folders.filter((folder) => folder.deleted === null).length >= FOLDERS_MAX) throw new ApiError('conflict', FOLDERS_FULL);

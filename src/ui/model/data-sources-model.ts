@@ -4,6 +4,7 @@
 // the one way forward of every status, how long rows stay fresh, Refresh all's answer and the page's own chip. Pure: no DOM.
 
 import type { DataPageResponse, DatasetStatus, DatasetView, RefreshResponse, RefreshRunState, RefreshRunView } from '../../shared/api.ts';
+import { NO_PROJECT_SENTENCE, PROJECT_CHANGED_SENTENCE, PROJECT_UNSIGNED_SENTENCE } from '../../shared/data/project-link.ts';
 import type { CacheAge, SourceKind } from '../../shared/data/types.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
@@ -247,7 +248,7 @@ export const fromWhen = (iso: string | null, nowMs: number, timeZone?: string): 
   return (say({ year: 'numeric' }) === say({ year: 'numeric' }, nowMs) ? say({ day: 'numeric', month: 'short' }) : say(day)).replaceAll(' ', '\u00a0');
 };
 
-const RUN_OVER: ReadonlySet<RefreshRunState> = new Set(['done', 'failed', 'cancelled', 'held']);
+export const RUN_OVER: ReadonlySet<RefreshRunState> = new Set(['done', 'failed', 'cancelled', 'held']);
 /** The run a source is in now, if any, and how many of its sources are still going: Stop ends them together. */
 export const runOfSource = (runs: readonly RefreshRunView[], id: string): { run: RefreshRunView; state: RefreshRunState; going: number } | null => {
   for (const run of runs) {
@@ -257,10 +258,11 @@ export const runOfSource = (runs: readonly RefreshRunView[], id: string): { run:
   return null;
 };
 
-export type LiveMainId = 'refresh' | 'stop' | 'review' | 'chat' | 'rows' | 'wait' | 'open-chat';
+export type LiveMainId = 'refresh' | 'stop' | 'review' | 'chat' | 'rows' | 'wait' | 'open-chat' | 'link-project';
 export type LiveMenuId = 'refresh' | 'show' | 'remove-approval' | 'remove';
 
 export const OPEN_CHAT = 'Open chat';
+export const LINK_PROJECT = 'Link to a project…';
 export const KEEP_WAITING = 'Keep waiting';
 export const RESTARTED_LINE = 'Design Chamber restarted while refreshing. Refresh again.';
 export const MODEL_TURN_LINE = 'Refreshing asks your agent in a chat, so it uses a model turn.';
@@ -321,6 +323,8 @@ export type LiveRowInput = {
   lost?: boolean;
   nowMs: number;
   online: boolean;
+  /** The project the user just linked this page to: the last try still says there is none. */
+  linkedTo?: string | null;
   /** Whether this build runs sources of this kind. */
   runs: boolean;
   readOnly?: boolean;
@@ -337,6 +341,9 @@ const runSentence = (dataset: DatasetView, state: RefreshRunState | null): strin
 const OFFLINE_WORDS = 'You’re offline.';
 
 /** One live source's row: its kind, age and state in words, and one way forward. */
+/** Statuses that have no reason of their own to give, so a restart can be said there. */
+const LOST_SAID: ReadonlySet<DatasetStatus> = new Set(['fresh', 'stale', 'failed', 'never-loaded']);
+
 export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRowView => {
   const { page, nowMs, timeZone } = input;
   const thing = dataset.kind === 'web' ? 'address' : 'query';
@@ -350,7 +357,11 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
   const status = dataset.status;
   const offline = dataset.kind === 'web' && !input.online && input.runs && CAN_RUN.has(status);
 
-  const lost = input.lost === true && status !== 'refreshing';
+  const noProject = status === 'failed' && dataset.reason === NO_PROJECT_SENTENCE;
+  /** The words are the approved ones: only the project isn't. */
+  const projectOnly = status === 'query-changed' && (dataset.reason === PROJECT_CHANGED_SENTENCE || dataset.reason === PROJECT_UNSIGNED_SENTENCE);
+  const linkedNow = noProject && typeof input.linkedTo === 'string' ? shownWords(input.linkedTo) : null;
+  const lost = input.lost === true && LOST_SAID.has(status);
   const say = (): string => {
     if (lost) return `${RESTARTED_LINE}${showing}`;
     if (!input.runs) return `${reason ?? 'This kind of source can’t be refreshed yet.'}${showing}`;
@@ -363,10 +374,12 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
       case 'refreshing':
         return `${runSentence(dataset, running?.state ?? null)}${shows ? ` The numbers from ${from} stay until it’s done.` : ''}`;
       case 'failed':
+        if (linkedNow !== null) return `Linked to ${linkedNow}. Try again to refresh.${showing}`;
         return `${reason ?? 'The last refresh failed.'}${showing}`;
       case 'not-approved':
         return `Approve the ${thing} and Design Chamber can refresh it.${showing}`;
       case 'query-changed':
+        if (projectOnly) return `${reason ?? ''}${showing}`;
         return `The ${thing} changed since you approved it. Review it to refresh.${showing}`;
       case 'declined':
         return `You declined this ${thing}, so it isn’t refreshed.${showing}`;
@@ -401,6 +414,7 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
       if (running?.state === 'waiting-user') return chat;
       return running?.state === 'long' ? [{ id: 'wait', label: KEEP_WAITING }, ...chat] : [];
     }
+    if (noProject) return linkedNow === null ? [{ id: 'link-project', label: LINK_PROJECT }] : [];
     // A refusal or a turn without rows: the chat says why.
     return status === 'failed' && lastRunOf(page.runs, dataset.id)?.datasets.some((one) => one.id === dataset.id && one.state === 'failed') === true ? chat : [];
   };
@@ -419,17 +433,23 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
   }
   const ago = ageText(dataset.acceptedAt, nowMs);
   const used = dataset.usedBy.length;
+  const kindLabel = KIND_LABEL[dataset.kind] ?? 'Source';
+  const summary = shownWords(dataset.source.summary);
+  // An agent source's summary is its kind again: say it once, beside the age.
+  const facts = [summary === '' || summary === kindLabel ? null : summary, dataset.rows === null ? null : shapeText(dataset.rows, dataset.columns), dataset.rows === null ? null : sizeText(dataset.bytes)].filter((part): part is string => part !== null && part !== '').join(' · ');
+  const lastEntry = lastRunOf(page.runs, dataset.id)?.datasets.find((one) => one.id === dataset.id);
+  const stopped = CAN_RUN.has(status) && lastEntry?.state === 'cancelled';
   return {
     id: dataset.id,
     title: sourceTitleOf(dataset),
-    kind: KIND_LABEL[dataset.kind] ?? 'Source',
+    kind: kindLabel,
     age: ago === '' ? 'Not loaded yet' : `Refreshed ${ago}`,
-    facts: [shownWords(dataset.source.summary), dataset.rows === null ? null : shapeText(dataset.rows, dataset.columns), dataset.rows === null ? null : sizeText(dataset.bytes)].filter((part): part is string => part !== null && part !== '').join(' · '),
-    chip: status === 'query-changed' && dataset.kind === 'web' ? { ...STATUS_CHIP[status], label: 'Address changed' } : (STATUS_CHIP[status] ?? STATUS_CHIP['never-loaded']),
-    sentence: say(),
+    facts,
+    chip: stopped ? { label: 'Stopped', tone: 'muted' } : projectOnly ? { ...STATUS_CHIP[status], label: 'Approve again' } : status === 'query-changed' && dataset.kind === 'web' ? { ...STATUS_CHIP[status], label: 'Address changed' } : (STATUS_CHIP[status] ?? STATUS_CHIP['never-loaded']),
+    sentence: stopped ? `Stopped.${showing}` : say(),
     extra: extraOf(),
     notes,
-    problem: lost || input.runs && (status === 'failed' || status === 'unreadable' || status === 'held' || status === 'changed-outside'),
+    problem: lost || input.runs && ((status === 'failed' && linkedNow === null) || status === 'unreadable' || status === 'held' || status === 'changed-outside'),
     usedBy: used === 0 ? null : `Used by ${plural(used, 'part')}`,
     action: actionOf(),
     menu,

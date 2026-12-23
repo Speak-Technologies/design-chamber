@@ -8,12 +8,12 @@ import type { ApprovalView, DataPreviewResponse } from '../../../src/shared/api.
 import { canonicalSource } from '../../../src/shared/data/approval.ts';
 import {
   approvalSheetView, approveAll, approveBlock, BLANK_LINES_KEPT, CHANGED_WHILE_OPEN, changeLine, checkAddress, DECIDED_ELSEWHERE, formatOfAddress, hiddenCount, inlinePieces, LOCAL_HINT,
-  nameOfAddress, nextToReview, paramRow, queryRows, readKey, readOfPreview, reviewList, SOURCE_LEFT, UNREAD_HINT, type AddressForm, type Piece,
+  nameOfAddress, nextToReview, paramRow, PROJECT_WHILE_OPEN, queryRows, readKey, readOfPreview, reviewList, SOURCE_LEFT, UNREAD_HINT, type AddressForm, type Piece,
 } from '../../../src/ui/model/data-approval-model.ts';
 
 const view = (over: Partial<ApprovalView> = {}): ApprovalView => ({
   dataset: 'orders', title: 'Orders', kind: 'agent', tool: 'warehouse_query', language: 'sql', text: 'select 1', format: null, jsonPath: null, hash: 'a'.repeat(64), params: [], expectedColumns: ['region'],
-  state: 'pending', looksLikeWrite: false, isToolOrScript: false, loopback: null, refused: null, held: null, ...over,
+  state: 'pending', project: '/home/you/shop', projectAsk: null, looksLikeWrite: false, isToolOrScript: false, loopback: null, refused: null, held: null, ...over,
 });
 const form = (over: Partial<AddressForm> = {}): AddressForm => ({ address: '', format: 'csv', jsonPath: '', localOk: false, ...over });
 const flat = (pieces: readonly Piece[]): string => pieces.map((piece) => ('marker' in piece ? piece.marker : piece.text)).join('');
@@ -32,6 +32,17 @@ test('hidden, reordering and stacked characters are markers, never part of the t
   // A tower of marks can't draw over the lines around it.
   assert.equal(flat(inlinePieces(`a${'\u0301'.repeat(4)}b`)), 'a\u0301\u0301⟨U+0301⟩⟨U+0301⟩b');
   assert.equal(flat(inlinePieces('one\ntwo')), 'one⟨new line⟩two');
+});
+
+test('a query names the project it runs in; another project has to be read again and is said in words', () => {
+  assert.equal(flat(approvalSheetView(view()).project ?? []), '/home/you/shop');
+  assert.equal(flat(approvalSheetView(view({ project: '/home/you/\u202epohs' })).project ?? []), '/home/you/⟨U+202E⟩pohs');
+  assert.equal(flat(approvalSheetView(view({ project: null })).project ?? []), 'None yet. Link one to refresh.');
+  assert.equal(approvalSheetView(view({ kind: 'web' })).project, null);
+  assert.equal(approvalSheetView(view({ state: 'changed', projectAsk: "This page's project changed." })).history, 'This page’s project changed.');
+  assert.notEqual(readKey(view()), readKey(view({ project: '/home/you/other' })));
+  assert.equal(changeLine(view(), view({ project: '/home/you/other' })), PROJECT_WHILE_OPEN);
+  assert.equal(changeLine(view({ kind: 'web' }), view({ kind: 'web', project: '/home/you/other' })), null);
 });
 
 test('blank lines and spaces can not push the rest out of view, and every line is counted', () => {

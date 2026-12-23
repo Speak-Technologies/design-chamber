@@ -5,29 +5,40 @@
 // agent's version beside it; a service that is down keeps the typed value and sends it when it answers again.
 // Charts and the other parts follow at once: every write calls the view's `onChanged` (which asks the service again).
 //
+// An open field is the user's: a repaint (a save landing, the agent's write, new numbers) draws every other cell around it
+// and never touches its row's place, its text, its caret or its focus. It is saved on Enter, Tab or when the user leaves
+// it, and only when its text is not the text it opened with. More than 100 rows are shown a page at a time; a row the user
+// just added stays on show, also when the filters on the page hide it.
+//
 // Every value is drawn with textContent; column names, cells and sentences from the service are data. Host tokens only.
 
 import type { SavedRowOp, SavedRowsBody } from '../../shared/api.ts';
 import type { TableResult } from '../../shared/data/result.ts';
 import type { RowValue } from '../../shared/data/types.ts';
 import type { PlannedPart } from '../../shared/data/view-plan.ts';
-import { DATA_CELL_CHARS_MAX, DATA_UNDO_MS } from '../../shared/limits.ts';
+import { DATA_CELL_CHARS_MAX, DATA_TABLE_PAGE_ROWS, DATA_UNDO_MS } from '../../shared/limits.ts';
+import { toast } from '../components/actions.ts';
 import { createScope, errorText, h, nextId } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
-import { btn, openSheet, type BtnHandle, type SheetHandle } from '../components/kit.ts';
+import { btn, iconBtn, openSheet, type BtnHandle, type SheetHandle } from '../components/kit.ts';
 import { client, feed } from '../guest.ts';
 import { curlyApostrophes } from '../model/format.ts';
 import { partMenuEntries, type DataLayout, type PartMenuId } from '../model/data-view-model.ts';
 import {
   SAVED_FULL_SENTENCE,
   SAVED_OFFLINE_SENTENCE,
+  badInputSentence,
+  cellFromRaw,
   createSavedRowsController,
+  datetimeFromEdit,
   displayCell,
   displayFromRaw,
   editInitial,
   gridNext,
   inputFor,
+  leftUnsavedSentence,
+  pageLine,
   rowLabelOf,
   sameSavedValue,
   savedColumnsOf,
@@ -36,7 +47,9 @@ import {
   undoTitleFor,
   validateSavedCell,
   valueFromEdit,
+  zonedValues,
   type GridSpot,
+  type SavedMark,
   type SavedColumn,
   type SavedRequest,
   type SavedRowsController,
@@ -55,6 +68,8 @@ export type SavedTableOptions = {
   locale: () => string;
   timeZone: string;
   definition: () => unknown;
+  /** The filters on the page, as one string: another value and the rows just added are held to them again. */
+  filters: () => string;
   /** Why editing is off here (a newer build's page), or null when it can be edited. */
   canEdit: () => string | null;
   hasFormula: (partId: string) => boolean;
@@ -91,13 +106,22 @@ type Editing = {
   column: string;
   col: number;
   key: string;
+  /** The text the field opens with. */
   text: string;
-  initial: string;
   openedAt: number;
-  read: () => RowValue;
-  setInvalid: (bad: boolean) => void;
-  invalid: boolean;
+  /** The rows as they were when the field opened: only a change after that is a conflict. */
+  mark: SavedMark;
+  /** The row's place on the page and its cells, kept in case it goes while the field is open. */
+  rowIndex: number;
+  cells: RowValue[];
+  /** The field itself, once drawn. It stays the same element until the edit ends. */
+  open: { cell: HTMLTableCellElement; control: ControlHandle } | null;
+  /** The focus was taken away by the page (it was greyed out), not by the user. */
+  heldFocus: boolean;
 };
+
+/** One row as the table shows it. */
+type ShownRow = { id: string; cells: RowValue[] };
 
 type FocusRequest = { kind: 'editor' } | { kind: 'cell'; rowId: string; col: number } | null;
 
@@ -105,6 +129,14 @@ type ControlHandle = {
   el: HTMLElement;
   input: HTMLInputElement | HTMLSelectElement;
   read: () => RowValue;
+  /** The text in the field now; a box says true, false or nothing. */
+  text: () => string;
+  /** The user changed what the field opened with. */
+  changed: () => boolean;
+  /** Why what is typed can't be read ("50-0" in a number field), or null. */
+  bad: () => string | null;
+  /** Shows another value, as if the field had opened with it. */
+  reset: (text: string) => void;
   focus: () => void;
   setInvalid: (bad: boolean) => void;
 };
@@ -112,7 +144,6 @@ type ControlHandle = {
 type SheetField = {
   column: SavedColumn;
   col: number;
-  original: RowValue;
   control: ControlHandle;
   error: HTMLElement;
   agent: HTMLElement;
@@ -154,7 +185,17 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
   const scroll = h('div', { class: 'dc-saved-scroll' });
   const statusBar = h('div', { class: 'dc-saved-status', role: 'status', 'aria-live': 'polite' });
   const undoHost = h('div', { class: 'dc-saved-undo' });
-  const body = h('div', { class: 'dc-saved-body' }, scroll, statusBar, undoHost);
+  const thead = h('thead');
+  const tbody = h('tbody');
+  const table = h('table', { class: 'dc-saved-table' }, thead, tbody);
+  scroll.append(table);
+  const pageText = h('p', { class: 'dc-saved-foot-text' });
+  const pagerSize = options.layout === 'phone' ? 'md' : 'sm';
+  const previousButton = iconBtn({ icon: 'chevron-left', label: 'Previous rows', size: pagerSize, onClick: () => goToPage(pageIndex - 1) });
+  const nextButton = iconBtn({ icon: 'chevron-right', label: 'Next rows', size: pagerSize, onClick: () => goToPage(pageIndex + 1) });
+  const pager = h('span', { class: 'dc-saved-pager' }, previousButton, nextButton);
+  const foot = h('div', { class: 'dc-saved-foot', hidden: true }, pageText, pager);
+  const body = h('div', { class: 'dc-saved-body' }, scroll, foot, statusBar, undoHost);
   root.append(head, why, body);
 
   const undo = mountUndoNotice({ local: true, ttlMs: DATA_UNDO_MS });
@@ -179,9 +220,19 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
   let transientError: string | null = null;
   let active: { rowId: string; col: number } | null = null;
   let focusRequest: FocusRequest = null;
-  let focusRowId: string | null = null;
+  /** The row just added: the table goes with it to where the next answer puts it. */
+  let followRowId: string | null = null;
+  /** Rows added here that the answer on show doesn't have: they stay on show until the filters change. */
+  const pinned = new Set<string>();
+  let filtersKey = options.filters();
+  let pageIndex = 0;
+  /** The rows on show, in order (one page). */
+  let shown: ShownRow[] = [];
+  /** The answer whose rows are as new as the file this window knows: the drafts it covers are gone. */
+  let settledData: TableResult | null = null;
+  let fileRowsFrom: ReturnType<SavedRowsController['rows']> = null;
+  let fileRows = new Map<string, Record<string, RowValue>>();
   let addRequest: SavedRequest | null = null;
-  let dirty = false;
   let disposed = false;
   let menuKey = '';
   let menuButton: HTMLElement | null = null;
@@ -194,7 +245,34 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
 
   const opts = (): { locale: string; timeZone: string } => ({ locale: options.locale(), timeZone: options.timeZone });
   const rows = (): TableResult['rows'] => (Array.isArray(data.rows) ? data.rows : []);
-  const visibleRows = (): TableResult['rows'] => rows().filter((row) => !deletedIds.has(row.id));
+  /** A row's values as the file has them (the service answers every row with each write and read). */
+  const rawRow = (rowId: string): Record<string, RowValue> | undefined => {
+    const all = controller.rows();
+    if (all !== fileRowsFrom) {
+      fileRowsFrom = all;
+      fileRows = new Map((all ?? []).map((row) => [row.id, row.values]));
+    }
+    return fileRows.get(rowId);
+  };
+  const rawCell = (rowId: string, column: string): RowValue | undefined => {
+    const values = rawRow(rowId);
+    return values !== undefined && Object.hasOwn(values, column) ? values[column] : undefined;
+  };
+  /** A row's cells: from the answer when it is on its page, else from the file, typed the same way. */
+  const cellsOf = (rowId: string): RowValue[] | null => {
+    const row = rows().find((one) => one.id === rowId);
+    if (row !== undefined) return row.cells;
+    if (rawRow(rowId) !== undefined) return columns.map((column) => cellFromRaw(rawCell(rowId, column.name), column));
+    return editing?.rowId === rowId ? editing.cells : null;
+  };
+  const answeredIds = (): readonly string[] => (Array.isArray(data.rowIds) && data.rowIds.length >= rows().length ? data.rowIds : rows().map((row) => row.id));
+  /** Every row there is to show, in order: the answer's, then the ones just added that it doesn't have. */
+  const allIds = (): string[] => {
+    const ids = answeredIds().filter((id) => !deletedIds.has(id));
+    if (pinned.size === 0) return ids;
+    const have = new Set(ids);
+    return [...ids, ...[...pinned].filter((id) => !have.has(id) && !deletedIds.has(id) && rawRow(id) !== undefined)];
+  };
   const totalRows = (): number => {
     const state = controller.state();
     if (state.loaded) return state.total;
@@ -216,7 +294,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
 
   // ---------------------------------------------------------------- controls
 
-  const makeControl = (column: SavedColumn, id: string, initial: { text: string; checked: boolean | null; raw: RowValue }): ControlHandle => {
+  const makeControl = (rowId: string, column: SavedColumn, id: string, initial: { text: string; checked: boolean | null; raw: RowValue }): ControlHandle => {
     const kind = inputFor(column);
     if (kind.kind === 'select') {
       const select = h('select', { class: 'oc-sdk oc-sdk-input dc-saved-control', id });
@@ -224,6 +302,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       for (const option of kind.options) if (option !== '') select.append(h('option', { value: option }, option));
       if (initial.text !== '' && !kind.options.includes(initial.text)) select.append(h('option', { value: initial.text }, initial.text));
       select.value = initial.text;
+      let start = select.value;
       return {
         el: select,
         input: select,
@@ -231,6 +310,14 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
         read: () => {
           const value = select.value;
           return value === '' ? null : value;
+        },
+        text: () => select.value,
+        changed: () => select.value !== start,
+        bad: () => null,
+        reset: (text) => {
+          if (text !== '' && ![...select.options].some((option) => option.value === text)) select.append(h('option', { value: text }, text));
+          select.value = text;
+          start = select.value;
         },
         setInvalid: (bad) => {
           if (bad) select.setAttribute('aria-invalid', 'true');
@@ -241,15 +328,25 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     if (kind.kind === 'checkbox') {
       const box = h('input', { type: 'checkbox', class: 'dc-saved-box', id });
       let touched = false;
-      box.checked = initial.checked === true;
-      if (initial.checked === null) box.indeterminate = true;
+      let start = initial.raw;
+      const show = (value: RowValue): void => {
+        touched = false;
+        start = value;
+        box.checked = value === true;
+        box.indeterminate = value !== true && value !== false;
+      };
+      show(initial.checked);
       box.addEventListener('change', () => void (touched = true));
       const wrap = h('span', { class: 'dc-saved-boxwrap' }, box);
       return {
         el: wrap,
         input: box,
         focus: () => box.focus(),
-        read: () => (touched ? box.checked : initial.raw),
+        read: () => (touched ? box.checked : start),
+        text: () => (box.indeterminate ? '' : String(box.checked)),
+        changed: () => touched && box.checked !== start,
+        bad: () => null,
+        reset: (text) => show(text === 'true' ? true : text === 'false' ? false : null),
         setInvalid: (bad) => {
           if (bad) box.setAttribute('aria-invalid', 'true');
           else box.removeAttribute('aria-invalid');
@@ -263,7 +360,14 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       input.setAttribute('inputmode', 'decimal');
     }
     if (column.type === 'text') input.setAttribute('maxlength', String(DATA_CELL_CHARS_MAX));
-    input.value = initial.text;
+    let start = '';
+    const show = (text: string): void => {
+      // A time with seconds shows them, so they can be seen and changed.
+      if (kind.kind === 'datetime') input.setAttribute('step', /T\d{2}:\d{2}:/.test(text) ? '1' : '60');
+      input.value = text;
+      start = input.value;
+    };
+    show(initial.text);
     let el: HTMLElement = input;
     if (kind.kind === 'number' && column.type !== 'number') {
       const unit = column.type === 'percent' ? '%' : column.currency === undefined ? '' : currencySymbol(column.currency, opts().locale);
@@ -273,7 +377,17 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       el,
       input,
       focus: () => input.focus(),
-      read: () => valueFromEdit(input.value, column),
+      read: () => {
+        if (kind.kind !== 'datetime') return valueFromEdit(input.value, column);
+        const raw = rawCell(rowId, column.name);
+        // A blank cell is written the way the column's other cells are: with a time zone when they have one.
+        const zoned = typeof raw === 'string' ? false : controller.rows() === null ? initial.raw !== null && column.noTimeZone !== true : zonedValues((controller.rows() ?? []).map((row) => row.values[column.name]));
+        return datetimeFromEdit(input.value, { raw, zoned }, column, opts().timeZone);
+      },
+      text: () => input.value,
+      changed: () => input.value !== start || input.validity.badInput,
+      bad: () => (input.validity.badInput ? badInputSentence(kind.kind) : null),
+      reset: show,
       setInvalid: (bad) => {
         if (bad) input.setAttribute('aria-invalid', 'true');
         else input.removeAttribute('aria-invalid');
@@ -299,9 +413,12 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     }
   };
 
-  const sendDraft = (draft: Draft): void => {
+  /** The rows as the user sees them now, for an edit to `rowId`. */
+  const markOf = (rowId: string): SavedMark => controller.mark(!rows().some((row) => row.id === rowId));
+
+  const sendDraft = (draft: Draft, mark: SavedMark = markOf(draft.rowId)): void => {
     const op: SavedRowOp = { op: 'set', row: draft.rowId, column: draft.column, value: draft.rawValue };
-    const applied = controller.apply([op]);
+    const applied = controller.apply([op], mark);
     draft.request = applied.request;
     draft.saved = false;
     draft.error = null;
@@ -312,8 +429,6 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       if (outcome.ok) {
         draft.request = null;
         draft.saved = true;
-        draft.rawValue = draft.rawValue;
-        draft.display = draft.display;
         options.onChanged();
         options.say('Saved.');
         paint();
@@ -327,7 +442,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     });
   };
 
-  const setCell = (rowId: string, column: SavedColumn, col: number, rawValue: RowValue, editText: string): void => {
+  const setCell = (rowId: string, column: SavedColumn, col: number, rawValue: RowValue, editText: string, mark: SavedMark = markOf(rowId)): void => {
     const key = cellKey(rowId, column.name);
     const checked = validateSavedCell(column, rawValue);
     if (!checked.ok) {
@@ -340,7 +455,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       if (previous.request?.status === 'conflict' || previous.request?.status === 'error') {
         const draft = { ...previous, rawValue: checked.value, display: displayFromRaw(checked.value, column, opts()), editText, error: null };
         drafts.set(key, draft);
-        sendDraft(draft);
+        sendDraft(draft, mark);
         return;
       }
       editing = null;
@@ -359,17 +474,15 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     const display = displayFromRaw(checked.value, column, opts());
     if (previous === undefined) {
       const draft: Draft = { key, rowId, column: column.name, rawValue: checked.value, display, editText, request: null, saved: false, error: null };
-      sendDraft(draft);
+      sendDraft(draft, mark);
     } else {
       const draft = { ...previous, rawValue: checked.value, display, editText, request: null, saved: false, error: null };
-      sendDraft(draft);
+      sendDraft(draft, mark);
     }
   };
 
   const currentCell = (rowId: string, col: number): RowValue => {
-    const row = rows().find((one) => one.id === rowId);
-    const value = row?.cells[col];
-    return value === undefined ? null : value;
+    return cellsOf(rowId)?.[col] ?? null;
   };
 
   const resubmitDraft = (draft: Draft): void => {
@@ -418,12 +531,21 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       if (disposed) return;
       if (addRequest === applied.request) addRequest = null;
       if (outcome.ok) {
-        const before = new Set(rows().map((one) => one.id));
-        const added = [...outcome.response.rows].reverse().find((one) => !before.has(one.id));
-        if (added !== undefined) focusRowId = added.id;
+        const added = outcome.added[0];
+        if (added !== undefined) {
+          // On show at once, at the end; the next answer says where it belongs (`update`).
+          pinned.add(added);
+          if (editing === null) {
+            followRowId = added;
+            pageIndex = Number.MAX_SAFE_INTEGER;
+            focusRequest = { kind: 'cell', rowId: added, col: 0 };
+          }
+        }
         options.onChanged();
         options.say('Row added.');
         paint();
+        // A phone edits in a sheet, so a blank row alone looks as if nothing happened.
+        if (added !== undefined && options.layout === 'phone' && sheet === null) openRowSheet(added);
       } else {
         const id = applied.request.id;
         opNotes.set(id, {
@@ -443,11 +565,8 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
   };
 
   const deleteRow = (rowId: string): { request: SavedRequest; result: Promise<SavedOutcome> } => {
-    const column = columns[0];
-    const index = rows().findIndex((one) => one.id === rowId);
-    const row = rows()[index];
-    const label = row === undefined || column === undefined ? '' : rowLabelOf(row.cells, columns, opts());
-    const applied = controller.apply([{ op: 'delete', row: rowId }]);
+    const label = rowLabelOf(cellsOf(rowId) ?? [], columns, opts());
+    const applied = controller.apply([{ op: 'delete', row: rowId }], markOf(rowId));
     pendingDeletes.set(rowId, applied.request.id);
     paint();
     void applied.result.then((outcome) => {
@@ -506,6 +625,10 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       openRowSheet(rowId);
       return;
     }
+    if (editing !== null && editing.key !== cellKey(rowId, column.name)) {
+      const committed = commitEdit();
+      if (!committed) return;
+    }
     if (column.type === 'yesno' && inputFor(column).kind === 'checkbox') {
       const key = cellKey(rowId, column.name);
       const draft = drafts.get(key);
@@ -514,30 +637,26 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       setCell(rowId, column, col, next, next ? 'true' : 'false');
       return;
     }
-    if (editing !== null && editing.key !== cellKey(rowId, column.name)) {
-      const committed = commitEdit();
-      if (!committed) return;
-    }
+    if (editing !== null) return;
     const key = cellKey(rowId, column.name);
     const draft = drafts.get(key);
-    const initial = draft?.editText ?? editInitial(currentCell(rowId, col), column, opts());
     editing = {
       rowId,
       column: column.name,
       col,
       key,
-      text: initial,
-      initial,
+      text: draft?.editText ?? editInitial(currentCell(rowId, col), column, opts()),
       openedAt: Date.now(),
-      read: () => valueFromEdit(initial, column),
-      setInvalid: () => undefined,
-      invalid: false,
+      mark: markOf(rowId),
+      rowIndex: Math.max(0, shown.findIndex((row) => row.id === rowId)),
+      cells: cellsOf(rowId) ?? [],
+      open: null,
+      heldFocus: false,
     };
     validationError = null;
     clearTransient();
     focusRequest = { kind: 'editor' };
     renderTable();
-    focusEditor();
   };
 
   const cancelEdit = (focusCell = true): void => {
@@ -545,9 +664,9 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     const cell = { rowId: editing.rowId, col: editing.col };
     editing = null;
     validationError = null;
-    applyCellInvalid();
     focusRequest = focusCell ? { kind: 'cell', rowId: cell.rowId, col: cell.col } : null;
     renderTable();
+    renderStatus();
   };
 
   const commitEdit = (focus: 'cell' | 'none' | GridSpot = 'cell'): boolean => {
@@ -558,47 +677,66 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       cancelEdit();
       return true;
     }
-    const raw = current.read();
-    const checked = validateSavedCell(column, raw);
-    if (!checked.ok) {
+    const control = current.open?.control;
+    if (control === undefined) {
+      cancelEdit();
+      return true;
+    }
+    const changed = control.changed();
+    const bad = control.bad();
+    const checked = bad !== null ? { ok: false as const, message: bad } : changed ? validateSavedCell(column, control.read()) : null;
+    if (checked !== null && !checked.ok) {
       validationError = checked.message;
-      editing.invalid = true;
-      current.setInvalid(true);
+      control.setInvalid(true);
       renderStatus();
       return false;
     }
+    const text = control.text().trim();
     editing = null;
     validationError = null;
     if (focus === 'cell') focusRequest = { kind: 'cell', rowId: current.rowId, col: current.col };
     else if (typeof focus === 'object') {
-      const visible = visibleRows();
-      const rowId = visible[focus.row]?.id;
+      const rowId = shown[focus.row]?.id;
       focusRequest = rowId === undefined ? null : { kind: 'cell', rowId, col: focus.col };
     } else {
       focusRequest = null;
     }
-    setCell(current.rowId, column, current.col, checked.value, current.text.trim());
+    // Opened and left as it was: nothing to save, whatever the value looks like once it is typed again.
+    if (checked === null) {
+      renderTable();
+      renderStatus();
+      return true;
+    }
+    setCell(current.rowId, column, current.col, checked.value, text, current.mark);
     return true;
   };
 
-  const applyCellInvalid = (): void => {
-    // The editor is rebuilt by renderTable; nothing else holds the invalid mark.
-  };
-
-  const focusEditor = (): void => {
-    const activeEl = root.ownerDocument.activeElement;
-    if (editing === null) return;
-    const input = scroll.querySelector<HTMLElement>('.dc-saved-cell-editing .dc-saved-control');
-    if (input === null) return;
-    if (activeEl instanceof HTMLElement && input === activeEl) return;
-    input.focus();
-    if (input instanceof HTMLInputElement && input.type !== 'checkbox') {
+  /** Puts the focus in the open field; `select` only when it has just opened, so a caret is never lost. */
+  const focusEditor = (select: boolean): void => {
+    const input = editing?.open?.control.input;
+    if (input === undefined) return;
+    if (root.ownerDocument.activeElement !== input) input.focus();
+    if (select && input instanceof HTMLInputElement) {
       try {
         input.select();
       } catch {
         // A date or number field may refuse selection; focus alone is enough.
       }
     }
+  };
+
+  const goToPage = (next: number): void => {
+    if (editing !== null && !commitEdit('none')) return;
+    pageIndex = Math.max(0, next);
+    followRowId = null;
+    active = null;
+    focusRequest = null;
+    renderTable();
+    scroll.scrollTop = 0;
+    // The button that reached the end is off now: the focus goes to the other one.
+    if (nextButton.disabled) previousButton.focus();
+    else if (previousButton.disabled) nextButton.focus();
+    options.say(pageText.textContent ?? '');
   };
 
   // ---------------------------------------------------------------- the phone's row sheet
@@ -609,8 +747,9 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       showLocked();
       return;
     }
-    const row = rows().find((one) => one.id === rowId);
-    if (row === undefined) return;
+    const cells = cellsOf(rowId);
+    if (cells === null) return;
+    const mark = { now: markOf(rowId) };
     sheetCleanup?.();
     sheet?.close();
     let stopListening: () => void = () => undefined;
@@ -640,10 +779,19 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     columns.forEach((column, col) => {
       const key = cellKey(rowId, column.name);
       const draft = drafts.get(key);
-      const original: RowValue = draft?.rawValue ?? row.cells[col] ?? null;
-      const text = draft?.editText ?? editInitial(row.cells[col] ?? null, column, opts());
+      const original: RowValue = (draft?.saved === true ? draft.rawValue : null) ?? cells[col] ?? null;
       const id = `${base}-${col}`;
-      const control = makeControl(column, id, { text, checked: original === true ? true : original === false ? false : null, raw: original });
+      const control = makeControl(rowId, column, id, { text: draft?.saved === true ? draft.editText : editInitial(original, column, opts()), checked: original === true ? true : original === false ? false : null, raw: original });
+      // A value typed before that isn't saved yet is shown again, as a change Save sends.
+      if (draft !== undefined && !draft.saved) {
+        if (control.input instanceof HTMLInputElement && control.input.type === 'checkbox') {
+          if (draft.rawValue !== original) {
+            control.input.checked = draft.rawValue === true;
+            control.input.indeterminate = false;
+            control.input.dispatchEvent(new Event('change'));
+          }
+        } else control.input.value = draft.editText;
+      }
       const errorEl = h('p', { class: 'dc-saved-field-error', hidden: true });
       const agent = h('p', { class: 'dc-saved-field-agent', hidden: true });
       control.input.addEventListener('input', () => {
@@ -652,14 +800,14 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
         errorEl.textContent = '';
       });
       const field = h('div', { class: 'dc-saved-field oc-sdk-field' }, h('label', { class: 'oc-sdk-field-label', for: id }, column.label), control.el, agent, errorEl);
-      fields.push({ column, col, original, control, error: errorEl, agent });
+      fields.push({ column, col, control, error: errorEl, agent });
       form.append(field);
     });
 
     const deleteButton = btn({ label: 'Delete row', variant: 'ghost', size: 'default', icon: 'trash', onClick: () => void sheetDelete(rowId, handle) });
     deleteButton.el.classList.add('dc-saved-sheet-delete');
     const cancelButton = btn({ label: 'Cancel', variant: 'ghost', size: 'default', onClick: () => handle.close() });
-    const saveButton = btn({ label: 'Save', variant: 'default', emphasis: 'primary', size: 'default', onClick: () => void sheetSave(rowId, handle, fields) });
+    const saveButton = btn({ label: 'Save', variant: 'default', emphasis: 'primary', size: 'default', onClick: () => void sheetSave(rowId, handle, fields, mark) });
     const spacer = h('span', { class: 'dc-saved-sheet-spacer' });
     handle.body.append(sheetMessage, form);
     handle.foot.append(deleteButton.el, spacer, cancelButton.el, saveButton.el);
@@ -682,7 +830,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
 
   const sheetMessageOf = (handle: SheetHandle): HTMLElement | null => handle.el.querySelector<HTMLElement>('.dc-saved-sheet-message');
 
-  const sheetSave = async (rowId: string, handle: SheetHandle, fields: SheetField[]): Promise<void> => {
+  const sheetSave = async (rowId: string, handle: SheetHandle, fields: SheetField[], mark: { now: SavedMark }): Promise<void> => {
     if (handle.el.dataset.sheetBusy === 'true') return;
     const message = sheetMessageOf(handle);
     if (message !== null) {
@@ -696,9 +844,10 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       field.error.textContent = '';
       field.agent.hidden = true;
       field.control.setInvalid(false);
-      const value = field.control.read();
-      if (sameSavedValue(value, field.original)) continue;
-      const checked = validateSavedCell(field.column, value);
+      // Only what the user changed is sent: a field left as it was could put an old value over the agent's new one.
+      if (!field.control.changed()) continue;
+      const bad = field.control.bad();
+      const checked = bad !== null ? { ok: false as const, message: bad } : validateSavedCell(field.column, field.control.read());
       if (!checked.ok) {
         field.error.hidden = false;
         field.error.textContent = checked.message;
@@ -726,7 +875,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
         column: field.column.name,
         rawValue: value,
         display: displayFromRaw(value, field.column, opts()),
-        editText: editInitial(value, field.column, opts()),
+        editText: field.control.text(),
         request: null,
         saved: false,
         error: null,
@@ -734,7 +883,7 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       requestDrafts.push(draft);
     }
     setSheetBusy(handle, true);
-    const applied = controller.apply(ops);
+    const applied = controller.apply(ops, mark.now);
     for (const draft of requestDrafts) {
       draft.request = applied.request;
       drafts.set(draft.key, draft);
@@ -761,8 +910,13 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     const messageEl = sheetMessageOf(handle);
     if (outcome.kind === 'conflict') {
       const fresh = outcome.freshRows.find((one) => one.id === rowId);
+      // The user sees the agent's version now: the next Save is about these rows.
+      mark.now = controller.mark();
       for (const field of fields) {
-        if (!changed.some((one) => one.field === field)) continue;
+        if (!changed.some((one) => one.field === field)) {
+          if (fresh !== undefined && !field.control.changed()) field.control.reset(editInitial(cellFromRaw(fresh.values[field.column.name], field.column), field.column, opts()));
+          continue;
+        }
         field.agent.hidden = false;
         const raw = fresh?.values[field.column.name];
         const shown = raw === undefined ? 'Blank' : displayFromRaw(raw, field.column, opts()) || 'Blank';
@@ -824,7 +978,9 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       title.title = heading;
     }
     const lockReason = locked();
-    chip.textContent = lockReason === null ? 'You can edit this' : 'Read only';
+    // "Saving…" goes here and not in a line of its own: a line that comes and goes moves the rows under the pointer.
+    const saving = controller.state().pending > 0 && !controller.state().offline;
+    chip.textContent = lockReason !== null ? 'Read only' : saving ? 'Saving…' : 'You can edit this';
     chip.dataset.tone = lockReason === null ? 'info' : 'warning';
     const full = savedTableFull(totalRows());
     const reason = lockReason ?? (full ? SAVED_FULL_SENTENCE : null);
@@ -907,95 +1063,71 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       void id;
     }
     if (!offlineShown && state.offline && (state.pending > 0 || state.loading)) items.push(offlineRow());
-    if (items.length === 0 && state.pending > 0) {
-      items.push(messageRow('Saving…', 'info'));
-    }
     if (items.length === 0) statusBar.replaceChildren();
     else statusBar.replaceChildren(...items);
   };
 
-  const buildCellControl = (rowId: string, column: SavedColumn, col: number, editingCell: Editing | null): ControlHandle => {
-    const id = nextId('dc-saved-cell');
-    if (editingCell !== null) {
-      const control = makeControl(column, id, { text: editingCell.text, checked: null, raw: null });
-      editingCell.read = control.read;
-      editingCell.setInvalid = control.setInvalid;
-      return control;
-    }
-    const key = cellKey(rowId, column.name);
-    const draft = drafts.get(key);
-    const text = draft?.editText ?? editInitial(currentCell(rowId, col), column, opts());
-    return makeControl(column, id, { text, checked: null, raw: null });
-  };
-
-  const editorCell = (rowId: string, column: SavedColumn, col: number, rowIndex: number): HTMLTableCellElement => {
-    const cell = h('td', { class: 'dc-saved-cell dc-saved-cell-editing', 'data-type': column.type, 'data-col-index': String(col) });
-    const control = buildCellControl(rowId, column, col, editing);
+  /** The open field's cell. Built once per edit; `renderTable` draws around it from then on. */
+  const editorCell = (current: Editing, column: SavedColumn): HTMLTableCellElement => {
+    const cell = h('td', { class: 'dc-saved-cell dc-saved-cell-editing', 'data-type': column.type, 'data-col-index': String(current.col) });
+    const control = makeControl(current.rowId, column, nextId('dc-saved-cell'), { text: current.text, checked: null, raw: currentCell(current.rowId, current.col) });
+    const input = control.input;
+    input.setAttribute('aria-label', `${column.label}, row ${pageStart() + current.rowIndex + 1}`);
     cell.append(control.el);
-    if (editing !== null) {
-      if (editing.invalid) control.setInvalid(true);
-      const input = control.input;
-      const settle = (): void => {
-        if (editing !== null) editing.text = input.value;
-      };
-      if (input instanceof HTMLSelectElement) {
-        input.addEventListener('change', () => {
-          if (commitEdit('cell')) {
-            const cellKeyNow = cellKey(rowId, column.name);
-            if (!drafts.has(cellKeyNow)) return;
-          }
-        });
-      } else {
-        input.addEventListener('input', () => {
-          settle();
-          if (validationError !== null) {
-            validationError = null;
-            control.setInvalid(false);
-            renderStatus();
-          }
-        });
-        input.addEventListener('change', () => {
-          settle();
-          if (input.type === 'date' || input.type === 'datetime-local') commitEdit('cell');
-        });
-        input.addEventListener('blur', () => {
-          const timer = setTimeout(() => {
-            blurTimers.delete(timer);
-            if (disposed || editing === null || editing.key !== cellKey(rowId, column.name)) return;
-            // The press that opened this editor can blur it a moment later; keep the field until the user moves on.
-            if (Date.now() - editing.openedAt < 200) {
-              focusEditor();
-              return;
-            }
-            commitEdit('none');
-          }, 0);
-          blurTimers.add(timer);
-        });
-      }
-      input.addEventListener('keydown', (event) => {
-        if (!(event instanceof KeyboardEvent)) return;
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          cancelEdit();
-        } else if (event.key === 'Enter') {
-          event.preventDefault();
-          event.stopPropagation();
-          commitEdit('cell');
-        } else if (event.key === 'Tab') {
-          const visible = visibleRows();
-          const next = gridNext({ row: rowIndex, col }, 'Tab', visible.length, columns.length, event.shiftKey);
-          event.preventDefault();
-          event.stopPropagation();
-          if (next === null) {
-            commitEdit('cell');
-          } else {
-            const rowIdNext = visible[next.row]?.id;
-            if (rowIdNext !== undefined) commitEdit(next);
-          }
-        }
+    current.open = { cell, control };
+    const clearError = (): void => {
+      if (validationError === null) return;
+      validationError = null;
+      control.setInvalid(false);
+      renderStatus();
+    };
+    input.addEventListener('input', clearError);
+    if (input instanceof HTMLSelectElement) {
+      // Picking from the open list is the whole edit; arrows and letters in the closed list only try values on.
+      let byKey = false;
+      input.addEventListener('pointerdown', () => void (byKey = false));
+      input.addEventListener('keydown', (event) => void (byKey = event.key.startsWith('Arrow') || event.key === 'Home' || event.key === 'End' || event.key.length === 1));
+      input.addEventListener('change', () => {
+        if (!byKey && editing === current) commitEdit('cell');
       });
     }
+    input.addEventListener('blur', () => {
+      const timer = setTimeout(() => {
+        blurTimers.delete(timer);
+        if (disposed || editing !== current) return;
+        // Still the page's own focus: another window has it, the user has not left the field.
+        if (root.ownerDocument.activeElement === input) return;
+        // Taken away, not left: the page greyed the table out.
+        if (!input.isConnected || root.closest('[inert]') !== null) {
+          current.heldFocus = true;
+          return;
+        }
+        // The press that opened this editor can blur it a moment later; keep the field until the user moves on.
+        if (Date.now() - current.openedAt < 200) {
+          focusEditor(false);
+          return;
+        }
+        commitEdit('none');
+      }, 0);
+      blurTimers.add(timer);
+    });
+    input.addEventListener('keydown', (event) => {
+      if (!(event instanceof KeyboardEvent) || editing !== current) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelEdit();
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        commitEdit('cell');
+      } else if (event.key === 'Tab') {
+        const next = gridNext({ row: current.rowIndex, col: current.col }, 'Tab', shown.length, columns.length, event.shiftKey);
+        event.preventDefault();
+        event.stopPropagation();
+        commitEdit(next === null || shown[next.row] === undefined ? 'cell' : next);
+      }
+    });
     return cell;
   };
 
@@ -1016,8 +1148,8 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       'data-draft': status ?? '',
       ...(isCheck ? { role: 'checkbox', 'aria-checked': String(value === true) } : {}),
       'aria-label': isCheck
-        ? `${column.label}, row ${rowIndex + 1}: ${value === true ? 'yes' : value === false ? 'no' : 'blank'}${statusSuffix}`
-        : `${column.label}, row ${rowIndex + 1}: ${text === '' ? 'blank' : text}${statusSuffix}`,
+        ? `${column.label}, row ${pageStart() + rowIndex + 1}: ${value === true ? 'yes' : value === false ? 'no' : 'blank'}${statusSuffix}`
+        : `${column.label}, row ${pageStart() + rowIndex + 1}: ${text === '' ? 'blank' : text}${statusSuffix}`,
     });
     if (isCheck) {
       button.append(h('span', { class: 'dc-saved-check', 'aria-hidden': 'true' }, ...(value === true ? [icon('check', 12)] : [])));
@@ -1039,23 +1171,22 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       class: 'oc-sdk dc-iconbtn dc-saved-del',
       'data-size': 'sm',
       tabindex: '-1',
-      'aria-label': `Delete row ${rowIndex + 1}`,
+      'aria-label': `Delete row ${pageStart() + rowIndex + 1}`,
       title: pending ? 'Removing this row…' : 'Delete row',
       disabled: pending || locked() !== null,
     }, icon('trash', 14));
     return h('td', { class: 'dc-saved-cell dc-saved-act', 'data-col-index': String(columns.length) }, button);
   };
 
-  const focusTarget = (target: { rowId: string; col: number } | null): void => {
+  /** `keepScroll`: the cell had the focus and was only drawn again, so the table stays where the user scrolled it. */
+  const focusTarget = (target: { rowId: string; col: number } | null, keepScroll = false): void => {
     if (target === null) return;
-    const table = scroll.querySelector<HTMLTableElement>('.dc-saved-table');
-    if (table === null) return;
     for (const tr of table.querySelectorAll<HTMLTableRowElement>('tbody tr[data-row-id]')) {
       if (tr.dataset.rowId !== target.rowId) continue;
       const td = [...tr.children].find((node): node is HTMLTableCellElement => node instanceof HTMLTableCellElement && node.dataset.colIndex === String(target.col));
       const button = td?.querySelector<HTMLElement>('button');
       if (button !== undefined && button !== null && !button.hidden) {
-        button.focus();
+        button.focus({ preventScroll: keepScroll });
         const cell = td?.querySelector<HTMLButtonElement>('.dc-saved-cellbtn');
         if (cell !== null && cell !== undefined) {
           for (const one of scroll.querySelectorAll<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del')) one.tabIndex = one === cell ? 0 : -1;
@@ -1073,6 +1204,9 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
       const tr = button.closest<HTMLTableRowElement>('tr[data-row-id]');
       const rowId = tr?.dataset.rowId;
       if (rowId !== undefined && locked() === null) {
+        // Pressing Delete leaves the open field; the row it was in goes with its text.
+        if (editing?.rowId === rowId) cancelEdit(false);
+        else if (editing !== null && !commitEdit('none')) return;
         clearTransient();
         deleteRow(rowId);
       } else if (locked() !== null) showLocked();
@@ -1095,147 +1229,231 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     startEdit(rowId, column, col);
   };
 
+  const pageStart = (): number => pageIndex * DATA_TABLE_PAGE_ROWS;
+
+  /** Works out the page of rows on show. The row of an open field is always on it, where it was if it went. */
+  const paginate = (): { total: number; loading: boolean } => {
+    const ids = allIds();
+    pageIndex = Math.max(0, Math.min(pageIndex, Math.ceil(ids.length / DATA_TABLE_PAGE_ROWS) - 1));
+    const wanted = ids.slice(pageStart(), pageStart() + DATA_TABLE_PAGE_ROWS);
+    if (editing !== null && !wanted.includes(editing.rowId)) wanted.splice(Math.min(editing.rowIndex, wanted.length), 0, editing.rowId);
+    const next: ShownRow[] = [];
+    for (const id of wanted) {
+      const cells = cellsOf(id);
+      if (cells !== null) next.push({ id, cells });
+    }
+    shown = next;
+    if (editing !== null) {
+      const at = shown.findIndex((row) => row.id === editing?.rowId);
+      editing.rowIndex = Math.max(0, at);
+      editing.cells = shown[at]?.cells ?? editing.cells;
+    }
+    return { total: ids.length, loading: next.length < wanted.length && controller.rows() === null };
+  };
+
+  /** The nodes around `kept` in its parent, replaced; `kept` itself never leaves the page (that would blur its field). */
+  const drawAround = (kept: Element, before: Element[], after: Element[]): void => {
+    for (const child of [...(kept.parentElement?.children ?? [])]) if (child !== kept) child.remove();
+    kept.before(...before);
+    kept.after(...after);
+  };
+
+  const renderFoot = (total: number): void => {
+    const paged = total > DATA_TABLE_PAGE_ROWS;
+    // Said once the answer on show is as new as the row, so a row on its way is never called hidden.
+    const have = pinned.size > 0 && settledData === data ? new Set(answeredIds()) : null;
+    const hiddenRows = have === null ? 0 : [...pinned].filter((id) => !have.has(id) && rawRow(id) !== undefined && !deletedIds.has(id)).length;
+    const words = [
+      ...(paged ? [pageLine(pageIndex, total, DATA_TABLE_PAGE_ROWS, options.locale())] : []),
+      ...(hiddenRows === 0 ? [] : [hiddenRows === 1 ? 'The row you added doesn’t match the filters. It stays here until you change them.' : `The ${hiddenRows} rows you added don’t match the filters. They stay here until you change them.`]),
+    ];
+    const text = `${words[0] ?? ''}${words[1] === undefined ? '' : `. ${words[1]}`}`;
+    if (pageText.textContent !== text) pageText.textContent = text;
+    pager.hidden = !paged;
+    previousButton.disabled = pageIndex === 0;
+    nextButton.disabled = (pageIndex + 1) * DATA_TABLE_PAGE_ROWS >= total;
+    foot.hidden = words.length === 0;
+  };
+
   const renderTable = (): void => {
     if (disposed) return;
     const doc = root.ownerDocument;
     const hadFocus = doc.activeElement instanceof HTMLElement && scroll.contains(doc.activeElement);
-    const scrollTop = scroll.scrollTop;
-    const visible = visibleRows();
+    const { scrollTop, scrollLeft } = scroll;
+    const page = paginate();
     const canDelete = showDeleteColumn();
     const colCount = columns.length + (canDelete ? 1 : 0);
-    const table = h('table', {
-      class: 'dc-saved-table',
-      'aria-label': part.title || 'Saved rows',
-      'aria-rowcount': String(visible.length + 1),
-      'aria-colcount': String(colCount),
-    });
-    const headRow = h('tr', null, ...columns.map((column) => h('th', { scope: 'col', 'data-type': column.type, title: column.label }, column.label)));
+    table.setAttribute('aria-label', part.title || 'Saved rows');
+    table.setAttribute('aria-rowcount', String(page.total + 1));
+    table.setAttribute('aria-colcount', String(colCount));
+    const headRow = h('tr', { 'aria-rowindex': '1' }, ...columns.map((column) => h('th', { scope: 'col', 'data-type': column.type, title: column.label }, column.label)));
     if (canDelete) headRow.append(h('th', { class: 'dc-saved-act-head', scope: 'col' }, h('span', { class: 'dc-sr-only' }, 'Row actions')));
-    const thead = h('thead', null, headRow);
-    const tbody = h('tbody');
-    if (visible.length === 0) {
-      const message = totalRows() === 0 ? 'No rows yet. Use Add row to add the first one.' : 'No rows match the filters on this page.';
-      tbody.append(h('tr', { class: 'dc-saved-empty-row' }, h('td', { colspan: String(Math.max(1, colCount)) }, message)));
-    }
-    visible.forEach((row, rowIndex) => {
-      const tr = h('tr', { 'data-row-id': row.id });
-      columns.forEach((column, col) => {
-        const isEditing = editing !== null && editing.rowId === row.id && editing.column === column.name;
-        tr.append(isEditing ? editorCell(row.id, column, col, rowIndex) : displayCellNode(row.id, column, col, rowIndex, row.cells[col] ?? null));
-      });
-      if (canDelete) tr.append(deleteCellNode(row.id, rowIndex));
-      tbody.append(tr);
+    thead.replaceChildren(headRow);
+
+    const cellNode = (row: ShownRow, col: number, rowIndex: number): HTMLTableCellElement => {
+      const column = columns[col];
+      // `col` is always one of `columns`' own indexes.
+      return column === undefined ? h('td') : displayCellNode(row.id, column, col, rowIndex, row.cells[col] ?? null);
+    };
+    const open = editing;
+    let keptRow: HTMLTableRowElement | null = null;
+    const nodes = shown.map((row, rowIndex): HTMLTableRowElement => {
+      const cols = columns.map((_, col) => col);
+      const tail = canDelete ? [deleteCellNode(row.id, rowIndex)] : [];
+      const column = open !== null && open.rowId === row.id ? columns[open.col] : undefined;
+      let tr: HTMLTableRowElement;
+      if (open === null || column === undefined) {
+        tr = h('tr', { 'data-row-id': row.id }, ...cols.map((col) => cellNode(row, col, rowIndex)), ...tail);
+      } else {
+        const before = cols.slice(0, open.col).map((col) => cellNode(row, col, rowIndex));
+        const after = [...cols.slice(open.col + 1).map((col) => cellNode(row, col, rowIndex)), ...tail];
+        const cell = open.open?.cell;
+        const parent = cell?.parentElement;
+        if (cell !== undefined && parent instanceof HTMLTableRowElement && parent.parentElement === tbody) {
+          cell.dataset.colIndex = String(open.col);
+          drawAround(cell, before, after);
+          keptRow = parent;
+          tr = parent;
+        } else tr = h('tr', { 'data-row-id': row.id }, ...before, editorCell(open, column), ...after);
+      }
+      tr.setAttribute('aria-rowindex', String(pageStart() + rowIndex + 2));
+      return tr;
     });
-    table.append(thead, tbody);
-    scroll.replaceChildren(table);
+    if (nodes.length === 0) {
+      const message = page.loading ? 'Loading rows…' : totalRows() === 0 ? (locked() === null ? 'No rows yet. Use Add row to add the first one.' : 'No rows yet.') : 'No rows match the filters on this page.';
+      nodes.push(h('tr', { class: 'dc-saved-empty-row' }, h('td', { colspan: String(Math.max(1, colCount)) }, message)));
+    }
+    if (keptRow === null) tbody.replaceChildren(...nodes);
+    else {
+      const at = nodes.indexOf(keptRow);
+      drawAround(keptRow, nodes.slice(0, at), nodes.slice(at + 1));
+    }
     scroll.scrollTop = scrollTop;
+    // With no rows the sentence that says so starts at the left edge.
+    scroll.scrollLeft = shown.length === 0 ? 0 : scrollLeft;
+    renderFoot(page.total);
 
     // One Tab stop across the grid.
-    const buttons = [...table.querySelectorAll<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del')];
-    for (const button of buttons) button.tabIndex = -1;
-    let target = active;
-    if (editing !== null) target = { rowId: editing.rowId, col: editing.col };
-    const found = target !== null && visible.some((row) => row.id === target?.rowId);
-    if (!found) target = visible[0] !== undefined ? { rowId: visible[0].id, col: 0 } : null;
+    let target = editing !== null ? { rowId: editing.rowId, col: editing.col } : active;
+    if (target === null || !shown.some((row) => row.id === target?.rowId)) target = shown[0] !== undefined ? { rowId: shown[0].id, col: 0 } : null;
+    active = target;
     if (target !== null) {
-      active = target;
-      for (const tr of tbody.querySelectorAll<HTMLTableRowElement>('tr[data-row-id]')) {
-        if (tr.dataset.rowId !== target.rowId) continue;
-        const td = [...tr.children].find((node): node is HTMLTableCellElement => node instanceof HTMLTableCellElement && node.dataset.colIndex === String(target.col));
-        const button = td?.querySelector<HTMLButtonElement>('button');
-        if (button !== undefined && button !== null) {
-          button.tabIndex = 0;
-          break;
-        }
-      }
+      const at = shown.findIndex((row) => row.id === target?.rowId);
+      const button = nodes[at]?.children[target.col]?.querySelector<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
+      if (button !== undefined && button !== null) button.tabIndex = 0;
     }
-
-    // Table interactions by delegation. A mouse press acts at once, so a repaint between press and release (the
-    // numbers arriving from a save) can never swallow the click; a touch, a pen or the keyboard still clicks.
-    table.addEventListener('pointerdown', (event) => {
-      if (!(event instanceof PointerEvent) || event.pointerType !== 'mouse' || event.button !== 0) return;
-      const targetEl = event.target instanceof Element ? event.target : null;
-      const button = targetEl?.closest<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
-      if (button === null || button === undefined) return;
-      event.preventDefault();
-      pointerHandled = true;
-      if (pointerHandledTimer !== null) clearTimeout(pointerHandledTimer);
-      pointerHandledTimer = setTimeout(() => {
-        pointerHandled = false;
-        pointerHandledTimer = null;
-      }, 250);
-      activateTableButton(button);
-    });
-    table.addEventListener('click', (event) => {
-      if (pointerHandled) {
-        pointerHandled = false;
-        if (pointerHandledTimer !== null) {
-          clearTimeout(pointerHandledTimer);
-          pointerHandledTimer = null;
-        }
-        return;
-      }
-      const targetEl = event.target instanceof Element ? event.target : null;
-      const button = targetEl?.closest<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
-      if (button !== null && button !== undefined) activateTableButton(button);
-    });
-
-    table.addEventListener('keydown', (event) => {
-      if (editing !== null) return;
-      const targetEl = event.target instanceof Element ? event.target : null;
-      const button = targetEl?.closest<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
-      if (button === null || button === undefined) return;
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'ArrowUp' && event.key !== 'ArrowDown' && event.key !== 'Home' && event.key !== 'End' && event.key !== 'Tab') return;
-      const tr = button.closest<HTMLTableRowElement>('tr[data-row-id]');
-      const td = button.closest<HTMLTableCellElement>('td[data-col-index]');
-      const rowId = tr?.dataset.rowId;
-      const col = Number(td?.dataset.colIndex ?? -1);
-      const rowIndex = visible.findIndex((row) => row.id === rowId);
-      if (rowIndex < 0 || col < 0) return;
-      const next = gridNext({ row: rowIndex, col }, event.key, visible.length, colCount, event.shiftKey);
-      if (next === null) return;
-      const nextRowId = visible[next.row]?.id;
-      if (nextRowId === undefined) return;
-      event.preventDefault();
-      event.stopPropagation();
-      focusTarget({ rowId: nextRowId, col: next.col });
-    });
-
-    table.addEventListener('focusin', (event) => {
-      const targetEl = event.target instanceof Element ? event.target : null;
-      const button = targetEl?.closest<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
-      if (button === null || button === undefined) return;
-      const tr = button.closest<HTMLTableRowElement>('tr[data-row-id]');
-      const td = button.closest<HTMLTableCellElement>('td[data-col-index]');
-      const rowId = tr?.dataset.rowId;
-      const col = Number(td?.dataset.colIndex ?? -1);
-      if (rowId !== undefined && col >= 0) {
-        active = { rowId, col };
-        for (const one of table.querySelectorAll<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del')) one.tabIndex = one === button ? 0 : -1;
-      }
-    });
 
     const request = focusRequest;
     focusRequest = null;
-    if (request !== null) {
-      if (request.kind === 'editor') focusEditor();
-      else focusTarget({ rowId: request.rowId, col: request.col });
-    } else if (hadFocus) {
-      if (editing !== null) focusEditor();
-      else if (active !== null) focusTarget(active);
+    if (editing !== null) {
+      // An open field keeps the focus it has; it only gets it when it opens, or back after the page took it.
+      if (request?.kind === 'editor') focusEditor(true);
+      else if (editing.heldFocus && root.closest('[inert]') === null) {
+        editing.heldFocus = false;
+        if (doc.activeElement === null || doc.activeElement === doc.body) focusEditor(false);
+      }
+    } else if (request?.kind === 'cell') focusTarget({ rowId: request.rowId, col: request.col });
+    if (hadFocus && !scroll.contains(doc.activeElement)) focusTarget(active, true);
+  };
+
+  // Table interactions by delegation. A mouse press acts at once, so a repaint between press and release (the
+  // numbers arriving from a save) can never swallow the click; a touch, a pen or the keyboard still clicks.
+  table.addEventListener('pointerdown', (event) => {
+    if (!(event instanceof PointerEvent) || event.pointerType !== 'mouse' || event.button !== 0) return;
+    const targetEl = event.target instanceof Element ? event.target : null;
+    const button = targetEl?.closest<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
+    if (button === null || button === undefined) return;
+    event.preventDefault();
+    pointerHandled = true;
+    if (pointerHandledTimer !== null) clearTimeout(pointerHandledTimer);
+    pointerHandledTimer = setTimeout(() => {
+      pointerHandled = false;
+      pointerHandledTimer = null;
+    }, 250);
+    activateTableButton(button);
+  });
+  table.addEventListener('click', (event) => {
+    if (pointerHandled) {
+      pointerHandled = false;
+      if (pointerHandledTimer !== null) {
+        clearTimeout(pointerHandledTimer);
+        pointerHandledTimer = null;
+      }
+      return;
     }
+    const targetEl = event.target instanceof Element ? event.target : null;
+    const button = targetEl?.closest<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
+    if (button !== null && button !== undefined) activateTableButton(button);
+  });
+
+  table.addEventListener('keydown', (event) => {
+    if (editing !== null) return;
+    const targetEl = event.target instanceof Element ? event.target : null;
+    const button = targetEl?.closest<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
+    if (button === null || button === undefined) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'ArrowUp' && event.key !== 'ArrowDown' && event.key !== 'Home' && event.key !== 'End' && event.key !== 'Tab') return;
+    const tr = button.closest<HTMLTableRowElement>('tr[data-row-id]');
+    const td = button.closest<HTMLTableCellElement>('td[data-col-index]');
+    const rowId = tr?.dataset.rowId;
+    const col = Number(td?.dataset.colIndex ?? -1);
+    const rowIndex = shown.findIndex((row) => row.id === rowId);
+    if (rowIndex < 0 || col < 0) return;
+    const next = gridNext({ row: rowIndex, col }, event.key, shown.length, columns.length + (showDeleteColumn() ? 1 : 0), event.shiftKey);
+    if (next === null) return;
+    const nextRowId = shown[next.row]?.id;
+    if (nextRowId === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    focusTarget({ rowId: nextRowId, col: next.col });
+  });
+
+  table.addEventListener('focusin', (event) => {
+    const targetEl = event.target instanceof Element ? event.target : null;
+    const button = targetEl?.closest<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del');
+    if (button === null || button === undefined) return;
+    const tr = button.closest<HTMLTableRowElement>('tr[data-row-id]');
+    const td = button.closest<HTMLTableCellElement>('td[data-col-index]');
+    const rowId = tr?.dataset.rowId;
+    const col = Number(td?.dataset.colIndex ?? -1);
+    if (rowId !== undefined && col >= 0) {
+      active = { rowId, col };
+      for (const one of table.querySelectorAll<HTMLButtonElement>('.dc-saved-cellbtn, .dc-saved-del')) one.tabIndex = one === button ? 0 : -1;
+    }
+  });
+
+  /** The answer on show has everything this window saved: its rows stand on their own again. */
+  const settleData = (): void => {
+    if (settledData === data || (data.sha !== undefined && data.sha !== controller.state().sha)) return;
+    settledData = data;
+    for (const [key, draft] of drafts) if (draft.saved && !draft.request) drafts.delete(key);
+    deletedIds.clear();
+    if (pinned.size === 0) return;
+    const ids = answeredIds();
+    const at = followRowId === null ? -1 : ids.indexOf(followRowId);
+    // Where the added row belongs, unless the user has gone on to something else.
+    if (at >= 0 && editing === null && active?.rowId === followRowId) {
+      pageIndex = Math.floor(at / DATA_TABLE_PAGE_ROWS);
+      if (scroll.contains(root.ownerDocument.activeElement)) focusRequest = { kind: 'cell', rowId: active.rowId, col: active.col };
+    }
+    followRowId = null;
+    const have = new Set(ids);
+    for (const id of pinned) if (have.has(id)) pinned.delete(id);
   };
 
   const paint = (): void => {
     if (disposed) return;
+    settleData();
+    columns = savedColumnsOf({ definition: options.definition(), partId: part.id, datasetId: options.dataset, columns: data.columns });
     if (editing !== null) {
-      const stillThere = columns.some((column) => column.name === editing?.column) && visibleRows().some((row) => row.id === editing?.rowId);
-      if (!stillThere) {
+      const col = colIndex(editing.column);
+      if (col >= 0) editing.col = col;
+      else {
+        const text = oneLine(editing.open?.control.text() ?? '', 40);
         editing = null;
         validationError = null;
+        transientError = `The column you were editing is gone${text === '' ? '.' : `, so “${text}” wasn’t saved.`}`;
       }
     }
-    columns = savedColumnsOf({ definition: options.definition(), partId: part.id, datasetId: options.dataset, columns: data.columns });
     paintHeader();
     renderTable();
     renderStatus();
@@ -1247,14 +1465,13 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     const changed = nextData !== lastData;
     data = nextData;
     lastData = nextData;
-    if (changed) {
-      for (const [key, draft] of drafts) if (draft.saved && !draft.request) drafts.delete(key);
-      deletedIds.clear();
-      if (focusRowId !== null) {
-        if (nextData.rows.some((row) => row.id === focusRowId)) focusRequest = { kind: 'cell', rowId: focusRowId, col: 0 };
-        focusRowId = null;
-      }
+    const nextKey = options.filters();
+    if (nextKey !== filtersKey) {
+      filtersKey = nextKey;
+      pinned.clear();
+      if (editing === null) pageIndex = 0;
     }
+    if (changed) controller.seen(nextData.sha);
     paint();
   };
 
@@ -1287,6 +1504,22 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
   scope.add(() => sheet?.close());
   scope.add(() => undo.dispose());
 
+  /** The table goes with a field open (a tap on Library ends the page before the field's blur is looked at): save it. */
+  const saveOpenField = (): void => {
+    const current = editing;
+    const control = current?.open?.control;
+    const column = columns.find((one) => one.name === current?.column);
+    editing = null;
+    if (current === null || control === undefined || column === undefined || !control.changed()) return;
+    const checked = control.bad() === null ? validateSavedCell(column, control.read()) : null;
+    if (checked === null || !checked.ok) {
+      toast('error', leftUnsavedSentence(title.textContent ?? '', 'unreadable'));
+      return;
+    }
+    if (!drafts.has(current.key) && sameSavedValue(currentCell(current.rowId, current.col), checked.value)) return;
+    controller.apply([{ op: 'set', row: current.rowId, column: column.name, value: checked.value }], current.mark);
+  };
+
   controller.start();
   update(firstPart, firstData);
 
@@ -1294,10 +1527,16 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
     el: root,
     update,
     dispose: () => {
+      if (disposed) return;
+      const name = title.textContent ?? '';
       disposed = true;
+      saveOpenField();
       scope.dispose();
-      controller.dispose();
-      for (const draft of drafts.values()) void draft;
+      controller.dispose((left) => {
+        // The page may still be open without this table (a part hidden): its numbers follow the save.
+        if (left.saved) options.onChanged();
+        if (left.lost !== null) toast('error', leftUnsavedSentence(name, left.lost));
+      });
       drafts.clear();
       root.remove();
     },

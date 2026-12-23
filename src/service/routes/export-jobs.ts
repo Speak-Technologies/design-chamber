@@ -11,6 +11,7 @@ import type { ServiceContext } from '../context.ts';
 import { ensureExportJobs } from '../export/engine.ts';
 import { ApiError, type Router } from '../http.ts';
 import { assertSlug } from '../paths.ts';
+import { filtersOf } from './data.ts';
 
 const BAD_BODY = "That export request isn't one Design Chamber understands.";
 
@@ -95,7 +96,7 @@ const parseShowAt = (value: unknown): { showAt?: WallShowAt } => {
 /** A data export body that names a filter (Phase 5's filters are not part of any export in this version). */
 export const DATA_FILTERS_LATER_SENTENCE = 'Exports with filters come in a later version of Design Chamber. Export without them.';
 
-/** `filters` of a data export: absent or empty, nothing else (the window's filters come with Phase 5). */
+/** `filters` of a part's CSV: absent or empty, nothing else (a CSV holds the whole table). */
 const noFilters = (value: unknown): Record<string, never> => {
   if (value === undefined) return {};
   if (!isObject(value)) throw refuse();
@@ -206,16 +207,16 @@ export const parseExportJobBody = (body: unknown, slugFromPath?: string): Export
       const options = closed(top.options, ['view', 'width', 'scale', 'filters'], ['view', 'width', 'scale']);
       if (options.width !== 1280 && options.width !== 390) throw refuse();
       if (options.scale !== 1 && options.scale !== 2) throw refuse();
-      return { kind: 'data-png', slug, options: { view: dataView(options.view), width: options.width, scale: options.scale, filters: noFilters(options.filters) } };
+      return { kind: 'data-png', slug, options: { view: dataView(options.view), width: options.width, scale: options.scale, filters: filtersOf(options.filters) } };
     }
     case 'data-pdf': {
       const top = closed(body, ['kind', 'slug', 'options']);
       const options = closed(top.options, ['view', 'filters'], ['view']);
-      return { kind: 'data-pdf', slug, options: { view: dataView(options.view), filters: noFilters(options.filters) } };
+      return { kind: 'data-pdf', slug, options: { view: dataView(options.view), filters: filtersOf(options.filters) } };
     }
     case 'data-html': {
-      closed(body, ['kind', 'slug']);
-      return { kind: 'data-html', slug };
+      const top = closed(body, ['kind', 'slug', 'filters'], ['kind', 'slug']);
+      return { kind: 'data-html', slug, ...(top.filters !== undefined ? { filters: filtersOf(top.filters) } : {}) };
     }
     case 'data-csv': {
       const top = closed(body, ['kind', 'slug', 'options']);

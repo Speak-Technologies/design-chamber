@@ -139,7 +139,7 @@ const view = async (rig: DataRig, id = 'rates'): Promise<DatasetView> => {
 const approve = async (rig: DataRig, ids: string[] = ['rates'], refreshNow = false): Promise<void> => {
   const list = (await rig.call('GET', `/data/${SLUG}/approvals`)).json as { approvals: { dataset: string; hash: string }[] };
   const decisions = ids.map((dataset) => ({ dataset, hash: list.approvals.find((one) => one.dataset === dataset)?.hash, decision: 'approve' }));
-  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions, refreshNow, agent: null });
+  const answer = await rig.call('POST', `/data/${SLUG}/approvals`, { decisions, refreshNow, agent: null, project: null });
   assert.equal(answer.status, 200, answer.text);
 };
 const post = (rig: DataRig, more: Record<string, unknown> = {}) => rig.call('POST', `/data/${SLUG}/refresh`, { datasets: 'all', reason: 'click', agent: null, ...more });
@@ -189,7 +189,7 @@ test('a source nobody approved, one declined, one changed since and one of anoth
   const w = await webRig(t, [webSet(), webSet('no'), webSet('moved'), { id: 'kept', title: 'Kept', columns: COLUMNS, source: { kind: 'saved' } }, { id: 'query', title: 'Query', columns: COLUMNS, source: { kind: 'agent', tool: 'db', language: 'sql', query: 'select 1' } }]);
   await approve(w.rig, ['moved']);
   const { approvals } = (await w.rig.call('GET', `/data/${SLUG}/approvals`)).json as { approvals: { dataset: string; hash: string }[] };
-  assert.equal((await w.rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'no', hash: approvals.find((one) => one.dataset === 'no')?.hash, decision: 'decline' }], refreshNow: true, agent: null })).status, 200);
+  assert.equal((await w.rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [{ dataset: 'no', hash: approvals.find((one) => one.dataset === 'no')?.hash, decision: 'decline' }], refreshNow: true, agent: null, project: null })).status, 200);
   await write(w.rig, [webSet(), webSet('no'), webSet('moved', { url: urlOf('elsewhere') }), { id: 'kept', title: 'Kept', columns: COLUMNS, source: { kind: 'saved' } }, { id: 'query', title: 'Query', columns: COLUMNS, source: { kind: 'agent', tool: 'db', language: 'sql', query: 'select 1' } }]);
   const answer = await refresh(w.rig, { datasets: ['rates', 'no', 'moved', 'kept', 'query', 'gone'] });
   assert.deepEqual(answer.skipped.map((one) => [one.dataset, one.reason]), [['rates', 'not-approved'], ['no', 'declined'], ['moved', 'changed'], ['kept', 'not-live'], ['query', 'not-live'], ['gone', 'not-live']]);
@@ -467,6 +467,50 @@ test('rows of one address never look approved under another: a new address appro
   assert.deepEqual([status, reason, w.seen.length], ['stale', OTHER_ROWS, 1]);
   await loaded(w.rig);
   assert.equal((await view(w.rig)).status, 'fresh');
+});
+
+test('rows loaded with other values say so in every window, in the exports, and until they are loaded as usual', async (t) => {
+  const params = [
+    { name: 'since', type: 'date', default: '2026-10-01' },
+    { name: 'region', type: 'choice', choices: ['EU', 'US'], default: 'EU' },
+  ];
+  const parts = [{ id: 'list', kind: 'table', title: 'Rates', dataset: 'rates', columns: [{ column: 'region' }] }];
+  const filters = [{ id: 'where', label: 'Region', kind: 'select', target: [{ dataset: 'rates', column: 'region' }], rule: { values: ['EU', 'US'] }, default: 'EU', asksSource: { dataset: 'rates', param: 'region' } }];
+  const w = await webRig(t, [webSet('rates', { url: `http://${HOST}/rates.csv?since={since}&region={region}`, params }), webSet('other')], { exports: true, more: { parts, filters } });
+  await approve(w.rig);
+  assert.equal((await view(w.rig)).loadedWith, null);
+  await loaded(w.rig, { datasets: ['rates'], params: { region: 'US' } });
+  const usual = { name: 'since', value: '2026-10-01', changed: false };
+  assert.deepEqual((await view(w.rig)).loadedWith, [usual, { name: 'region', value: 'US', changed: true }]);
+  assert.equal((await view(w.rig, 'other')).loadedWith, null);
+  assert.deepEqual((await liveOf(w.rig)).rows.rates?.params, { since: '2026-10-01', region: 'US' });
+
+  const out = path.join(w.rig.tmp.root, '.downloads');
+  const notes = async (kind: string, options?: Record<string, unknown>): Promise<string[]> => {
+    const { job } = (await w.rig.call('POST', '/export-jobs', { kind, slug: SLUG, ...(options === undefined ? {} : { options }) })).json as ExportJobResponse;
+    const now = async () => ((await w.rig.call('GET', `/export-jobs/${job.id}`)).json as ExportJobResponse).job;
+    await until(`${kind} is written`, async () => (await now()).state === 'done');
+    return (await now()).result?.notes ?? [];
+  };
+  const said = 'Rates was loaded with Region: US, not with its usual values.';
+  assert.ok((await notes('data-csv', { dataset: 'rates' })).includes(said));
+  assert.ok((await notes('data-html')).includes(said));
+  const file = (await readdir(out)).find((name) => name.endsWith('.html'));
+  const html = await readFile(path.join(out, file ?? ''), 'utf8');
+  assert.match(html, />Region: US</);
+  assert.doesNotMatch(html, />Region: EU</);
+
+  // The usual values said by the page now decide what is unusual.
+  await write(w.rig, [webSet('rates', { params: [{ ...params[1], default: 'US' }] })]);
+  assert.deepEqual((await view(w.rig)).loadedWith, [{ name: 'region', value: 'US', changed: false }, { ...usual, changed: true }]);
+  await write(w.rig, [webSet('rates', { url: `http://${HOST}/rates.csv?since={since}&region={region}`, params })]);
+  w.clock.now += 6_000;
+  await loaded(w.rig, { datasets: ['rates'] });
+  assert.deepEqual((await view(w.rig)).loadedWith?.map((one) => one.changed), [false, false]);
+  assert.equal((await notes('data-csv', { dataset: 'rates' })).some((note) => note.includes('was loaded with')), false);
+
+  await writeFile(rowsFile(w.rig), '{}');
+  assert.equal((await view(w.rig)).loadedWith, null, 'rows that are not drawn were loaded with nothing');
 });
 
 test('opening the page loads an address approved without a refresh, however young the old rows are', async (t) => {

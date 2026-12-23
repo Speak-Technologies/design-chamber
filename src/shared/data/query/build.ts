@@ -32,7 +32,10 @@ export const tableFromRead = (dataset: Dataset, read: ReadTable, hash: string): 
   ...(read.delimiter === null ? {} : { fileText: read.preview }),
 });
 
-/** Saved rows as a table typed by the dataset's columns; a value that doesn't fit its type is blank. */
+/**
+ * Saved rows as a table typed by the dataset's columns; a value that doesn't fit its type is blank. `hash` starts with the
+ * file's sha256 (`none` when there is no file), then anything else the caller keys by after a `:`.
+ */
 export const savedTable = (dataset: Dataset, file: SavedRowsFile, hash: string): DataTable => {
   const columns: ScopeColumn[] = dataset.columns.map((column) => ({ name: column.name, type: column.type, ...(column.type === 'money' && column.currency !== undefined ? { currency: column.currency } : {}) }));
   const store = new ColumnStore(columns);
@@ -54,7 +57,8 @@ export const savedTable = (dataset: Dataset, file: SavedRowsFile, hash: string):
   columns.forEach((column, col) => {
     if (column.type === 'datetime' && notes[col]?.wall === true) column.noTimeZone = true;
   });
-  return { id: dataset.id, title: dataset.title, columns, store, rowIds: ids, hash };
+  const sha = hash.split(':', 1)[0] ?? '';
+  return { id: dataset.id, title: dataset.title, columns, store, rowIds: ids, savedSha: sha === 'none' ? '' : sha, hash };
 };
 
 const unitType = (unit: Unit): ColumnType => (unit.kind === 'money' ? 'money' : unit.kind === 'percent' ? 'percent' : unit.kind === 'date' ? 'date' : unit.kind === 'datetime' ? 'datetime' : 'number');

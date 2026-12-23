@@ -402,6 +402,22 @@
 .dc-data-live > .dc-data-source-head > button {
   flex: none;
 }
+/* The narrowest rail: the status drops under the name, which would otherwise be cut to a few letters. */
+@media (max-width: 359.98px) {
+  .dc-data-source > .dc-data-source-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .dc-data-source > .dc-data-source-head > .dc-data-chip {
+    grid-row: 2;
+    grid-column: 1;
+    justify-self: start;
+  }
+  .dc-data-live > .dc-data-source-head > button {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}
 .dc-data-live-says {
   margin: var(--dc-s1) 0 0;
   font-size: 0.8125rem;

@@ -12,10 +12,10 @@ import { errorText, h } from '../components/dom.ts';
 import { btn, loadingRow, openSheet } from '../components/kit.ts';
 import { client, feed, isServiceError } from '../guest.ts';
 import { readKey, UNREAD_HINT } from '../model/data-approval-model.ts';
-import { DIFF_KEY, diffRows, HELD_AGAIN, HELD_CHANGED_OPEN, HELD_DISCARD, HELD_NONE, HELD_TITLE, HELD_USE, heldView, PAGE_QUERY_LABEL, ROWS_QUERY_LABEL, type DiffRow } from '../model/data-held-model.ts';
+import { DIFF_KEY, diffRows, HELD_AGAIN, HELD_APPROVAL_CHANGED, HELD_CHANGED_OPEN, HELD_DISCARD, HELD_NONE, HELD_TITLE, HELD_USE, heldView, PAGE_QUERY_LABEL, ROWS_QUERY_LABEL, type DiffRow } from '../model/data-held-model.ts';
 import { ageText, sourceTitleOf } from '../model/data-sources-model.ts';
 import { changeAction, type DataLayout } from '../model/data-view-model.ts';
-import { approveNote, createReadGate, ignoreHeldEnter } from './approval-sheet.ts';
+import { approveNote, createReadGate, ignoreHeldEnter, pieceText } from './approval-sheet.ts';
 
 export type HeldReviewOptions = {
   host: HTMLElement;
@@ -59,6 +59,9 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
   let busy: 'use' | 'discard' | null = null;
   let closed = false;
   let seq = 0;
+  /** Counts the drawings: each one has to be read again, whatever was read before it. */
+  let drawn = 0;
+  const heldKey = (view: ApprovalView): string => `${readKey(view)} ${drawn}`;
   let feedTimer: ReturnType<typeof setTimeout> | undefined;
 
   const sheet = openSheet(options.host, {
@@ -86,7 +89,7 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
   ignoreHeldEnter(discard, again, use, done);
 
   const approves = (): boolean => shown !== null && heldView(shown, '')?.approves === true;
-  const unread = (): boolean => shown !== null && approves() && !gate.read.has(readKey(shown));
+  const unread = (): boolean => shown !== null && approves() && !gate.read.has(heldKey(shown));
 
   const paintFoot = (): void => {
     if (shown === null) return;
@@ -114,15 +117,16 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
       return;
     }
     shown = view;
+    drawn += 1;
     const { compare } = words;
     sheet.body.replaceChildren(
-      h('div', { class: 'dc-approve-meta' }, h('h3', { class: 'dc-approve-title' }, sourceTitleOf({ title: view.title, id: view.dataset })), h('p', { class: 'dc-held-summary' }, words.summary)),
+      h('div', { class: 'dc-approve-meta' }, h('h3', { class: 'dc-approve-title' }, sourceTitleOf({ title: view.title, id: view.dataset })), h('p', { class: 'dc-held-summary' }, words.summary), words.project === null ? null : h('p', { class: 'dc-approve-runs' }, h('span', { class: 'dc-approve-label' }, 'Project'), pieceText(words.project))),
       ...[notice === null ? null : approveNote('info', notice, 'status'), words.note === null ? null : approveNote('info', words.note)].filter((node) => node !== null),
       ...(compare === null
         ? [diffText(diffRows(view.text, new Set()), PAGE_QUERY_LABEL, '−', '')]
         : [...(compare.differs ? [h('p', { class: 'dc-approve-size' }, DIFF_KEY)] : []), diffText(compare.page, PAGE_QUERY_LABEL, '−', 'Only on this page:'), diffText(compare.rows, ROWS_QUERY_LABEL, '+', 'Only in the rows’ query:')]),
       h('p', { class: 'dc-approve-caution' }, words.effect),
-      gate.watch(readKey(view)),
+      gate.watch(heldKey(view)),
     );
     sheet.body.scrollTop = 0;
     sheet.foot.replaceChildren(failure, gate.row, discard.el, again.el, use.el);
@@ -148,13 +152,15 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
         return;
       }
       const before = shown;
-      const changed = before !== null && (before.hash !== view.hash || before.held?.hash !== view.held.hash || before.held?.at !== view.held.at);
-      if (before !== null && !changed && !fresh) return;
+      const rows = before !== null && (before.hash !== view.hash || before.held?.hash !== view.held.hash || before.held?.at !== view.held.at);
+      // What the sheet says using them does hangs on the approval too.
+      const approval = before !== null && (before.state !== view.state || before.refused !== view.refused || before.project !== view.project);
+      if (before !== null && !rows && !approval && !fresh) return;
       if (fresh) {
         stuck = null;
         failure.hidden = true;
       }
-      paint(view, changed ? HELD_CHANGED_OPEN : null);
+      paint(view, rows ? HELD_CHANGED_OPEN : approval ? HELD_APPROVAL_CHANGED : null);
     } catch (error) {
       if (closed || mine !== seq || shown !== null) return;
       const retry = btn({ label: 'Try again', variant: 'outline', size, onClick: () => void load(true) });
@@ -172,7 +178,7 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
     paintFoot();
     const name = sourceTitleOf({ title: view.title, id: view.dataset });
     try {
-      await client.call('POST /data/:slug/held/:dataset', { params: { slug, dataset }, body: { hash: held.hash, decision } });
+      await client.call('POST /data/:slug/held/:dataset', { params: { slug, dataset }, body: { hash: held.hash, at: held.at, pageHash: view.hash, approves: heldView(view, '')?.approves === true, decision, project: view.project } });
       busy = null;
       options.onDecided?.();
       if (closed) return;

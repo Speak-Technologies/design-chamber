@@ -10,6 +10,8 @@
 //   section  a section moved, resized, drawn or grouped round a waiting screen takes it along, as with watching off
 //   camera   a camera the user moved, before the first save or with the toolbar, stays for the rest of the turn
 //   mine     a picked screen or one with the user's arrow is not held; Watch again leaves what the user moved
+//   drawings a canvas with drawings on it, at full page and in the rail: screens still play; what the agent draws is there
+//            at once, not held, and the playback ends by saying so
 // WATCH_CANVAS=<part> runs one part (development only).
 
 const SLUG = 'coffee-subscription';
@@ -388,6 +390,42 @@ export const run = async ({ openPage, check, sleep, listReady, thumbsReady, wall
     await sleep(400);
     check((await heldIds(p)).join() === 'shipping@phone', `${tag}: Watch again leaves the screen the user moved (${await heldIds(p)})`);
     await p.close();
+  }
+
+  // ------------------------------------------------------------ drawings
+  if (part('drawings')) {
+    const mine = [
+      { id: 'sh_mine', type: 'shape', shape: 'ellipse', x: 200, y: 200, w: 700, h: 300, color: 'terracotta', fill: 'hollow', text: 'Mine already' },
+      { id: 'tx_mine', type: 'text', x: 260, y: 560, w: 700, text: 'Bigger button', color: 'terracotta', size: 'xl' },
+    ];
+    const theirs = { id: 'sh_agent', type: 'shape', shape: 'rect', x: 1100, y: 200, w: 500, h: 300, color: 'blue', fill: 'hollow', text: 'From the agent' };
+    const draw = (p, items) => p.guest(`${FAKE}.drawings.agentWrite(${JSON.stringify(SLUG)}, ${JSON.stringify(JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: 'main', title: 'Main', items }] }))}); return true`);
+    const drawn = (p) => p.guest('const n = doc.querySelector(".dc-draw-layer"); return !n || win.getComputedStyle(n).visibility === "hidden" ? "" : [...n.querySelectorAll(".dc-wb-a11y [aria-label]")].map((one) => one.getAttribute("aria-label")).join(" / ")');
+    for (const [surface, width, height, theme] of [['page', 1400, 900, 'dark'], ['panel', 480, 780, 'light'], ['panel', 320, 780, 'dark']]) {
+      const tag = `${surface === 'panel' ? 'rail' : 'page'}-${width}-${theme}-watch-canvas-drawings`;
+      const p = await open(surface, width, height, theme, tag);
+      await draw(p, mine);
+      await p.waitFor('return (doc.querySelector(".dc-draw-layer .dc-wb-a11y")?.textContent ?? "") !== "" || !!doc.querySelector(".dc-draw-layer .dc-wb-a11y [aria-label]")', 'the drawings', 8000);
+      await activity(p, 'running');
+      await list(p, ['shipping']);
+      await p.waitFor('return !!doc.querySelector(".dc-board[data-board^=shipping]")', 'the listed screen');
+      await p.guest(`win.__said = []; win.__saidAt = win.setInterval(() => { const t = doc.querySelector(".dc-watch .dc-build-text")?.textContent ?? ""; if (win.__said.at(-1) !== t) win.__said.push(t); }, 50); return true`);
+      await write(p, ['shipping']);
+      await draw(p, [...mine, theirs]);
+      await p.waitFor('return doc.querySelectorAll(".dc-board[data-held]").length > 0', 'the screen to be held', 8000);
+      await p.settle(400);
+      const during = await drawn(p);
+      check((await heldIds(p)).length > 0 && during.includes('From the agent') && during.includes('Mine already'), `${tag}: the screens wait and the drawings, the agent's new one too, are all there (${during})`);
+      await p.shot(`${tag}-01-playing`);
+      await done(p);
+      const said = await p.guest('win.clearInterval(win.__saidAt); return win.__said');
+      const screenAt = said.findIndex((text) => text.includes('Shipping'));
+      const notesAt = said.findIndex((text) => text.includes('Adding notes to the canvas'));
+      check(screenAt >= 0 && notesAt > screenAt, `${tag}: the screen is played, then one step for what was drawn (${said.join(' | ')})`);
+      check((await drawn(p)).includes('From the agent'), `${tag}: and it is still there afterwards`);
+      await p.shot(`${tag}-02-done`);
+      await p.close();
+    }
   }
 
   // ------------------------------------------------------------ small

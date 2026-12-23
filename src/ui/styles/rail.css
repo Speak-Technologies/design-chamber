@@ -135,6 +135,10 @@
   right: calc(var(--dc-s6) * 3);
   bottom: var(--dc-s3);
 }
+/* "Show links" says what it found at the wall's top: the note has its own line above Ask and Map. */
+.dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-links-status:not([hidden])) {
+  min-height: calc(var(--dc-s6) * 4);
+}
 /* A map the user opened sits above Ask; a card, a composer or Find needs room to be read. */
 .dc-design[data-docks] .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-minimap[data-hidden='false']:not([hidden])) {
   min-height: calc(var(--dc-s6) * 5 + var(--dc-s4));
@@ -184,6 +188,9 @@
   border-radius: var(--dc-r);
   cursor: ns-resize;
   touch-action: none;
+}
+.dc-drawer-bar > [hidden] {
+  display: none;
 }
 .dc-drawer-grip-line {
   width: 36px;

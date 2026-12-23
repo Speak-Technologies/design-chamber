@@ -195,6 +195,18 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
     const tag = 'phone-390-light-data-saved';
     const p = await openSaved({ surface: 'panel', width: PHONE.width, height: PHONE.height, theme: 'light', label: tag, device: PHONE.device });
     await noSideways(p, tag);
+    const phoneTable = () => p.guest(`
+      const part = doc.querySelector('.dc-saved-part');
+      const th = part?.querySelector('th');
+      const box = part?.querySelector('.dc-saved-scroll');
+      const rows = [...(part?.querySelectorAll('tbody tr[data-row-id]') ?? [])];
+      const edge = th?.getBoundingClientRect().bottom ?? 0;
+      const top = box?.getBoundingClientRect().top ?? 0;
+      const clipped = rows.filter((r) => { const b = r.getBoundingClientRect(); return b.bottom > top + 1 && b.top < edge - 1; }).length;
+      return { h: Math.round(part?.getBoundingClientRect().height ?? 0), rows: rows.length, clipped };
+    `);
+    const before = await phoneTable();
+    check(before.h >= 300 && before.clipped === 0, `${tag}: the phone table is tall enough and no row sits under the header (${JSON.stringify(before)})`);
     await p.shot(`${tag}-01-table`);
     await p.click(cellBtn('s_aaaaaaaaaa', 2));
     await p.waitFor('return !!doc.querySelector(".dc-saved-sheet .dc-saved-sheet-form")', 'the row sheet');
@@ -216,6 +228,16 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
     await p.shot(`${tag}-03-deleted`);
     await p.click('.dc-saved-undo button', { text: 'Undo' });
     await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-saved-part tr[data-row-id]").length')) === 5, `${tag}: Undo puts the row back`);
+    await p.click('.dc-saved-add');
+    await checkSoon(async () => (await phoneTable()).rows === 6, `${tag}: Add row adds a sixth row`);
+    await checkSoon(async () => (await p.guest('return doc.querySelector(".dc-saved-sheet .oc-sdk-field-label") !== null')), `${tag}: and opens it to be filled in`);
+    await p.shot(`${tag}-04-add-sheet`);
+    await p.click('.dc-saved-sheet .dc-sheet-foot button', { text: 'Cancel' });
+    await checkSoon(async () => !(await p.guest('return !!doc.querySelector(".dc-saved-sheet")')), `${tag}: Cancel closes it`);
+    await sleep(700);
+    const after = await phoneTable();
+    check(after.clipped === 0, `${tag}: after Add row no row sits under the header (${JSON.stringify(after)})`);
+    await p.shot(`${tag}-04-added`);
     await p.close();
   }
 };

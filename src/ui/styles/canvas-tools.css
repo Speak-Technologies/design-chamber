@@ -89,6 +89,10 @@
 .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
   min-height: max(calc(var(--dc-tool-row, 0px) + var(--dc-s6) + var(--dc-s3)), calc(var(--dc-tool-row-all, 0px) + var(--dc-s2)));
 }
+/* "Show links" says what it found at the wall's top, above Map. */
+.dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage:has(.dc-links-status:not([hidden])) {
+  min-height: calc(var(--dc-tool-row, 0px) + var(--dc-touch) + var(--dc-s6) * 2);
+}
 [data-dc-pointer='coarse'] .dc-design[data-docks]:has(.dc-tool-row) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
   min-height: max(calc(var(--dc-tool-row, 0px) + var(--dc-touch) + var(--dc-s4)), calc(var(--dc-tool-row-all, 0px) + var(--dc-s2)));
 }
@@ -114,6 +118,34 @@
   }
   .dc-tool-row .dc-wb-format > * {
     flex: none;
+  }
+}
+/* Lower still, the options and the tools don't both fit: the tools stay. */
+@container dc-tool-row (max-height: 7.9rem) {
+  .dc-tool-row .dc-wb-format {
+    display: none;
+  }
+}
+/* While words are typed the field has a bar of its own. The Map button steps aside, and in a low rail (a tablet with its keyboard
+   up) so do the tools, the Wall row and the tips: the words get their room. */
+.dc-design[data-docks]:has(.dc-tool-row[data-typing='true']) .dc-minimap {
+  opacity: 0;
+  visibility: hidden;
+}
+/* Beside a drawer the words and the bar over them have to fit. */
+.dc-app .dc-design[data-docks]:has(.dc-tool-row[data-typing='true']) .dc-design-main[data-drawer]:not([data-tight]) .dc-stage {
+  min-height: calc(var(--dc-touch) * 3 + var(--dc-s3));
+}
+@container dc-tool-row (max-height: 16rem) {
+  .dc-tool-row[data-typing='true'] > .dc-wb-bottom {
+    display: none;
+  }
+}
+@media (max-height: 560px) {
+  .dc-app .dc-design[data-docks]:has(.dc-tool-row) .dc-bottom-dock > .dc-arrange-hint,
+  .dc-design[data-docks]:has(.dc-tool-row[data-typing='true']) .dc-wall-bar,
+  .dc-design[data-docks]:has(.dc-tool-row[data-typing='true']) > .dc-hint {
+    display: none;
   }
 }
 /* Hidden, not taken out: its height is part of what the drawer's room is worked out from. */

@@ -144,11 +144,12 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
       if (await p.guest('return doc.querySelector(".dc-find-button")?.getClientRects().length > 0')) {
         await p.click('.dc-find-button');
         await p.settle(900);
-        const found = await p.guest('const main = doc.querySelector(".dc-design-main"); const dock = main.querySelector(":scope > .dc-dock").getBoundingClientRect(); const find = doc.querySelector(".dc-find"); if (!find || find.hidden) return null; const f = find.getBoundingClientRect(); const input = find.querySelector(".dc-find-input").getBoundingClientRect(); const at = doc.elementFromPoint(input.left + input.width / 2, input.top + input.height / 2); return { drawer: main.dataset.drawer, under: main.dataset.drawer === "part" && f.bottom > dock.top + 1, typed: !!at && at.classList.contains("dc-find-input") }');
+        const found = await p.guest('const main = doc.querySelector(".dc-design-main"); const dock = main.querySelector(":scope > .dc-dock").getBoundingClientRect(); const find = doc.querySelector(".dc-find"); if (!find || find.hidden) return null; const f = find.getBoundingClientRect(); const input = find.querySelector(".dc-find-input").getBoundingClientRect(); const at = doc.elementFromPoint(input.left + input.width / 2, input.top + input.height / 2); return { drawer: main.dataset.drawer, under: main.dataset.drawer === "part" && getComputedStyle(main.querySelector(":scope > .dc-dock")).visibility !== "hidden" && f.bottom > dock.top + 1, typed: !!at && at.classList.contains("dc-find-input") }');
         check(found !== null && !found.under && found.typed, `${tag}: Find is clear of the drawer and its field in sight (${q(found)})`);
-        await p.shot(`rail-floats-${tag}-find`);
+        await p.shot(`rail-floats-${tag.replace(': ', '-')}-find`);
         await p.key('Escape');
         await p.settle(500);
+        check(await p.guest('return getComputedStyle(doc.querySelector(".dc-design-main > .dc-dock")).visibility === "visible"'), `${tag}: the drawer is back after Find`);
       }
     }
     await close();
@@ -222,6 +223,47 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
     return true;
   };
 
+  // A tablet's keyboard takes the lower half of the rail while words are being drawn, then while the drawing is picked: what is
+  // typed stays in sight, and the tools and their options neither cover it nor leave the wall. With no drawer, then with one.
+  for (const width of [320, 480]) {
+    for (const drawer of [false, true]) {
+      await variant(`keyboard-${width}${drawer ? '-drawer' : ''}`, { width, height: 780, device: TABLET }, async (p, tag) => {
+        const here = { ...CANVAS, floats: [...CANVAS.floats, '.dc-find', '.dc-hint', '.dc-arrange-hint', '.dc-draw-layer .dc-wb-editor-bar'], noDrawer: true };
+        await listReady(p);
+        await thumbsReady(p);
+        await p.click(`.dc-row[data-slug="${SLUG}"] .dc-row-main`);
+        await wallReady(p, 2);
+        if (drawer) {
+          await p.click('.dc-layers-button');
+          await p.settle(900);
+        }
+        await p.click('.dc-tool-row .dc-wb-tool[data-tool="text"]');
+        await p.settle(300);
+        const at = await p.guest('const w = doc.querySelector(".dc-stage").getBoundingClientRect(); const row = doc.querySelector(".dc-tool-row .dc-wb-bottom").getBoundingClientRect(); const top = w.top + 16, end = row.top - 16; for (let y = top + (end - top) * 0.6; y > top; y -= 8) for (let x = w.left + 24; x < w.right - 90; x += 16) { const at = doc.elementFromPoint(x, y); if (at && at.closest(".dc-wall") && !at.closest(".dc-pin, .dc-checkmark, button")) return { x, y }; } return null');
+        if (!at) return check(false, `${tag}: no free place to draw`);
+        await p.clickAt(at.x, at.y);
+        await p.settle(300);
+        await p.send('Input.insertText', { text: 'Typed' });
+        const state = () => p.guest('const n = doc.activeElement; const r = n.getBoundingClientRect(); const s = doc.querySelector(".dc-stage").getBoundingClientRect(); const x = r.left + Math.min(r.width / 2, 20), y = r.top + r.height / 2; const hit = doc.elementFromPoint(x, y); return { field: n.matches("textarea, input") || n.isContentEditable, seen: !!hit && (n.contains(hit) || hit.contains(n)) && y > s.top && y < s.bottom, at: [Math.round(r.top), Math.round(r.bottom)], stage: [Math.round(s.top), Math.round(s.bottom)], by: String(hit?.className).slice(0, 40) }');
+        for (const height of [540, 440]) {
+          await resize(p, height);
+          const got = await state();
+          check(got.field && got.seen, `${tag}: at ${height} px what is typed is in sight (${q(got)})`);
+          await verify(p, here, `${tag}: typing at ${height} px`);
+          await p.shot(`rail-floats-${tag}-typing-${height}`);
+        }
+        await p.key('Escape');
+        await p.settle(700);
+        await verify(p, here, `${tag}: the drawing picked at 440 px`);
+        await p.shot(`rail-floats-${tag}-picked`);
+        await resize(p, 780);
+        await verify(p, here, `${tag}: the keyboard gone`);
+        check(await p.guest('return doc.querySelector(".dc-tool-row .dc-wb-toolbar").checkVisibility({ visibilityProperty: true })'), `${tag}: the tools are back`);
+        await p.shot(`rail-floats-${tag}-after`);
+      });
+    }
+  }
+
   for (const [device, kind] of [[null, 'mouse'], [TABLET, 'tablet']]) {
     for (const width of [316, 480]) {
       for (const height of [472, 760]) {
@@ -265,6 +307,7 @@ export const run = async ({ openPage, check, listReady, thumbsReady, wallReady }
           const close = closeSheet(p, BOARD);
           await round(p, BOARD, `${tag}-comments`, { height, open: press(p, '.dc-toolbar-compact [aria-label^="Comments"]'), close });
           await round(p, BOARD, `${tag}-versions`, { height, open: press(p, '.dc-toolbar-compact [aria-label^="Versions"]'), close });
+          await round(p, BOARD, `${tag}-layers`, { height, open: press(p, '.dc-wl-trigger'), close });
         });
 
         await variant(`system-${size}`, options, async (p, tag) => {

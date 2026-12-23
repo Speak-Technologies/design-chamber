@@ -26,6 +26,7 @@ import { CHECK_FILE_MAX_BYTES, EDITS_FILE_MAX_BYTES, LAYOUT_JSON_MAX_BYTES, PAGE
 import { LAYOUT_FILE, parseLayoutText } from '../shared/layout-json.ts';
 import { drawingsSummary } from '../shared/drawings.ts';
 import { readDrawingsFile } from './drawings/read.ts';
+import { DRAWINGS_LEDGER_SEGMENTS } from './drawings/store.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { resolveWalls } from '../shared/walls.ts';
 import { COPY_DIR, COPY_JSON_FILE } from '../shared/system-copy.ts';
@@ -44,6 +45,7 @@ import { CONFLICT_ITEM_MESSAGE, createArtifactRegistry, productionAdapters, type
 import { createArtifactStore, readArtifactState } from './artifacts/store.ts';
 import type { ArtifactFacts, UnknownReason } from '../shared/artifact-types.ts';
 import { formatBoardSection, readBoardSection, type BoardReadSection } from './whiteboard/board-read.ts';
+import { parseBoardLedger } from './whiteboard/ledger.ts';
 import { formatDataSection, readDataSection, type DataReadSection } from './data/data-read.ts';
 import { listReferenceViews } from './references/store.ts';
 import { readCopyRecord } from './store.ts';
@@ -535,6 +537,10 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
     () => ({ count: 0, files: [] }),
   );
   const edits = editsRaw === null ? null : parseEditsFile(editsRaw, folder.slug).file;
+  // A canvas's drawings keep their hand changes in a ledger of their own; the next message carries both.
+  const drawnRaw = design.kind === 'canvas' ? jsonOf(await readPlainBounded(folder.dir, DRAWINGS_LEDGER_SEGMENTS, EDITS_FILE_MAX_BYTES)) : null;
+  const drawn = drawnRaw === null ? null : parseBoardLedger(drawnRaw).file;
+  const drawnCount = drawn === null ? 0 : drawn.ledger.length + drawn.dropped;
   // Phase 4: the user's arrangement, read without following a link and never past the cap.
   const layout = design.kind === 'canvas' ? readLayoutOf(design, await readPlainBounded(folder.dir, [LAYOUT_FILE], LAYOUT_JSON_MAX_BYTES)) : undefined;
 
@@ -562,7 +568,10 @@ export const readOneDesign = async (input: ReadInput): Promise<ReadResult> => {
       system,
       open,
       comments: design.comments,
-      handEdits: edits === null ? { count: 0, kinds: [] } : { count: edits.ledger.length + edits.dropped, kinds: handEditKinds(edits.ledger) },
+      handEdits: {
+        count: (edits === null ? 0 : edits.ledger.length + edits.dropped) + drawnCount,
+        kinds: [...(edits === null ? [] : handEditKinds(edits.ledger)), ...(drawnCount > 0 ? ['drawings over the screens'] : [])],
+      },
       check: await lastCheckOf(folder, design),
       references,
       ...(layout === undefined ? {} : { layout }),

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { DataPageResponse, DatasetView, RefreshResponse } from '../../../src/shared/api.ts';
+import { NO_PROJECT_SENTENCE, PROJECT_CHANGED_SENTENCE } from '../../../src/shared/data/project-link.ts';
 import { LIVE_STATUSES, liveDataset, liveRun } from '../../../src/guest/fakes/data-live.ts';
 import { addedLine, ageText, fromWhen, liveSourceRow, orderSources, pageAgeOf, pageChip, pickedAge, refreshAllAnswer, refreshAllPlan, refreshesOnOpen, refreshSettingsLine, sourceAgeOptions, sourceAgeValue, removedLine, shapeText, sizeText, sourceRow, sourcesHeadLine, SOURCES_READ_ONLY, STATUS_CHIP } from '../../../src/ui/model/data-sources-model.ts';
 
@@ -26,6 +27,7 @@ const dataset = (over: Partial<DatasetView> = {}): DatasetView => ({
   approval: 'none',
   certifiedIn: null,
   verified: null,
+  loadedWith: null,
   badValues: 0,
   usedBy: [],
   ...over,
@@ -186,6 +188,8 @@ test('Stop says so when it ends more than this source: a run stops as one', () =
 test('an address that changed is called one', () => {
   assert.equal(live(liveDataset('query-changed', { kind: 'web' })).chip.label, 'Address changed');
   assert.equal(live(liveDataset('query-changed')).chip.label, 'Query changed');
+  const moved = live(liveDataset('query-changed', { reason: PROJECT_CHANGED_SENTENCE }));
+  assert.deepEqual([moved.chip.label, moved.action?.id, moved.sentence.startsWith('This page’s project changed since you approved this query. Approve it again to refresh.')], ['Approve again', 'review', true]);
 });
 
 test('a live source says its kind and age, and what it holds', () => {
@@ -193,6 +197,22 @@ test('a live source says its kind and age, and what it holds', () => {
   assert.deepEqual([row.kind, row.age, row.facts, row.usedBy], ['Web address', 'Refreshed 2 h ago', 'reports.example.com · 1,204 rows × 2 columns · 48 KB', 'Used by 1 part']);
   assert.equal(row.sentence, 'Older than 1 hour, so the numbers may be out of date.');
   assert.equal(live(liveDataset('never-loaded')).age, 'Not loaded yet');
+});
+
+test('an agent source says Through the agent once, not again as its summary', () => {
+  const row = live(liveDataset('stale', { kind: 'agent', source: { summary: 'Through the agent', full: 'select 1', tool: 'warehouse_query', link: null, file: null } }));
+  assert.equal(row.kind, 'Through the agent');
+  assert.equal(row.facts, '1,204 rows × 2 columns · 48 KB');
+});
+
+test('after Stop the source says Stopped; a finished run says Fresh again', () => {
+  const cancelled = liveRun('cancelled', { kind: 'web' });
+  const stopped = live(liveDataset('fresh', { kind: 'web' }), { page: { runs: [cancelled] } });
+  assert.equal(stopped.chip.label, 'Stopped');
+  assert.match(stopped.sentence, /^Stopped\. Showing data from 09:14\.$/);
+  const done = live(liveDataset('fresh', { kind: 'web' }), { page: { runs: [liveRun('done', { kind: 'web' })] } });
+  assert.equal(done.chip.label, 'Fresh');
+  assert.doesNotMatch(done.sentence, /^Stopped/);
 });
 
 test('old numbers keep their age while refreshing and after a failure; rows that can’t be read are never said to show', () => {
@@ -272,4 +292,17 @@ test('the page’s chip: Refreshing first, else Stale, each with what it means',
 
 test('the head line counts what is refreshing and what waits for approval', () => {
   assert.equal(sourcesHeadLine([liveDataset('refreshing'), liveDataset('not-approved'), liveDataset('query-changed')]), '3 sources · 1 refreshing · 2 to approve');
+});
+
+test('a query that could not be asked because the page has no project offers Link to a project, and says so once it is linked', () => {
+  const page = livePage();
+  const row = (reason: string, linkedTo: string | null = null) => liveSourceRow(liveDataset('failed', { reason }), { page, nowMs: NOW, online: true, runs: true, linkedTo });
+  const none = row(NO_PROJECT_SENTENCE);
+  assert.deepEqual([none.extra, none.action?.label, none.problem], [[{ id: 'link-project', label: 'Link to a project…' }], 'Try again', true]);
+  assert.match(none.sentence, /isn’t linked to a project, so the agent can’t refresh it\. Link it to a project, then try again\./);
+  const linked = row(NO_PROJECT_SENTENCE, 'shop');
+  assert.deepEqual([linked.extra, linked.action?.label, linked.problem], [[], 'Try again', false]);
+  assert.match(linked.sentence, /^Linked to shop\. Try again to refresh\./);
+  // Any other failure is untouched by a link made earlier.
+  assert.deepEqual([row('The refresh chat is busy.').extra, row('The refresh chat is busy.', 'shop').problem], [[], true]);
 });

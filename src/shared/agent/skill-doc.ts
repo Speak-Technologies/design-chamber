@@ -24,8 +24,8 @@ export const SKILL_REFERENCE_FOLDER = 'reference';
 
 /** One reference doc's cap, and all of them together. Raised because canvas.md was full once drawings were added. */
 export const SKILL_REFERENCE_DOC_MAX = 13_000;
-/** Raised for the per-type docs (Phase 4 playbook B.5), then for the social, flow and motion guides, then for the motion code and video docs. An agent opens a few docs, never all, so the cap that protects it is the one per doc. */
-export const SKILL_REFERENCE_TOTAL_MAX = 145_500;
+/** Raised for the per-type docs (Phase 4 playbook B.5), then for the social, flow and motion guides, then for the motion code and video docs, then when the data pages and the canvas tools met, and again when Watch joined them. An agent opens a few docs, never all, so the cap that protects it is the one per doc. */
+export const SKILL_REFERENCE_TOTAL_MAX = 146_500;
 
 /** Phase 4 playbook B.5: the type chooser in SKILL.md, and SKILL.md's own budget with every type shipped or none. */
 export const SKILL_CHOOSER_MAX = 1_750;

@@ -245,12 +245,12 @@ export const planArrangedWallPicture = (input: {
     const cards: PictureItem[] = [];
     const overlay: PictureItem[] = [];
     for (const note of placed.placement.notes) {
-      // A link card lies over the boards, as on the wall; the check reads no other design, so it names the target.
+      // Sections lie under the boards, everything else over them, as on the wall; the check reads no other design, so it names the target.
       if (note.kind === 'link') {
         cards.push({ kind: 'note', box: to(note.box), prefix: 'LINK · ', name: note.target, suffix: '', fallback: 'CARD' });
         continue;
       }
-      underlay.push({ kind: 'note', box: to(note.box), prefix: '', name: firstLine(note.text), suffix: '', fallback: note.kind.toUpperCase() });
+      (note.kind === 'section' ? underlay : cards).push({ kind: 'note', box: to(note.box), prefix: '', name: firstLine(note.text), suffix: '', fallback: note.kind.toUpperCase() });
     }
     for (const head of placed.heads) overlay.push({ kind: 'head', box: { ...to(head.box), height: BAND }, prefix: '', name: head.name, suffix: ` · ${head.detail.toUpperCase()}`, fallback: head.rowId });
     for (const board of placed.placement.boards) {

@@ -44,7 +44,7 @@ const one = async (rig: DataRig, id = 'orders', slug = SLUG): Promise<ApprovalVi
   assert.ok(found, id);
   return found;
 };
-const decide = (rig: DataRig, decisions: Record<string, unknown>[], more: Record<string, unknown> = {}) => rig.call('POST', `/data/${SLUG}/approvals`, { decisions, refreshNow: false, agent: null, ...more });
+const decide = (rig: DataRig, decisions: Record<string, unknown>[], more: Record<string, unknown> = {}) => rig.call('POST', `/data/${SLUG}/approvals`, { decisions, refreshNow: false, agent: null, project: null, ...more });
 const approve = async (rig: DataRig, id = 'orders', more: Record<string, unknown> = {}): Promise<void> => {
   const answer = await decide(rig, [{ dataset: id, hash: (await one(rig, id)).hash, decision: 'approve', ...more }]);
   assert.equal(answer.status, 200, answer.text);
@@ -271,7 +271,7 @@ test('two decisions at once on two pages both land in the counter', async (t) =>
   const slugs = Array.from({ length: 8 }, (_, n) => `page-${n}`);
   for (const slug of slugs) await cp(rig.dir, path.join(rig.tmp.root, slug), { recursive: true });
   const hash = (await one(rig)).hash;
-  const answers = await Promise.all(slugs.map((slug) => rig.call('POST', `/data/${slug}/approvals`, { decisions: [{ dataset: 'orders', hash, decision: 'approve' }], refreshNow: false, agent: null })));
+  const answers = await Promise.all(slugs.map((slug) => rig.call('POST', `/data/${slug}/approvals`, { decisions: [{ dataset: 'orders', hash, decision: 'approve' }], project: null, refreshNow: false, agent: null })));
   assert.deepEqual(answers.map((answer) => answer.status), slugs.map(() => 200));
   for (const slug of slugs) assert.equal((await one(rig, 'orders', slug)).state, 'approved', slug);
 });
@@ -357,7 +357,7 @@ test('a bad body, a missing source or a wrong token records nothing', async (t) 
     assert.equal(answer.status, status, `${JSON.stringify([decisions, more])}: ${answer.text}`);
   }
   assert.equal((await rig.call('GET', `/data/${SLUG}/approvals`, undefined, 'wrong')).status, 401);
-  assert.equal((await rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [good], refreshNow: false, agent: null }, null)).status, 401);
+  assert.equal((await rig.call('POST', `/data/${SLUG}/approvals`, { decisions: [good], project: null, refreshNow: false, agent: null }, null)).status, 401);
   assert.equal((await rig.call('DELETE', `/data/${SLUG}/approvals/orders`, undefined, null)).status, 401);
   assert.equal((await rig.call('DELETE', `/data/${SLUG}/approvals/..%2Forders`)).status, 400);
   assert.deepEqual(await snapshot(rig.tmp.root), before);

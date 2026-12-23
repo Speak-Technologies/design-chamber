@@ -314,7 +314,7 @@
   border-radius: 1px;
   background: color-mix(in srgb, var(--oc-fg) 26%, transparent);
 }
-.dc-minimap-block[data-kind='note'] {
+.dc-minimap-block:is([data-kind='note'], [data-kind='drawing']) {
   background: color-mix(in srgb, var(--oc-fg) 12%, transparent);
 }
 .dc-minimap-view {

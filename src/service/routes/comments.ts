@@ -110,7 +110,7 @@ const validateTypedCreate = (body: unknown, parseAnchor: (raw: unknown) => JsonO
     throw new ApiError('bad-request', `The comment text must be 1–${COMMENT_BODY_MAX} characters.`);
   }
   const anchor = parseAnchor(body.anchor);
-  if (anchor === null) throw new ApiError('bad-request', 'The comment anchor (kind, page, id, rect, point, text) is not valid.');
+  if (anchor === null) throw new ApiError('bad-request', 'That is not a place a comment can go.');
   return { anchor, body: text };
 };
 

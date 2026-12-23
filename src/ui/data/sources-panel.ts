@@ -18,11 +18,12 @@ import { mountSelect, mountSwitch, type SelectHandle } from '@openchamber/sdk/ui
 
 import type { DataPageResponse, DataSettingsBody, DatasetView, RefreshBody } from '../../shared/api.ts';
 import { DATA_UNDO_MS } from '../../shared/limits.ts';
-import { toast } from '../components/actions.ts';
+import { isChatFolder } from '../../shared/path-compare.ts';
+import { folderOf, toast } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
 import { icon } from '../components/icons.ts';
-import { attachMenu, btn, iconBtn, openSheet, type SheetHandle } from '../components/kit.ts';
+import { attachMenu, btn, iconBtn, openMenu, openSheet, type SheetHandle } from '../components/kit.ts';
 import { foldBlock, foldDetails } from '../components/motion.ts';
 import { client, host, store } from '../guest.ts';
 import { acceptDataFile, orderedSheets, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
@@ -66,6 +67,8 @@ import {
 } from '../model/data-sources-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
 import { openCodingChat } from '../handoff/handoff-actions.ts';
+import { readProjects } from '../handoff/handoff-sheet.ts';
+import { projectOptions } from '../model/handoff-model.ts';
 import { openHeldReview } from './held-review.ts';
 import { ADD_SOURCE_LABEL, liveKinds, offersLive, openAddSource } from './add-source.ts';
 import { ARM_MS, openApprovalSheet } from './approval-sheet.ts';
@@ -282,7 +285,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     state.error = null;
     try {
       // The data page's own folder: its files are in sources/ inside it.
-      const { path } = await client.call('GET /designs/:slug', { params: { slug: options.slug } });
+      const path = await folderOf(options.slug);
       if (closed) return;
       await store.reveal(path);
     } catch (error) {
@@ -433,6 +436,39 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       if (running !== null) await client.call('POST /data/:slug/refresh/:runId/wait', { params: { slug: options.slug, runId: running.run.id } });
     });
 
+  /** The project this page was just linked to, by name: the last try's reason stays until the next one. */
+  let linkedTo: string | null = null;
+  /** Link to a project…: the user's own projects under the button, and the pick is kept on the page. */
+  const linkProject = async (dataset: DatasetView): Promise<void> => {
+    const state = rowOf(dataset.id);
+    const say = (error: string | null): void => {
+      state.error = error;
+      if (!closed) paint();
+    };
+    let choices: ReturnType<typeof projectOptions>;
+    try {
+      choices = projectOptions(await readProjects()).filter((one) => !isChatFolder(one.id));
+    } catch (error) {
+      return say(`Couldn’t read your projects. ${errorText(error)}`);
+    }
+    if (closed) return;
+    if (choices.length === 0) return say('Open a project in OpenChamber first, then link this page to it.');
+    // Found now: the card may have been drawn again while OpenChamber answered.
+    const button = list.querySelector<HTMLElement>(`[data-source="${dataset.id}"] [data-do="link-project"]`);
+    if (button === null) return;
+    // The path only where two projects share a name: on the rail it would squeeze the name.
+    const entries = choices.map(({ id, label, hint }) => (choices.filter((one) => one.label === label).length > 1 ? { id, label, hint } : { id, label }));
+    openMenu(button, entries, (id) => {
+      const picked = choices.find((one) => one.id === id);
+      if (picked === undefined) return;
+      void onCard(dataset, 'approval', 'Couldn’t link the project.', async () => {
+        await client.call('PATCH /designs/:slug', { params: { slug: options.slug }, body: { projectDirectory: picked.id } });
+        linkedTo = picked.label;
+        mainAfter = dataset.id;
+      });
+    });
+  };
+
   let allBusy = false;
   const refreshAll = async (): Promise<void> => {
     const page = options.page();
@@ -527,7 +563,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     const state = rowOf(dataset.id);
     const title = h('h3', { class: 'dc-data-source-title', id: `dc-src-${dataset.id}` }, view.title);
     const chip = h('span', { class: 'dc-data-chip', 'data-tone': view.chip.tone }, view.chip.label);
-    const run: Record<LiveMainId, () => void> = { refresh: () => void refreshOne(dataset), stop: () => stopOne(dataset), review: () => review(dataset), chat: () => options.onContinue(), rows: () => reviewRows(dataset), wait: () => keepWaiting(dataset), 'open-chat': () => openChatOf(dataset) };
+    const run: Record<LiveMainId, () => void> = { refresh: () => void refreshOne(dataset), stop: () => stopOne(dataset), review: () => review(dataset), chat: () => options.onContinue(), rows: () => reviewRows(dataset), wait: () => keepWaiting(dataset), 'open-chat': () => openChatOf(dataset), 'link-project': () => void linkProject(dataset) };
     const menuRun: Record<LiveMenuId, () => void> = { refresh: () => void refreshOne(dataset), show: () => review(dataset), 'remove-approval': () => void removeApproval(dataset), remove: () => void remove(dataset) };
     let more: HTMLElement | null = null;
     if (view.menu.length > 0) {
@@ -660,7 +696,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     list.replaceChildren(
       ...ordered.map((dataset) =>
         dataset.kind === 'web' || dataset.kind === 'agent'
-          ? liveNode(dataset, liveSourceRow(dataset, { page, nowMs: now, online: online(), runs: liveKinds[dataset.kind], readOnly: lock !== null, lost: options.lost().has(dataset.id) }))
+          ? liveNode(dataset, liveSourceRow(dataset, { page, nowMs: now, online: online(), runs: liveKinds[dataset.kind], readOnly: lock !== null, lost: options.lost().has(dataset.id), linkedTo }))
           : rowNode(dataset, sourceRow(dataset, { nowMs: now, phone, readOnly: lock !== null })),
       ),
     );

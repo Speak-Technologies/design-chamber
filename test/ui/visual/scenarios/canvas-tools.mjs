@@ -748,6 +748,7 @@ export const run = async (helpers) => {
       await p.clickAt(b.x + b.w * 0.5, b.y + b.h * 0.4);
       await p.settle(900);
       await p.shot(tag);
+      await checkSoon(async () => (await t.items()).length === 1, `${tag}: the new table is saved`);
       const [table] = await t.items();
       const { s } = await t.camera();
       check(table.w * s >= 220, `${tag}: the new table is big enough to use (${Math.round(table.w * s)} px)`);
@@ -1015,6 +1016,186 @@ export const run = async (helpers) => {
     check(found === 1, `${tag}: Find lists the drawing that shows and not the hidden one (${found})`);
     await p.shot(`${tag}-find`);
   });
+
+  // ------------------------------------------------------------------------------------------ what the user's walk found
+  await qa('walk-fit', PAGE, async (p, t, m, tag) => {
+    // A pencil line and a table far beside the screens: Fit shows them whole and the map has a block for each.
+    const items = [
+      { id: 'far_line', type: 'stroke', x: 5200, y: 300, w: 900, h: 400, brush: 'pen', color: 'terracotta', width: 8, points: [0, 0, 0.5, 400, 400, 0.5, 900, 120, 0.5] },
+      { ...box('far_box', { x: -2600, y: 200 }), w: 600, h: 400 },
+    ];
+    const blocks = () => p.guest('return doc.querySelectorAll(".dc-minimap-block").length');
+    const before = await blocks();
+    await m.write(items);
+    await p.settle(700);
+    check((await t.items()).length === 2, `${tag}: the line and the box are on the wall`);
+    await m.focus();
+    await p.key('!', { shift: true, code: 'Digit1' });
+    await p.settle(700);
+    const wall = await p.rect('.dc-wall');
+    const right = await m.screen(6100, 420);
+    const left = await m.screen(-2600, 200);
+    check(right.x <= wall.x + wall.w && left.x >= wall.x, `${tag}: Fit shows the drawings beside the screens (${Math.round(left.x)} to ${Math.round(right.x)} in ${Math.round(wall.x)} to ${Math.round(wall.x + wall.w)})`);
+    check((await blocks()) === before + 2, `${tag}: the map shows both (${before}, then ${await blocks()})`);
+    await p.shot(tag);
+  });
+
+  await qa('walk-typing', PAGE, async (p, t, m, tag) => {
+    const wall = await p.rect('.dc-wall');
+    const size = () => p.guest('const n = doc.activeElement; if (!n || !n.closest(".dc-draw-layer")) return null; const r = n.getBoundingClientRect(); return parseFloat(getComputedStyle(n).fontSize) * (r.width / (n.offsetWidth || 1))');
+    await m.focus();
+    await p.key('r');
+    await t.drag({ x: wall.x + 30, y: wall.y + 90 }, { x: wall.x + 130, y: wall.y + 150 });
+    await p.settle(300);
+    await p.key('Enter');
+    await p.settle(700);
+    check((await size()) >= 11, `${tag}: words in a new shape are readable while they are typed (${await size()} px)`);
+    // The handles and the dots beside them show too.
+    const clear = async (id) => {
+      const item = (await t.items()).find((one) => one.type === id);
+      const a = await m.screen(item.x, item.y);
+      const b = await m.screen(item.x + item.w, item.y + item.h);
+      const row = await p.rect('.dc-tool-row .dc-wb-toolbar');
+      const room = [a.x - wall.x, a.y - wall.y, wall.x + wall.w - b.x, row.y - b.y].map(Math.round);
+      check(room.every((px) => px >= 24), `${tag}: the ${id}'s handles are clear of the edges (${room})`);
+    };
+    await clear('shape');
+    await t.type('Readable');
+    await p.shot(`${tag}-shape`);
+    await p.key('Escape');
+    await p.key('Escape');
+    await p.key('!', { shift: true, code: 'Digit1' });
+    await p.settle(600);
+    await pick(p, 'table', 'Table');
+    await p.clickAt(wall.x + 90, wall.y + 260);
+    await p.settle(1000);
+    check((await size()) >= 11, `${tag}: and in a new table's cell (${await size()} px)`);
+    await clear('table');
+    await t.type('Cell');
+    await p.shot(`${tag}-table`);
+    // The next cell is in the clear already: the wall stays.
+    const camera = JSON.stringify(await t.camera());
+    await p.key('Tab');
+    await p.settle(500);
+    check(JSON.stringify(await t.camera()) === camera, `${tag}: Tab to the next cell leaves the wall where it is`);
+  });
+
+  for (const [size, theme] of [[RAIL, 'dark'], [{ ...RAIL, name: 'rail-480', width: 480 }, 'light']]) {
+    await qa('walk-far', size, async (p, t, m, tag) => {
+      // Fit in the rail goes under 5%: the drawings are where the wall is, and a box drawn there is saved there.
+      await m.write([{ ...box('near_box', { x: 3000, y: 300 }), w: 1500, h: 1500 }, { ...box('far_box', { x: 14000, y: 6000 }), w: 1500, h: 1500 }]);
+      await p.settle(700);
+      await m.focus();
+      await p.key('!', { shift: true, code: 'Digit1' });
+      await p.settle(700);
+      const { s } = await t.camera();
+      check(s < 0.045, `${tag}: Fit is under 5% (${s})`);
+      const colour = '.dc-tool-row .dc-wb-fmt[data-key="color"]';
+      const middle = await m.screen(3750, 1050);
+      await p.clickAt(middle.x, middle.y);
+      await p.settle(400);
+      check(await t.shown(colour), `${tag}: a box is picked where the wall has it`);
+      await p.shot(`${tag}-picked`);
+      await p.key('Escape');
+      const from = await m.screen(6000, 2500);
+      const to = { x: from.x + 60, y: from.y + 40 };
+      const want = { a: await m.world(from.x, from.y), b: await m.world(to.x, to.y) };
+      await m.focus();
+      await p.key('r');
+      await t.drag(from, to);
+      await checkSoon(async () => (await t.items()).length === 3, `${tag}: a box drawn there is saved`);
+      const made = (await t.items()).find((item) => item.id !== 'near_box' && item.id !== 'far_box');
+      const near = (a, b) => Math.abs(a - b) <= 3 / s;
+      check(made && near(made.x, want.a.x) && near(made.y, want.a.y) && near(made.w, want.b.x - want.a.x) && near(made.h, want.b.y - want.a.y), `${tag}: where it was drawn, as big as it was drawn (${q(made && [made.x, made.y, made.w, made.h])} for ${q(want)})`);
+      await p.shot(`${tag}-drawn`);
+    }, theme);
+  }
+
+  for (const still of [false, true]) {
+    await qa(still ? 'walk-still' : 'walk-ease', PAGE, async (p, t, m, tag) => {
+      if (still) await p.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+      const wall = await p.rect('.dc-wall');
+      const before = (await t.camera()).s;
+      await m.focus();
+      await p.key('r');
+      await t.drag({ x: wall.x + 30, y: wall.y + 90 }, { x: wall.x + 130, y: wall.y + 150 });
+      await p.settle(300);
+      await p.guest('const w = doc.querySelector(".dc-wall-world"); win.__zooms = []; new win.MutationObserver(() => win.__zooms.push(+w.style.transform.match(/scale\\(([-\\d.e]+)\\)/)[1])).observe(w, { attributes: true, attributeFilter: ["style"] }); return true');
+      await p.key('Enter');
+      await p.settle(900);
+      const zooms = await p.guest('return win.__zooms');
+      const after = (await t.camera()).s;
+      const between = new Set(zooms.filter((z) => z > before * 1.01 && z < after * 0.99)).size;
+      check(after > before * 2 && (still ? between === 0 : between >= 3), `${tag}: the wall ${still ? 'goes there at once with reduced motion' : 'eases closer'} (${before} to ${after}, ${between} steps between)`);
+    });
+  }
+
+  await qa('walk-escape', PAGE, async (p, t, m, tag) => {
+    for (const [key, more, words] of [['s', {}, 'Kept sticky'], ['n', {}, 'Kept note'], ['S', { shift: true, code: 'KeyS' }, 'Kept section']]) {
+      await m.focus();
+      await p.key(key, more);
+      await p.settle(300);
+      await t.type(words);
+      await p.key('Escape');
+      await checkSoon(async () => ((await t.layout()) ?? '').includes(words), `${tag}: Escape keeps "${words}"`);
+      check(await p.guest('return doc.activeElement === doc.querySelector(".dc-wall")'), `${tag}: and the keyboard is on the wall again`);
+    }
+    // A note with nothing in it is still no note.
+    const count = async () => JSON.parse(await t.layout()).notes.length;
+    const had = await count();
+    await p.key('n');
+    await p.settle(300);
+    await p.key('Escape');
+    await p.settle(600);
+    check((await count()) === had, `${tag}: an empty one goes away`);
+    await p.shot(tag);
+  });
+
+  await qa('walk-colour', PAGE, async (p, t, m, tag) => {
+    const b = await t.board(0);
+    const at = await m.world(b.x + 30, b.y + 30);
+    await m.write([{ ...box('one', at), w: 500, h: 400 }]);
+    await p.settle(700);
+    const grab = await m.screen(at.x + 40, at.y + 40);
+    const colour = '.dc-tool-row .dc-wb-fmt[data-key="color"]';
+    await p.clickAt(grab.x, grab.y);
+    await p.settle(300);
+    const named = await p.guest(`return doc.querySelector(${q(colour)}).getAttribute('aria-label')`);
+    check(named === 'Colour: Terracotta', `${tag}: the red a shape starts with has its name (${named})`);
+    await p.click(colour);
+    await p.settle(300);
+    check(await p.guest('return doc.querySelector(".dc-wb-swatch-btn[data-colour=terracotta]")?.getAttribute("aria-pressed") === "true"'), `${tag}: and its swatch, pressed`);
+    await p.shot(tag);
+    await p.click('.dc-wb-swatch-btn[data-colour="blue"]');
+    await checkSoon(async () => (await t.items())[0].color === 'blue', `${tag}: a colour picked`);
+    await p.settle(300);
+    await p.key('z', { ctrl: true, code: 'KeyZ' });
+    await checkSoon(async () => (await t.items())[0].color === 'terracotta', `${tag}: Ctrl+Z right after takes it back`);
+    await p.click(colour);
+    await p.settle(300);
+    await p.click('.dc-wb-swatch-btn[data-colour="blue"]');
+    await p.settle(400);
+    await p.key('Delete');
+    await checkSoon(async () => (await t.items()).length === 0, `${tag}: Delete right after a colour deletes the shape`);
+  });
+
+  for (const size of [PAGE, RAIL]) {
+    await qa('walk-edge', size, async (p, t, m, tag) => {
+      const wall = await p.rect('.dc-wall');
+      const row = await p.rect('.dc-tool-row .dc-wb-toolbar');
+      for (const [tool, label, x, y] of [['sticky', 'Sticky note', wall.x + wall.w - 12, wall.y + 14], ['note', 'Note', wall.x + 10, row.y - 14]]) {
+        await pick(p, tool, label);
+        await p.clickAt(x, y);
+        await p.settle(700);
+        const r = await p.guest('const r = doc.querySelector(".dc-note[data-editing=true]").getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }');
+        check(r.l >= wall.x && r.r <= wall.x + wall.w && r.t >= wall.y && r.b <= row.y, `${tag}: a ${tool} added at the edge is whole on screen (${q(r)} in ${q(wall)}, tools at ${row.y})`);
+        await t.type('At the edge');
+        await p.shot(`${tag}-${tool}`);
+        await p.key('Escape');
+        await p.settle(500);
+      }
+    });
+  }
 
   // ------------------------------------------------------------------------------------------ an older service
   if (!only || only.test('older')) {
