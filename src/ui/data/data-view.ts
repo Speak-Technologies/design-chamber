@@ -65,7 +65,7 @@ import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
 import { createSavedTable, type SavedTableView } from './saved-table.ts';
-import { editableTableOf } from '../model/data-saved-model.ts';
+import { editableTableOf, emptyEditableTableOf } from '../model/data-saved-model.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-trace-model.ts';
 import { omittedNote } from '../../shared/data/view-html.ts';
@@ -716,7 +716,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     for (const part of plan.parts) {
       seen.add(part.id);
       const result = results?.get(part.id) ?? null;
-      const tableData = editableTableOf(result);
+      const tableData = editableTableOf(result) ?? emptyEditableTableOf(result, page.definition);
       const datasetId = tableData !== null && typeof tableData.dataset === 'string' && DATA_ID_PATTERN.test(tableData.dataset) ? tableData.dataset : null;
       if (tableData !== null && datasetId !== null) {
         const existing = savedTables.get(part.id);
@@ -741,6 +741,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
             locale: () => locale(),
             timeZone,
             definition: () => page?.definition,
+            filters: () => JSON.stringify(asked()),
             canEdit: () => (readOnly() ? 'Update Design Chamber to change this data page.' : null),
             hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0,
             onMenu,
