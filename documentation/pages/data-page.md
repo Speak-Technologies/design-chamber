@@ -22,7 +22,7 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
   **Check again**; the rendering line counts the check's pictures ("Rendered 4 pictures 20 min ago").
 - **The filter bar** (WP-D2), under the bar: one chip per filter the page declares ("Region: All", "Period: Any date").
   Press a chip to change it. On the rail and the phone they fold into one **Filters** button, with a chip for each one
-  in use. The bar stays in Story, whose steps draw the same numbers. See "Filters" below.
+  in use. The bar stays in Story; a step with filters of its own says them and keeps them on top. See "Filters" below.
 - **What the service says about data.json**, in a banner under the bar:
   - data.json can't be drawn (not valid JSON yet, too big, too deep, a link, can't be read): the service's own sentence,
     with **Ask the agent to fix it** and **Show in folder** (not on a phone). When the page was drawn before, that page
