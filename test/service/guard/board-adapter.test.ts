@@ -132,3 +132,25 @@ test('what went with a page is named, and everything held can be named with no f
   const { held } = hold(board(note('st_1', 'Was')), [{ op: 'remove', id: 'st_1' }, { op: 'add', page: 'pg_1', item: note('st_u', 'Mine') as never }]);
   assert.deepEqual(boardAdapter.lose(held).map((one) => one.what.words), ['Was', 'Mine']);
 });
+
+test('a page move that is in the agent’s file already is not made again at every save; a bring to front still is', () => {
+  const start = pages(['pg_1', [note('st_1', 'Moved'), note('st_2', 'Front'), note('st_3', 'Last')]], ['pg_2', [note('st_4', 'There')]]);
+  const more = (at: BoardFile, id: string): BoardFile => applyOps(at, [{ op: 'add', page: 'pg_2', item: note(id, 'New') as never }]).board;
+  const order = (at: string | null, page: number): string[] => {
+    const after = parseBoard(at ?? '');
+    return after.ok ? (after.board.pages[page]?.items ?? []).map((item) => item.id as string) : [];
+  };
+  const moved = hold(start, [{ op: 'move-to-page', id: 'st_1', page: 'pg_2' }]);
+  let now = moved.now;
+  for (const id of ['st_a', 'st_b', 'st_c']) {
+    now = more(now, id);
+    assert.equal(boardAdapter.apply(serializeBoard(now), moved.held).text, null, id);
+  }
+  // From the copy before the move, the move is made.
+  assert.equal(placeOf(boardAdapter.apply(serializeBoard(more(start, 'st_a')), moved.held).text, 'st_1'), 'pg_2');
+
+  const front = hold(start, [{ op: 'move-to-page', id: 'st_1', page: 'pg_2' }], [{ op: 'z', id: 'st_2', index: 1 }]);
+  assert.deepEqual(order(serializeBoard(front.now), 0), ['st_3', 'st_2']);
+  const old = applyOps(start, [{ op: 'move-to-page', id: 'st_1', page: 'pg_2' }]).board;
+  assert.deepEqual(order(boardAdapter.apply(serializeBoard(more(old, 'st_a')), front.held).text, 0), ['st_3', 'st_2']);
+});

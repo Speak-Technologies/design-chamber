@@ -1,6 +1,6 @@
 // What each linked agent is doing, from session events (documentation/specs/phase-1-5-sdk-2-7.md
 // §3.4, §U4.2): `turn-started` → working, `turn-finished` → done, `turn-failed` → failed. In memory
-// only; the composed service keeps the turns that run across a restart (running-turns.ts).
+// only; for the guard the composed service keeps the turns that run across a restart (running-turns.ts).
 //
 // Bounded: at most `ACTIVITY_SESSIONS_MAX` sessions (events arrive from every project), the oldest
 // `at` dropped to make room. A `working` entry with no event for `ACTIVITY_WORKING_EXPIRY_MS` reads

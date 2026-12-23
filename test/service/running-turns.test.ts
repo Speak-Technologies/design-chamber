@@ -33,12 +33,12 @@ test('a running turn is there after a restart, with its own start time, and goes
   assert.deepEqual(JSON.parse(await readFile(rig.file, 'utf8')), { v: 1, turns: [{ sessionId: 'ses_a', at: NOW - 5_000 }] }, 'ids and times only');
 
   const second = await rig.start();
-  assert.deepEqual(second.activity.working().map(({ sessionId, at }) => [sessionId, at]), [['ses_a', NOW - 5_000]]);
-  assert.equal(second.activity.of('ses_b'), null);
+  assert.deepEqual(second.forGuard.working().map(({ sessionId, at }) => [sessionId, at]), [['ses_a', NOW - 5_000]]);
+  assert.equal(second.forGuard.of('ses_b'), null);
 
   rig.clock.now = NOW - 5_000 + ACTIVITY_WORKING_EXPIRY_MS + 1;
-  assert.equal(second.activity.of('ses_a'), null);
-  assert.deepEqual((await rig.start()).activity.working(), []);
+  assert.equal(second.forGuard.of('ses_a'), null);
+  assert.deepEqual((await rig.start()).forGuard.working(), []);
 });
 
 test('a file that is broken, too large or full of nonsense gives no turn, and the next one is kept', async (t) => {
@@ -47,10 +47,10 @@ test('a file that is broken, too large or full of nonsense gives no turn, and th
   for (const text of ['{"v":1,"turns":', '[]', 'null', '{"v":2,"turns":[{"sessionId":"ses_a","at":1800000000000}]}', ' '.repeat(300 * 1024)]) {
     await writeFile(rig.file, text);
     const turns = await rig.start();
-    assert.deepEqual(turns.activity.working(), []);
+    assert.deepEqual(turns.forGuard.working(), []);
     turns.activity.record(event('ses_a', 'turn-started'));
     await turns.idle();
-    assert.equal((await rig.start()).activity.of('ses_a')?.state, 'working');
+    assert.equal((await rig.start()).forGuard.of('ses_a')?.state, 'working');
   }
   const bad = [{ sessionId: 'ses_a', at: NOW + 3_600_000 }, { sessionId: 'a\nb', at: NOW }, { sessionId: '', at: NOW }, { sessionId: 'x'.repeat(201), at: NOW }, { sessionId: 'ses_a', at: '1' }, null, 7];
   assert.deepEqual(parseRunningTurns(JSON.stringify({ v: 1, turns: [...bad, { sessionId: 'ses_ok', at: NOW }] }), NOW), [{ sessionId: 'ses_ok', at: NOW }]);
@@ -66,4 +66,26 @@ test('a folder that can’t be written: the turns still count for as long as the
   assert.equal(turns.activity.working().length, 2);
   assert.equal(rig.logs.length, 1);
   assert.ok(!rig.logs.join().includes('ses_'));
+});
+
+test('a turn from the file is for the guard only until an event of that chat speaks of it, and is kept meanwhile', async (t) => {
+  const rig = await setup(t);
+  const first = await rig.start();
+  first.activity.record(event('ses_a', 'turn-started', NOW - 5_000));
+  first.activity.record(event('ses_b', 'turn-started', NOW - 5_000));
+  await first.idle();
+
+  const second = await rig.start();
+  assert.equal(second.activity.of('ses_a'), null, 'Work Status and the marks do not call a chat working on hearsay');
+  assert.deepEqual(second.activity.working(), []);
+  assert.equal(second.forGuard.of('ses_a')?.state, 'working');
+  second.activity.record(event('ses_a', 'turn-finished'));
+  assert.equal(second.forGuard.of('ses_a')?.state, 'done');
+  await second.idle();
+
+  const third = await rig.start();
+  assert.deepEqual(third.forGuard.working().map(({ sessionId }) => sessionId), ['ses_b'], 'another chat’s event does not lose it');
+  third.activity.record(event('ses_b', 'turn-started'));
+  assert.deepEqual(third.activity.working().map(({ sessionId }) => sessionId), ['ses_b']);
+  assert.equal(third.forGuard.working().length, 1, 'counted once');
 });

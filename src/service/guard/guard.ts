@@ -572,8 +572,10 @@ export const createGuard = (deps: GuardDeps): Guard => {
           const session = await deps.session(item);
           const state = await load(slug, item);
           let agentAt = Math.max(agentSaves.get(slug) ?? 0, state.agentAt);
-          // With a chat, only its own turn counts; without one, the time since the agent's last save.
-          const running = session === null ? !quiet(agentAt) : deps.activity.of(session)?.state === 'working';
+          // The chat's own turn says. With no chat, or once the tracker forgot a turn (it does after 30 minutes, also when
+          // the turn still runs), the time since the agent's last save does.
+          const activity = session === null ? null : deps.activity.of(session);
+          const running = activity === null ? !quiet(agentAt) : activity.state === 'working';
           const listed = hasList(state);
           if (state.ended && running) {
             // The next turn began before its event was read.

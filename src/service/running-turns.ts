@@ -3,14 +3,15 @@
 // turn runs when it starts again. Session ids and start times only, and never in an item's folder: an agent can write
 // there, and a turn it made up would keep its own saves from landing.
 //
-// The tracker stays the one place that answers: this wraps it, reads the file into it once at start, and writes the file
-// when the set of running turns changes. A turn goes with its finish or fail, or after `ACTIVITY_WORKING_EXPIRY_MS`.
+// A turn read from the file may have been stopped while no service ran, and then no event says so. So only the guard
+// counts it (`forGuard`); what the user is told (Work Status, the chat's marks) waits for an event of that chat. A turn
+// goes with its next event, or after `ACTIVITY_WORKING_EXPIRY_MS`.
 
 import { open } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ACTIVITY_SESSIONS_MAX, ACTIVITY_WORKING_EXPIRY_MS } from '../shared/limits.ts';
-import type { ActivityTracker, Logger } from './context.ts';
+import type { ActivityTracker, Logger, SessionActivity } from './context.ts';
 import { writeFileAtomic } from './paths.ts';
 import { settingsFilePath, type SettingsEnv } from './settings.ts';
 
@@ -59,12 +60,15 @@ const readBounded = async (file: string): Promise<string | null> => {
 };
 
 export type RunningTurns = {
+  /** What events told this service; each one recorded here is kept. */
   activity: ActivityTracker;
+  /** The same, and the turns the last service left running. */
+  forGuard: Pick<ActivityTracker, 'of' | 'working'>;
   /** Settles once what was recorded is on disk (shutdown and tests). */
   idle(): Promise<void>;
 };
 
-/** `inner`, filled with the turns the last service left running. Never throws: without the file it is `inner`. */
+/** `inner` with its running turns kept in the file, and the ones the last service left there. Never throws. */
 export const keepRunningTurns = async (inner: ActivityTracker, options: { file: string; log: Logger; now?: () => number }): Promise<RunningTurns> => {
   const { file, log } = options;
   const now = options.now ?? Date.now;
@@ -74,12 +78,19 @@ export const keepRunningTurns = async (inner: ActivityTracker, options: { file: 
     warned = true;
     log.warn('running-turns.not-kept', { code: (error as NodeJS.ErrnoException | null)?.code ?? 'error' });
   };
-  const textNow = (): string => `${JSON.stringify({ v: 1, turns: inner.working().map(({ sessionId, at }) => ({ sessionId, at })) })}\n`;
+  /** Turns from the file no event of this service has spoken of yet. */
+  const recalled = new Map<string, SessionActivity>();
+  const recall = (sessionId: string): SessionActivity | null => {
+    const turn = recalled.get(sessionId);
+    return turn === undefined || now() - turn.at > ACTIVITY_WORKING_EXPIRY_MS ? null : turn;
+  };
+  const working = (): readonly SessionActivity[] => [...inner.working(), ...[...recalled.keys()].flatMap((sessionId) => recall(sessionId) ?? [])];
+  const textNow = (): string => `${JSON.stringify({ v: 1, turns: working().map(({ sessionId, at }) => ({ sessionId, at })) })}\n`;
 
   let written = '';
   try {
     written = (await readBounded(file)) ?? textNow();
-    for (const { sessionId, at } of parseRunningTurns(written, now())) inner.record({ sessionId, type: 'turn-started', at, directory: null });
+    for (const { sessionId, at } of parseRunningTurns(written, now())) recalled.set(sessionId, { sessionId, state: 'working', at, directory: null });
   } catch (error) {
     failed(error);
   }
@@ -106,11 +117,13 @@ export const keepRunningTurns = async (inner: ActivityTracker, options: { file: 
     activity: {
       record(event) {
         inner.record(event);
+        recalled.delete(event.sessionId);
         if (!busy) current = write();
       },
       of: (sessionId) => inner.of(sessionId),
       working: () => inner.working(),
     },
+    forGuard: { of: (sessionId) => inner.of(sessionId) ?? recall(sessionId), working },
     idle: async () => {
       while (busy) await current;
     },

@@ -187,7 +187,7 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   ensureBuildTickets(ctx);
 
   // Before the watcher: an agent's save is settled against the user's edits before anyone hears of it (phase-5-watch.md, part 5).
-  const guard = ensureGuard(ctx);
+  const guard = ensureGuard(ctx, { activity: turns.forGuard });
   ctx.guard = guard;
   const watcher = startWatcher({ settings, hub, log, selfWrites, settle: (slug, files) => guard.settle(slug, files), ...options.watch });
   ctx.onDispose(() => watcher.stop());

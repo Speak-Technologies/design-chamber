@@ -11,7 +11,8 @@
 //   - `seenTables`: an inserted row that is in their table already is never inserted again. Rows and columns can't be told
 //     from each other by id, so a table whose shape fits neither the user's nor the one before is `lost`, never guessed.
 //   - `learn` (in `fold`): what the agent added this turn and the user then changed joins `base`, so its removal reads
-//     as a removal.
+//     as a removal. Inside something the user added it joins the held changes, right after that.
+//   - `seenMoves`: a note that is on the page the user moved it to already is not moved again.
 
 import { invertDiff, quoteText } from '../../shared/board/diff.ts';
 import { applyOps, createApplier, findTopic, itemKey, jsonEqual, opEntities, topicIds } from '../../shared/board/ops.ts';
@@ -176,14 +177,14 @@ const needs = (op: BoardOp): string[] => {
   }
 };
 
-/** `base` with what the agent added since and this edit changes, as it was when the user changed it. */
-const learn = (base: BoardFile, held: readonly BoardOp[], next: BoardEdit): BoardFile => {
+/** `base` with what the agent added since and this edit changes, as it was when the user changed it; `first`: what of it has no place there. */
+const learn = (base: BoardFile, held: readonly BoardOp[], next: BoardEdit): { base: BoardFile; first: BoardOp[] } => {
   const before = next.base;
-  if (before === undefined) return base;
+  if (before === undefined) return { base, first: [] };
   const mine = createApplier(base);
   for (const op of held) mine.apply(op);
   const wanted = new Set(next.ops.flatMap(needs).filter((id) => !mine.taken(id)));
-  if (wanted.size === 0) return base;
+  if (wanted.size === 0) return { base, first: [] };
   const there = indexBoard(before);
   for (const id of [...wanted]) {
     const page = there.items.get(id)?.page;
@@ -192,7 +193,11 @@ const learn = (base: BoardFile, held: readonly BoardOp[], next: BoardEdit): Boar
     for (let at = there.topics.get(id)?.parent ?? null; at !== null && !mine.taken(at); at = there.topics.get(at)?.parent ?? null) wanted.add(at);
   }
   const found = new Set([...wanted].filter((id) => there.items.has(id) || there.pages.has(id) || there.topics.has(id)));
-  return found.size === 0 ? base : applyOps(base, invertDiff(before, base, found)).board;
+  if (found.size === 0) return { base, first: [] };
+  const ops = invertDiff(before, mine.board(), found);
+  const joined = applyOps(base, ops);
+  // Its page or its parent is itself one of the user's held adds: `base` has no place for it, the held changes do.
+  return { base: joined.board, first: joined.skipped.map(({ index }) => ops[index]).filter((op) => op !== undefined) };
 };
 
 // ---- what the agent has already seen ----
@@ -264,6 +269,21 @@ const seenAdds = (base: BoardFile, t: BoardIndex, ops: readonly BoardOp[]): { ba
     out.push(op);
   }
   return { base: at.board(), ops: out };
+};
+
+/**
+ * A move that landed is in their file: the note is on the page the user left it on. Replayed, it would only put the note
+ * on top of that page again, at every save. So the move goes into `base`; an order the user gave the page (`z`) stays.
+ */
+const seenMoves = (base: BoardFile, t: BoardIndex, ops: readonly BoardOp[]): { base: BoardFile; ops: readonly BoardOp[] } => {
+  const last = new Map<string, Extract<BoardOp, { op: 'move-to-page' }>>();
+  for (const op of ops) if (op.op === 'move-to-page') last.set(op.id, op);
+  const landed = [...last.values()].filter((op) => t.items.get(op.id)?.page === op.page);
+  if (landed.length === 0) return { base, ops };
+  const moved = applyOps(base, landed);
+  const still = new Set(moved.skipped.map(({ index }) => landed[index]?.id));
+  const done = new Set<string>(landed.map((op) => op.id).filter((id) => !still.has(id)));
+  return { base: moved.board, ops: ops.filter((op) => op.op !== 'move-to-page' || !done.has(op.id)) };
 };
 
 const shapeOf = (item: unknown): string => {
@@ -419,7 +439,8 @@ const apply = (text: string, held: readonly BoardEdit[]): GuardApply<BoardEdit> 
   const theirs = parsed.board;
   const t = indexBoard(theirs);
   const adds = seenAdds(base0, t, opsOf(held));
-  const tables = seenTables(adds.base, t, adds.ops);
+  const moves = seenMoves(adds.base, t, adds.ops);
+  const tables = seenTables(moves.base, t, moves.ops);
   const merged = rebase(tables.base, theirs, [{ id: 'held', ops: tables.ops }]);
   const mine = useMineOps(merged.clashes);
   const applied = applyOps(merged.board, mine);
@@ -485,8 +506,8 @@ export const boardAdapter: GuardAdapter<BoardEdit> = {
   fold: (held, next) => {
     const first = held[0];
     if (first?.base === undefined) return next.base === undefined ? [] : [next];
-    const base = learn(first.base, opsOf(held), next);
-    const joined = join(held, next);
+    const { base, first: before } = learn(first.base, opsOf(held), next);
+    const joined = join(held, before.length === 0 ? next : { ...next, ops: [...before, ...next.ops] });
     return joined.map((edit, n) => (n === 0 ? { ...edit, base } : edit));
   },
   drop: (held, count) => {
