@@ -40,6 +40,8 @@ type Rig = {
 const setup = async (t: TestContext, settle?: (rig: () => Rig) => WatcherOptions['settle'], tellsHistory = false): Promise<Rig> => {
   const tmp = await useTmpRoot(t);
   await tmp.writeDesign('art', { 'index.html': '<h1>one</h1>', 'design.json': '{"version":1,"kind":"page","title":"A"}\n', 'DESIGN.md': '# notes' });
+  // A whole millisecond, so a test can set the time back exactly.
+  await utimes(tmp.at('art/index.html'), new Date(), new Date());
   const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
   const hub = createChangeHub(randomUUID());
   const events: ChangeEvent[] = [];
@@ -255,6 +257,7 @@ test('macOS: a save after the watch began is told, also one that leaves the size
   let mark = seqOf(rig);
   await writeFile(file, '<h1>two</h1>');
   await utimes(file, was.atime, was.mtime);
+  assert.equal((await stat(file)).mtimeMs, was.mtimeMs, 'size and time are as the baseline has them');
   rig.fire('art/index.html');
   assert.deepEqual((await rig.settle(mark)).map((event) => event.files), [['index.html']]);
   mark = seqOf(rig);
