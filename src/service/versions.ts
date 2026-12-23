@@ -860,6 +860,8 @@ export type SnapshotOptions = {
   label?: string;
   /** Tracked files kept with these bytes instead of the disk's: what the user saved and someone has written over since. */
   instead?: ReadonlyMap<string, Buffer>;
+  /** A version that can't be kept (the folder is too large) throws instead of answering null. */
+  required?: boolean;
 };
 
 /**
@@ -1173,7 +1175,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
   const snapshotNow = async (
     slug: string,
     reason: VersionReason,
-    options: SnapshotOptions & { keep?: string; required?: boolean },
+    options: SnapshotOptions & { keep?: string },
   ): Promise<VersionEntry | null> => {
     const designDir = await target.dir(slug);
     // Before any object is written: a newer build's index, a read error or a link out of the

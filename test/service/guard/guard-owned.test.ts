@@ -1,0 +1,214 @@
+// The guard on a canvas's screens and tokens.css and on a data page, on the real composed service (documentation/specs/
+// phase-5-watch.md, C5): the real watcher, the hand-edit routes, the host's turn events. The agent is a plain `writeFile`.
+
+import assert from 'node:assert/strict';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { test, type TestContext } from 'node:test';
+
+import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
+import { composeService } from '../../../src/service/compose.ts';
+import type { Logger } from '../../../src/service/context.ts';
+import { createServiceServer, listenLoopback } from '../../../src/service/http.ts';
+import type { EditResponse, KeptResponse } from '../../../src/shared/api.ts';
+import type { ChangeEvent } from '../../../src/shared/types.ts';
+import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
+import { sha256 } from '../whiteboard/board-fixtures.ts';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
+const TOKEN = 'guard-owned-token-0001';
+const CHAT = 'ses_guard_owned_0001';
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+const until = async (what: string, done: () => boolean | Promise<boolean>): Promise<void> => {
+  for (let waited = 0; waited < 8000; waited += 20) {
+    if (await done()) return;
+    await sleep(20);
+  }
+  assert.fail(`never happened: ${what}`);
+};
+
+const HOME = '\ufeff<!doctype html>\r\n<html>\r\n<head><link rel="stylesheet" href="../tokens.css"></head>\r\n<body>\r\n  <h1>Fish &amp; chips</h1>\r\n  <p>Open on Friday</p>\r\n</body>\r\n</html>\r\n';
+const TOKENS = ':root {\n  --radius: 4px;\n  --gap: 8px;\n}\n';
+const chart = (id: string, title: string) => ({ id, kind: 'bar', title, summary: 'What it shows', dataset: 'sales', x: { column: 'region' }, y: [{ measure: { expr: 'sum(amount)' } }] });
+const dataOf = (...parts: object[]): string => `${JSON.stringify({ schema: 'design-chamber/data@1', datasets: [{ id: 'sales', title: 'Sales', columns: [{ name: 'region', type: 'text' }, { name: 'amount', type: 'number' }], source: { kind: 'file', path: 'sources/sales.csv' } }], parts }, null, 2)}\n`;
+const DATA = dataOf(chart('one', 'First'), chart('two', 'Second'));
+
+const scratch = async (t: TestContext): Promise<TmpRoot> => {
+  const tmp = await useTmpRoot(t, 'dc-guard-owned-');
+  await mkdir(tmp.at('designs/shop/screens'), { recursive: true });
+  await mkdir(tmp.at('designs/numbers/sources'), { recursive: true });
+  await tmp.write('settings.json', { version: 1, root: tmp.at('designs') });
+  await tmp.write('designs/shop/design.json', {
+    schema: 'design-chamber/design@1',
+    kind: 'canvas',
+    title: 'Shop',
+    sessionId: CHAT,
+    screens: [{ id: 'home', title: 'Home', file: 'screens/home.html' }, { id: 'about', title: 'About', file: 'screens/about.html' }],
+    tweaks: [{ kind: 'number', var: '--radius', label: 'Corners', min: 0, max: 40, step: 1, unit: 'px' }],
+  });
+  await writeFile(tmp.at('designs/shop/screens/home.html'), HOME);
+  await writeFile(tmp.at('designs/shop/screens/about.html'), HOME);
+  await writeFile(tmp.at('designs/shop/tokens.css'), TOKENS);
+  await tmp.write('designs/numbers/artifact.json', { schema: 'design-chamber/artifact@1', type: 'data', title: 'Numbers' });
+  await writeFile(tmp.at('designs/numbers/data.json'), DATA);
+  await writeFile(tmp.at('designs/numbers/sources/sales.csv'), 'region,amount\nNorth,1\nSouth,2\n');
+  return tmp;
+};
+
+const start = async (t: TestContext, tmp: TmpRoot) => {
+  const logs: string[] = [];
+  const push = (event: string, fields?: unknown): void => void logs.push(JSON.stringify({ event, fields }));
+  const log: Logger = { info: push, warn: push, error: push };
+  const service = await composeService({ token: TOKEN, log, packageRoot: REPO_ROOT, version: '0.0.0-test', env: { DC_SETTINGS_PATH: tmp.at('settings.json') }, homeDir: tmp.at('home'), watch: { debounceMs: 40, pollMs: 300 } });
+  const events: ChangeEvent[] = [];
+  service.ctx.hub.subscribe((event) => void events.push(event));
+  const server = createServiceServer(service.router);
+  await listenLoopback(server, 0);
+  let closed = false;
+  const stop = async (): Promise<void> => {
+    if (closed) return;
+    closed = true;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await service.dispose();
+  };
+  t.after(stop);
+  const { port } = server.address() as AddressInfo;
+  const call = async <T>(method: string, route: string, body?: unknown): Promise<T> => {
+    const answer = await fetch(`http://127.0.0.1:${port}${route}`, { method, headers: { authorization: `Bearer ${TOKEN}`, connection: 'close' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    const json: unknown = await answer.json();
+    assert.equal(answer.status, 200, `${route} ${JSON.stringify(json)}`);
+    return json as T;
+  };
+  const at = (rel: string): string => tmp.at(`designs/${rel}`);
+  const text = (rel: string): Promise<string> => readFile(at(rel), 'utf8');
+  await ensureArtifactStore(service.ctx).patch('numbers', { sessionId: CHAT });
+  await until('the chat is known', () => service.ctx.designIndex.bySession(CHAT).length > 1);
+  // The watcher's baseline: a write before it would be part of what was always there.
+  await sleep(150);
+  return {
+    logs,
+    stop,
+    call,
+    text,
+    path: at,
+    turn: async (type: 'turn-started' | 'turn-finished') => {
+      await call('POST', '/session-events', { v: 1, requestId: 'r', event: { id: 'e', type, at: Date.now(), session: { id: CHAT, parentId: null }, project: { directory: null }, linked: [] } });
+      await until(type, () => service.ctx.activity.of(CHAT)?.state === (type === 'turn-started' ? 'working' : 'done'));
+    },
+    /** The agent's save, and what the first event about it finds. */
+    agent: async (rel: string, bytes: string): Promise<string> => {
+      const [slug = '', ...file] = rel.split('/');
+      const before = events.length;
+      await writeFile(at(rel), bytes);
+      await until(`the event of ${rel}`, () => events.slice(before).some((event) => event.kind === 'files' && event.slug === slug && event.origin !== 'user' && event.files?.includes(file.join('/')) === true));
+      return text(rel);
+    },
+    words: async (screen: string, tag: string, before: string, after: string) =>
+      call<EditResponse>('POST', '/designs/shop/edits', { op: 'text', screen, base: sha256(await readFile(at(`shop/screens/${screen}.html`))), target: { tag, id: null, text: before, sameIndex: 0, sameCount: 1 }, before, after }),
+    kept: (slug: string) => call<KeptResponse>('GET', `/designs/${slug}/kept`),
+    versions: async (slug: string, rel: string): Promise<string[]> => {
+      const index = JSON.parse(await text(`${slug}/.versions/index.json`)) as { versions: { files: Record<string, string> }[] };
+      return Promise.all(index.versions.flatMap(({ files }) => (files[rel] === undefined ? [] : [text(`${slug}/.versions/objects/${files[rel].slice(0, 2)}/${files[rel]}`)])));
+    },
+  };
+};
+
+test("a screen and tokens.css rewritten from the old copy keep the user's words and value, byte for byte the agent's elsewhere", { timeout: 40_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  await rig.words('home', 'h1', 'Fish & chips', 'Fish & peas <today>');
+  await rig.call('POST', '/designs/shop/edits', { op: 'tokens', base: sha256(TOKENS), values: [{ var: '--radius', value: 12 }] });
+  const theirs = HOME.replace('Open on Friday', 'Open on Monday').replace('</body>', '  <footer>New</footer>\r\n</body>');
+  assert.equal(await rig.agent('shop/screens/home.html', theirs), theirs.replace('Fish &amp; chips', 'Fish &amp; peas &lt;today&gt;'), 'the first event already finds it');
+  assert.equal(await rig.agent('shop/tokens.css', TOKENS.replace('--gap: 8px', '--gap: 10px')), ':root {\n  --radius: 12px;\n  --gap: 10px;\n}\n');
+  const { entries } = await rig.kept('shop');
+  assert.deepEqual(entries.map((entry) => [entry.state, entry.what.kind, entry.what.where, entry.what.words, entry.canUseAgents]).sort(), [['kept', 'text', 'Home', 'Fish & peas <today>', true], ['kept', 'token', 'tokens.css', '12px', true]]);
+  assert.ok(!rig.logs.some((line) => line.includes('peas')), 'no words in a log line');
+
+  const one = entries.find((entry) => entry.what.kind === 'text');
+  await rig.call('POST', '/designs/shop/kept', { id: one?.id, action: 'use-agents' });
+  assert.equal(await rig.text('shop/screens/home.html'), theirs);
+  assert.match(await rig.text('shop/.chamber/edits.json'), /"kind":\s*"text"[^}]*"before":\s*"[^"]*peas/);
+});
+
+test("an Undo is kept as the user's last word, and after the turn the agent's save wins", { timeout: 40_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  const { edit } = await rig.words('home', 'p', 'Open on Friday', 'Closed on Friday');
+  const read = await rig.text('shop/screens/home.html');
+  await rig.call('POST', `/designs/shop/edits/${edit.id}/undo`, {});
+  assert.equal(await rig.agent('shop/screens/home.html', read.replace('Fish', 'Cod')), HOME.replace('Fish', 'Cod'));
+  await rig.turn('turn-finished');
+  await until('nothing is held', async () => (await rig.text('shop/.chamber/held.json')).includes('"held":{}'));
+  assert.equal(await rig.agent('shop/screens/home.html', read), read);
+});
+
+test("the agent's own new words stay; the user's go to Versions and are listed", { timeout: 40_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  await rig.words('home', 'h1', 'Fish & chips', 'Mine alone');
+  const theirs = HOME.replace('Fish &amp; chips', 'Pie');
+  assert.equal(await rig.agent('shop/screens/home.html', theirs), theirs);
+  assert.deepEqual((await rig.kept('shop')).entries.map((entry) => [entry.state, entry.what.words]), [['lost', 'Mine alone']]);
+  assert.ok((await rig.versions('shop', 'screens/home.html')).some((one) => one.includes('Mine alone')));
+});
+
+test('a service that stopped in the middle of a turn still knows: the words come back, or go to Versions', { timeout: 60_000 }, async (t) => {
+  const tmp = await scratch(t);
+  const first = await start(t, tmp);
+  await first.turn('turn-started');
+  await first.words('home', 'h1', 'Fish & chips', 'Mine at home');
+  await first.words('about', 'h1', 'Fish & chips', 'Mine about');
+  await first.stop();
+  const rig = await start(t, tmp);
+  await rig.turn('turn-started').catch(() => undefined);
+  const about = HOME.replace('Fish &amp; chips', 'Pie');
+  await rig.agent('shop/screens/about.html', about);
+  await rig.agent('shop/screens/home.html', HOME);
+  const [home, kept] = [await rig.text('shop/screens/home.html'), await rig.versions('shop', 'screens/home.html')];
+  assert.ok(home.includes('Mine at home') || kept.some((one) => one.includes('Mine at home')));
+  assert.equal(await rig.text('shop/screens/about.html'), about);
+  assert.ok((await rig.versions('shop', 'screens/about.html')).some((one) => one.includes('Mine about')));
+  assert.ok((await rig.kept('shop')).entries.some((entry) => entry.state === 'lost' && entry.what.words === 'Mine about'));
+});
+
+test("a data page rewritten from the old copy keeps the user's title and hidden part, and Use the agent's gives one back", { timeout: 40_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  await rig.call('POST', '/data/numbers/edits', { baseSha: sha256(DATA), ops: [{ op: 'set-text', part: 'one', field: 'title', value: 'Mine' }, { op: 'hide', part: 'two', hidden: true }] });
+  const after = JSON.parse(await rig.agent('numbers/data.json', dataOf(chart('one', 'First'), chart('two', 'Second'), chart('three', 'Third')))) as { parts: { title: string; hidden?: boolean }[] };
+  assert.deepEqual(after.parts.map((part) => [part.title, part.hidden]), [['Mine', undefined], ['Second', true], ['Third', undefined]]);
+  const { entries } = await rig.kept('numbers');
+  assert.deepEqual(entries.map((entry) => [entry.state, entry.what.kind, entry.what.words]).sort(), [['kept', 'part', 'Second'], ['kept', 'text', 'Mine']]);
+  await rig.call('POST', '/designs/numbers/kept', { id: entries.find((entry) => entry.what.words === 'Mine')?.id, action: 'use-agents' });
+  assert.match(await rig.text('numbers/data.json'), /"First"/);
+  assert.match(await rig.text('numbers/.chamber/edits.json'), /data-text/);
+});
+
+test('a screen moved to the trash is no longer held', { timeout: 40_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  await rig.words('home', 'h1', 'Fish & chips', 'Mine for a while');
+  const { stamps } = await rig.words('home', 'p', 'Open on Friday', 'And this');
+  assert.ok(stamps.file !== undefined);
+  const design = await rig.call<{ screensStamp: string }>('GET', '/designs/shop');
+  const info = await stat(rig.path('shop/screens/home.html'));
+  await rig.call('POST', '/designs/shop/edits', { op: 'trash-screen', screens: design.screensStamp, id: 'home', file: { size: info.size, mtime: info.mtime.toISOString() } });
+  assert.doesNotMatch(await rig.text('shop/.chamber/held.json').catch(() => ''), /Mine for a while/);
+  assert.equal(await rig.agent('shop/screens/home.html', HOME), HOME);
+});
+
+test('a title the agent saved over twice: the line has the last words the user typed there', { timeout: 40_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  const title = async (value: string): Promise<unknown> => rig.call('POST', '/data/numbers/edits', { baseSha: sha256(await rig.text('numbers/data.json')), ops: [{ op: 'set-text', part: 'one', field: 'title', value }] });
+  const lost = async (): Promise<string[]> => (await rig.kept('numbers')).entries.map((entry) => `${entry.state} ${entry.what.words}`);
+  await title('Mine');
+  await rig.agent('numbers/data.json', dataOf(chart('one', 'Agent'), chart('two', 'Second')));
+  assert.deepEqual(await lost(), ['lost Mine']);
+  await title('Mine again');
+  await rig.agent('numbers/data.json', dataOf(chart('one', 'Agent once more'), chart('two', 'Second')));
+  assert.deepEqual(await lost(), ['lost Mine again']);
+  assert.ok((await rig.versions('numbers', 'data.json')).some((one) => one.includes('Mine again')));
+});

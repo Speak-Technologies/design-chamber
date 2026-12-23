@@ -18,7 +18,8 @@ import { EDIT_ID_PATTERN, GUARD_HELD_BYTES_MAX, GUARD_HELD_EDITS_MAX, GUARD_PUT_
 import type { JsonObject, JsonValue, KeptEntry } from '../../shared/types.ts';
 import { chamberFolderOf, ensureChamberFolder, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { readBoardFile } from '../whiteboard/board-store.ts';
-import type { GuardAdapter, HeldEdit } from './board-adapter.ts';
+import type { GuardAdapter, GuardApply, HeldEdit } from './board-adapter.ts';
+import type { OwnedAdapter } from './owned.ts';
 
 export const HELD_FILE = 'held.json';
 const BLOB_PATTERN = /^held-[0-9a-f]{16}\.json$/;
@@ -28,7 +29,9 @@ const KEY_MAX = 256;
 const COUNT_MAX = 1_000_000;
 
 /** An adapter whose edits are only ever handed back to it. */
-export type AnyAdapter = GuardAdapter<HeldEdit>;
+export type AnyAdapter = Omit<GuardAdapter<HeldEdit>, 'apply'> & {
+  apply: (theirs: string, held: readonly HeldEdit[]) => GuardApply & Partial<Pick<ReturnType<OwnedAdapter<HeldEdit>['apply']>, 'met' | 'held' | 'unread'>>;
+} & Partial<Pick<OwnedAdapter<HeldEdit>, 'owed' | 'paid'>>;
 
 /** One line of the list, with what "Use the agent's" needs. */
 export type StoredEntry = { id: string; at: number; state: KeptEntry['state']; what: KeptEntry['what']; file: string; key: string; undo: JsonValue | null };
