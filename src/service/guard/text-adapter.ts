@@ -14,7 +14,7 @@ import { ENTRY_FILE } from '../../shared/design-json.ts';
 import { EDIT_ID_PATTERN, SCREEN_ID_PATTERN, SOURCE_TEXT_MAX } from '../../shared/limits.ts';
 import { decodeTextHead } from '../../shared/source-edit.ts';
 import type { JsonValue, KeptEntry } from '../../shared/types.ts';
-import { marksOf, nearOf, placeOf, standsAfter, stillTrue, twinNames, workOfPass, type Found, type Holding, type Mark, type Place, type Work } from '../../shared/watch/place-splice.ts';
+import { marksOf, nearOf, placeOf, standsAfter, stillTrue, twinNames, workOfPass, RUN, type Found, type Holding, type Mark, type Place, type Run, type Work } from '../../shared/watch/place-splice.ts';
 import type { KeptDraft } from './board-adapter.ts';
 import { addFile, asJson, filesBlob, isObj, owed, ownedSha, readFiles, withFiles, type Owned, type OwnedAdapter, type OwnedApply } from './owned.ts';
 
@@ -351,10 +351,12 @@ const isShort = (value: unknown): value is string => typeof value === 'string' &
 const isShortList = (value: unknown, max = 200): value is string[] => Array.isArray(value) && value.length <= max && value.every(isShort);
 const readParts = (value: unknown, own = 1): (string | null | string[])[] | null =>
   Array.isArray(value) && value.length <= 200 && value.filter((one) => one === null).length === own && value.every((one) => one === null || isShort(one) || isShortList(one)) ? (value as (string | null | string[])[]) : null; // Safe: just checked.
+const readRun = (value: unknown): Run | null =>
+  Array.isArray(value) && value.length === 2 && value.every((side) => Array.isArray(side) && side.length <= RUN && side.every((one) => isShortList(one))) ? (value as Run) : null; // Safe: just checked.
 const readMark = (value: unknown): Mark | null => {
   if (!isObj(value)) return null;
   const parts = readParts(value.parts);
-  if (value.by === 'block') return isShort(value.in) && isShortList(value.signs) && isShortList(value.olds) && parts !== null ? { by: 'block', in: value.in, parts, signs: value.signs, olds: value.olds, alone: value.alone === true, prev: readParts(value.prev, 0), next: readParts(value.next, 0), row: readParts(value.row, 0) } : null;
+  if (value.by === 'block') return isShort(value.in) && isShortList(value.signs) && isShortList(value.olds) && parts !== null ? { by: 'block', in: value.in, parts, signs: value.signs, olds: value.olds, alone: value.alone === true, prev: readParts(value.prev, 0), next: readParts(value.next, 0), row: readParts(value.row, 0), run: readRun(value.run) } : null;
   if (value.by === 'home') {
     const [first, last] = Array.isArray(value.nth) ? (value.nth as unknown[]) : [];
     return isShort(value.name) && isShortList(value.signs) && value.signs.length > 0 && parts !== null && Number.isSafeInteger(first) && Number.isSafeInteger(last) && Array.isArray(value.beside) && value.beside.length === 2 ? { by: 'home', name: value.name, signs: value.signs, beside: value.beside.map((one) => readParts(one, 0)), parts, nth: [Number(first), Number(last)], prev: readParts(value.prev, 0), next: readParts(value.next, 0) } : null;

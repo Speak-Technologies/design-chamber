@@ -273,7 +273,9 @@ same everywhere. A value belongs to a block: the smallest part of the page aroun
 - **A rule is its selector.** The one rule with that selector in its scope (its media block) is the user's rule, whatever changed in it or beside it, and the
   value is found by its property.
 - **The block stands there once, the same but for what the user holds.** With an id of its own, or as the only one of its tag in the body, it needs no more.
-  One of several cards also needs two texts or attributes that no other has and the user didn't type, or one of those with everything in the same parent unchanged.
+  One of several cards also needs two texts or attributes that no other has and the user didn't type, or one of those with everything in the same parent unchanged. In a
+  long list or table one is also enough when the eight rows before it and the eight after it (or the end of the list) are the ones it stood between, whole, and at
+  least eight of them differ.
 - **The agent changed the block, but its home is there:** the nearest part around the value with a name of its own (a tag with a class or an id, or the only one of
   its tag, such as `nav`). More than half of its other texts and attributes still stand, and a part next to it is the same; with exactly half, both are. In it the
   smallest element with the value fits one place, and is the same one of its kind from either end, or beside one it was beside.

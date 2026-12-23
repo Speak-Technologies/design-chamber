@@ -21,13 +21,13 @@ const css = (ms: M[], pad: string) => ms.map((m) => `.${m.v.sel} {\n${pad}color:
 const CRE = /\{\s*color: ([^;]*);\s*background: ([^;]*);\s*padding: ([^;]*);/gd;
 const cells = (text: string, re: RegExp) => [...text.matchAll(re)].map((m) => (m.indices ?? []).slice(1).map(([s, e]) => ({ s, e, value: text.slice(s, e) })));
 const POOL = ['pricing.html', 'var(--brand)', 'Free shipping', 'red', '#', 'Same words here.'];
-type Kind = 'cards' | 'parts' | 'rules';
+type Kind = 'cards' | 'lists' | 'parts' | 'rules';
 const play = (seed: number, kind: Kind, usePool: boolean) => {
   const r = randomOf(seed); const below = (n: number) => Math.floor(r() * n); let n = 0;
-  const ad = kind === 'rules' ? cssAdapter : htmlAdapter; const [fields, re, draw] = { cards: [F, HRE, html] as const, parts: [N, NRE, parts] as const, rules: [C, CRE, css] as const }[kind];
+  const ad = kind === 'rules' ? cssAdapter : htmlAdapter; const [fields, re, draw] = { cards: [F, HRE, html] as const, lists: [F, HRE, html] as const, parts: [N, NRE, parts] as const, rules: [C, CRE, css] as const }[kind];
   const word = (w: string) => (usePool && r() < 0.4 ? POOL[below(POOL.length)]! : `${w}${(n += 1)} text`);
   let keyN = 0; const mk = (): M => ({ key: `k${(keyN += 1)}`, v: kind === 'rules' ? { sel: r() < 0.3 ? 'card' : `c${keyN}`, a: 'red', b: '#fff', c: '0' } : kind === 'parts' ? { sel: r() < 0.3 ? 'card' : `c${keyN}`, title: `Plan ${keyN}`, body: `About ${keyN}.`, note: r() < 0.5 ? 'Same words here.' : `Note ${keyN}.`, href: '#' } : { color: 'red', title: `Plan ${keyN}`, body: 'Same words here.', href: '#' } });
-  let ms = [mk(), mk(), mk(), mk()]; let pad = '  '; let text = draw(ms, pad); let held: TextEdit[] = [];
+  let ms = Array.from({ length: kind === 'lists' ? 20 : 4 }, mk); let pad = '  '; let text = draw(ms, pad); let held: TextEdit[] = [];
   const copies: { ms: M[]; pad: string }[] = [{ ms: structuredClone(ms), pad }];
   const wants = new Map<string, { mine: string; past: Set<string>; at: number; file?: string }>(); /** What the user typed in the very element, whatever took its name since. */
   const typed = new Map<string, { mine: string; past: Set<string> }>();
@@ -62,7 +62,9 @@ const play = (seed: number, kind: Kind, usePool: boolean) => {
       if (r() < 0.5) copies.push({ ms: structuredClone(ms), pad });
     } else {
       const from = structuredClone(r() < 0.4 ? { ms, pad } : copies[below(copies.length)]!); const a = from.ms; let p = from.pad;
-      for (let k = below(4); k >= 0; k -= 1) {
+      for (let k = below(kind === 'lists' ? 2 : 4); k >= 0; k -= 1) {
+        // In a long list: another row where one stood, which is gone or at the end now.
+        if (kind === 'lists' && a.length > 0 && r() < 0.3) { const m = mk(); if (r() < 0.7) m.v[fields[below(fields.length)]!] = word('A'); const [gone] = a.splice(below(a.length), 1, m); if (gone !== undefined && r() < 0.5) a.push(gone); continue; }
         const roll = below(7), at = below(a.length || 1);
         if (roll < 2 || !a.length) { const m = mk(); m.v[fields[below(fields.length)]!] = word('A'); a.splice(below(a.length + 1), 0, m); }
         else if (roll === 2) a.splice(at, 1); else if (roll === 3) a.push(...a.splice(at, 1)); else if (roll === 4) p = p === '  ' ? '\t' : '  ';
@@ -90,8 +92,8 @@ const play = (seed: number, kind: Kind, usePool: boolean) => {
 };
 const SEEDS = Number(process.env.DC_GUARD_SEEDS ?? 1500);
 const FROM = Number(process.env.DC_GUARD_FROM ?? 1);
-const NAMES = { cards: 'cards', parts: 'parts with a class of their own', rules: 'rules' } as const;
-for (const kind of ['cards', 'parts', 'rules'] as const)
+const NAMES = { cards: 'cards', lists: 'twenty cards', parts: 'parts with a class of their own', rules: 'rules' } as const;
+for (const kind of ['cards', 'lists', 'parts', 'rules'] as const)
   for (const pool of [false, true])
     test(`${NAMES[kind]}${pool ? ', the same few words on both sides' : ''}: never the wrong one, never unsaid`, { timeout: 900_000 }, () => {
       const sum = { silent: 0, wrong: 0, agentLost: 0, put: 0, lost: 0 };
@@ -104,6 +106,6 @@ for (const kind of ['cards', 'parts', 'rules'] as const)
       faults.sort((a, b) => a.length - b.length);
       assert.equal(faults.length, 0, `${JSON.stringify(sum)}\n${faults[0]}`);
       // Cards told apart by one word only are the least sure: 0.44 a history. Parts and rules: 3.5.
-      assert.ok(sum.put > ((SEEDS - FROM) * (kind === 'cards' ? 1 : 8)) / 4, `it still puts values back: ${JSON.stringify(sum)}`);
+      assert.ok(sum.put > ((SEEDS - FROM) * (kind === 'cards' || kind === 'lists' ? 1 : 8)) / 4, `it still puts values back: ${JSON.stringify(sum)}`);
       if (process.env.DC_GUARD_SEEDS !== undefined) console.error(JSON.stringify(sum));
     });

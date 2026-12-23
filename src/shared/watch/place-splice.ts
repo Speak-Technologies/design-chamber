@@ -6,7 +6,8 @@
 //   - the whole block stands there once, and stood once in the file it was taken from: the same tags, attributes and
 //     texts, with any spacing, where a value the user holds may be any text it has had. A card, one of several of its
 //     kind, also needs texts or attributes no other has, in both files, that the user didn't type, and nothing they typed
-//     in it may stand in another: two of those, or one with all that stands beside it whole; or
+//     in it may stand in another: two of those, or one with all that stands beside it whole (in a long
+//     list, the eight before it and the eight after it); or
 //   - the agent changed something else in the block, three of its other texts still stand in one block of that kind and
 //     nowhere else, and the block's own part with the value in it stands there once, whole; or
 //   - the agent changed what is around it, but the nearest part of the page with a name of its own (a tag with a class or
@@ -26,8 +27,10 @@ export type Place = { start: number; end: number };
 export type Holding = Place & { known: readonly string[] };
 /** A stretch of source: what is written as such, null for the value itself, or the texts another held value has had (the user's last). */
 type Part = string | null | string[];
+/** What stands before and after a row, nearest first: the stamp of each one's source, one for each text the held values in it have had. */
+export type Run = [string[][], string[][]];
 export type Mark =
-  | { by: 'block'; in: string; parts: Part[]; signs: string[]; olds: string[]; alone: boolean; prev: Part[] | null; next: Part[] | null; row?: Part[] | null }
+  | { by: 'block'; in: string; parts: Part[]; signs: string[]; olds: string[]; alone: boolean; prev: Part[] | null; next: Part[] | null; row?: Part[] | null; run?: Run | null }
   | { by: 'home'; name: string; signs: string[]; beside: (Part[] | null)[]; parts: Part[]; nth: [number, number]; prev: Part[] | null; next: Part[] | null }
   | { by: 'texts'; tag: string; texts: string[]; parts: Part[] }
   | { by: 'name'; in: string; selector: string; prop: string };
@@ -44,6 +47,8 @@ const NAME_CHARS_MAX = 300;
 /** The names that stand twice in one file; past it none is believed. */
 const TWINS_MAX = 1_000;
 const ALL_TWINS = '*';
+/** The rows on each side that say a row of a long list is the same one, and how many different ones there are at least. */
+export const RUN = 8;
 const TEXTS_KEPT = 24;
 const TEXT_CHARS_MAX = 200;
 /** Characters compared for one file, so a held.json someone else wrote can't keep the service busy. */
@@ -155,6 +160,54 @@ const standing = (text: string, blocks: readonly Block[], scope: string | null, 
   return found;
 };
 
+/** The source of a block with every text its held values (in order) have had; null when those are too many. */
+const variantsOf = (text: string, block: Block, held: readonly Holding[]): string[] | null => {
+  let texts = [''];
+  let at = block.start;
+  for (const one of held.filter((other) => within(other, block))) {
+    if (one.start < at || texts.length * one.known.length > 64) return null;
+    texts = texts.flatMap((head) => one.known.map((words) => head + text.slice(at, one.start) + words));
+    at = one.end;
+  }
+  return texts.map((head) => head + text.slice(at, block.end));
+};
+/** A short stamp of a source, any run of spaces the same as any other (two 32-bit FNV-1a hashes). */
+const stampOf = (source: string): string => {
+  const words = source.replace(/\s+/g, ' ');
+  let [a, b] = [0x811c9dc5, 0x1000193];
+  for (let n = 0; n < words.length; n += 1) {
+    a = Math.imul(a ^ words.charCodeAt(n), 0x1000193);
+    b = Math.imul(b ^ words.charCodeAt(n), 0x5bd1e995) ^ (b >>> 15);
+  }
+  return `${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
+};
+const besideOf = (block: Block, side: 'prev' | 'next'): Block[] => {
+  const out: Block[] = [];
+  for (let one = block[side]; one !== null && out.length < RUN; one = one[side]) out.push(one);
+  return out;
+};
+/** The rows around a row; null when there are too few, or one can't be told by its source. */
+const runOf = (text: string, block: Block, held: readonly Holding[]): Run | null => {
+  const rows = [besideOf(block, 'prev'), besideOf(block, 'next')] as const;
+  if (rows[0].length + rows[1].length < RUN) return null;
+  const [before, after] = rows.map((side) => side.map((one) => (one.end - one.start > BLOCK_CHARS_MAX ? null : (variantsOf(text, one, held)?.map(stampOf) ?? null))));
+  const isWhole = (side: (string[] | null)[] | undefined): side is string[][] => side !== undefined && side.every((one) => one !== null);
+  return isWhole(before) && isWhole(after) ? [before, after] : null;
+};
+/** Every row of the run stands where it stood, up to the end of the list, and enough of them differ from each other. */
+const isRun = (text: string, block: Block, run: Run, work: Work): boolean => {
+  const seen = new Set<string>();
+  const isSide = (rows: readonly Block[], was: readonly string[][]): boolean =>
+    rows.length === was.length &&
+    rows.every((one, n) => {
+      if (one.end - one.start > 2 * BLOCK_CHARS_MAX || (work.left -= one.end - one.start) < 0) return false;
+      const stamp = stampOf(text.slice(one.start, one.end));
+      seen.add(stamp);
+      return was[n]?.includes(stamp) === true;
+    });
+  return isSide(besideOf(block, 'prev'), run[0]) && isSide(besideOf(block, 'next'), run[1]) && seen.size >= RUN;
+};
+
 /** Whether anything but the value's own block could be taken for it, now or when a held value goes back to an older text. */
 const hasTwin = (text: string, blocks: readonly Block[], scope: string | null, parts: readonly Part[], value: Holding, others: readonly Holding[], work: Work): boolean => {
   const known = longestFirst(value.known);
@@ -169,17 +222,7 @@ const hasTwin = (text: string, blocks: readonly Block[], scope: string | null, p
       else high = half;
     }
     if ((held[low]?.start ?? Infinity) > block.end) return readParts(text, block.start, block.end, parts, known, work) !== null;
-    let texts = [''];
-    let at = block.start;
-    for (const one of held.filter((other) => within(other, block))) {
-      if (one.start < at || texts.length * one.known.length > 64) return true;
-      texts = texts.flatMap((head) => one.known.map((words) => head + text.slice(at, one.start) + words));
-      at = one.end;
-    }
-    return texts.some((head) => {
-      const whole = head + text.slice(at, block.end);
-      return readParts(whole, 0, whole.length, parts, known, work) !== null;
-    });
+    return variantsOf(text, block, held)?.some((whole) => readParts(whole, 0, whole.length, parts, known, work) !== null) ?? true;
   });
 };
 
@@ -330,7 +373,9 @@ const blockMark = (text: string, block: Block, parts: Part[], value: Holding, ot
   const elsewhere = signsElsewhere(text, block, others);
   const signs = [...new Set(signsOf(text, block, [value, ...others]))].filter((one) => one.length <= TEXT_CHARS_MAX && textCounts(text).get(one) === 1 && !elsewhere.has(one)).slice(0, TEXTS_KEPT);
   const olds = oldsOf(text, block, value, others).filter((one) => !elsewhere.has(one));
-  return { ...head, olds, signs, ...(signs.length > 1 || block.parent === null ? {} : { row: partsOf(text, block.parent, null, [value, ...others]) }) };
+  if (signs.length > 1 || block.parent === null) return { ...head, olds, signs };
+  const held = [value, ...others].sort((a, b) => a.start - b.start);
+  return { ...head, olds, signs, row: partsOf(text, block.parent, null, held), run: runOf(text, block, held) };
 };
 
 /** The names that stand in a copy more than once, with those of the copies before it: from then on they name nothing. */
@@ -448,9 +493,10 @@ const findMark = (text: string, css: boolean, mark: Mark, known: readonly string
     const beside = isSame(text, one.block.prev, mark.prev, work) || isSame(text, one.block.next, mark.next, work);
     if (text.slice(one.start, one.end) === mine) return { ...one, sure, beside };
     if (!sure) return null;
-    // One sign can be chance: then everything in the same parent has to be as it was.
+    // One sign can be chance: then everything in the same parent has to be as it was, or in a long list the rows around it.
     const row = one.block.parent;
-    return signs > 1 || (row !== null && mark.row != null && readParts(text, row.start, row.end, mark.row, [], work) !== null) ? { ...one, sure } : 'maybe';
+    const isRow = (): boolean => row !== null && mark.row != null && readParts(text, row.start, row.end, mark.row, [], work) !== null;
+    return signs > 1 || (mark.run != null && isRun(text, one.block, mark.run, work)) || isRow() ? { ...one, sure } : 'maybe';
   }
   if (mark.by === 'name') {
     const rule = ruleOf(rules, mark.in, mark.selector);
