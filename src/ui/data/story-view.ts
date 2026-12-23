@@ -4,7 +4,7 @@
 // says "3 of 6"; the step on show is the one that holds focus of the eye (the others sit back a little, calmly, over
 // 240 ms). Under reduced motion the steps simply stack, with no snapping, easing or smooth scrolling.
 //
-// A step's own filters are not used (they wait for the filters of Phase 5): every step draws the page's numbers.
+// A step's own filters are not used yet: every step draws the page's numbers, under the filters the user set.
 //
 // The numbers inside a step's words (`{{revenue:money}}`) are worked out by the service, which knows their units: the
 // view asks `stepScript` for the step's read-aloud line and shows its words without the title. A step with no numbers in

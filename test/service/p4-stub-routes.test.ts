@@ -533,7 +533,10 @@ test('data: every P4D path parameter refuses an encoded separator or NUL (traver
   assert.deepEqual(await snapshot(tmp.root), before);
 });
 
-/** The routes WP-D1d built (§4 rows 1 to 10 and 19); test/service/data/routes.test.ts covers what each answers. */
+/**
+ * The routes WP-D1d built (§4 rows 1 to 10 and 19) and WP-D3 built (rows 20 to 22: hand edits, saved rows and their
+ * undo); test/service/data/routes.test.ts and test/service/data/saved.test.ts cover what each answers.
+ */
 const P4D_BUILT: readonly string[] = [
   'GET /data/:slug',
   'POST /data/:slug/query',
@@ -546,12 +549,27 @@ const P4D_BUILT: readonly string[] = [
   'POST /data/:slug/sources/:dataset/remove',
   'POST /data/:slug/sources/undo',
   'PATCH /data/:slug/settings',
+  'POST /data/:slug/edits',
+  'PATCH /data/:slug/saved/:dataset',
+  'POST /data/:slug/saved/:dataset/undo',
+  // Phase 5 T7 (test/service/data/approvals.test.ts).
+  'GET /data/:slug/approvals',
+  'POST /data/:slug/approvals',
+  'DELETE /data/:slug/approvals/:dataset',
+  'POST /data/:slug/refresh',
+  'GET /data/:slug/refresh',
+  'DELETE /data/:slug/refresh/:runId',
+  'POST /data/:slug/refresh/:runId/wait',
+  // Phase 5 T17 (test/service/data/ingest.test.ts).
+  'POST /data/:slug/held/:dataset',
+  // Phase 5 T19 (test/service/data/certified-duplicate.test.ts).
+  'POST /data/:slug/duplicate',
 ];
 
 test('data: with the token, every P4D stub answers 500 "Not built yet." on a data page, a built route answers its own way, and nothing is written', async (t) => {
   const { tmp, call } = await serveData(t, { shipped: true });
   const before = await snapshot(tmp.root);
-  assert.equal(P4D.filter((key) => P4D_BUILT.includes(key)).length, 11);
+  assert.equal(P4D.filter((key) => P4D_BUILT.includes(key)).length, 23);
   for (const key of P4D) {
     const answer = await call(key, dataSample);
     const body = (await answer.json()) as { error?: string; message?: string };

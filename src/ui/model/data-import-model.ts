@@ -5,33 +5,34 @@
 // again when it is added and is the authority. Pure: no DOM.
 
 import { DATA_PREVIEW_BYTES, DATA_PREVIEW_ROWS } from '../../shared/limits.ts';
-import { checkFileBytes, refuseEmpty, shownName, sourceFormat } from '../../shared/data/read/bytes.ts';
+import type { DataPreviewResponse } from '../../shared/api.ts';
+import { checkFileBytes, groupDigits, refuseEmpty, shownName, sourceFormat } from '../../shared/data/read/bytes.ts';
 import { ENCODING_LABEL } from '../../shared/data/read/encoding.ts';
 import { localeDateOrderOf } from '../../shared/data/read/locale-order.ts';
 import type { ColumnHint, DateOrder, DecimalMark, Delimiter, Encoding, ReadRefusal, ReadTable } from '../../shared/data/read/types.ts';
+import { refusedWorkbookName } from '../../shared/data/sniff.ts';
 import type { ColumnType, ReadOptions } from '../../shared/data/types.ts';
 import { curlyApostrophes, plural } from './format.ts';
 
 // ---------------------------------------------------------------- which files
 
-export type ImportFormat = 'delimited' | 'tab' | 'json';
+export type ImportFormat = 'delimited' | 'tab' | 'json' | 'xlsx';
 
-/** XLSX import is a later slice (D10, PR 6): until then the sentence says so plainly and names the way round it. */
-export const XLSX_LATER = 'XLSX files can’t be added yet. Save it as CSV first, then add it.';
-/** Any other kind of file. The readers' own sentence names XLSX, which this build can't read yet. */
-export const OTHER_FORMAT = 'Design Chamber reads CSV, TSV and JSON files. Save it as CSV first, then add it.';
+/** Any other kind of file. */
+export const OTHER_FORMAT = 'Design Chamber reads CSV, TSV, JSON and XLSX files. Save it as CSV or XLSX first, then add it.';
 export const ONE_FILE = 'Add one file at a time.';
-export const FILE_TYPES_LINE = 'CSV, TSV or JSON, up to 50 MB. XLSX can’t be added yet: save it as CSV first.';
+export const FILE_TYPES_LINE = 'CSV, TSV, JSON or XLSX, up to 50 MB.';
 /** The file picker's filter: the kinds the readers take. */
-export const DATA_FILE_ACCEPT = '.csv,.tsv,.json,.txt,text/csv,text/tab-separated-values,application/json,text/plain';
+export const DATA_FILE_ACCEPT = '.csv,.tsv,.json,.txt,.xlsx,text/csv,text/tab-separated-values,application/json,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export type AcceptResult = { ok: true; format: ImportFormat } | { ok: false; message: string };
 
 /** A dropped or chosen file, before a byte of it is read: its kind by name, then its size against that kind's cap. */
 export const acceptDataFile = (name: string, size: number): AcceptResult => {
+  const oldWorkbook = refusedWorkbookName(name);
+  if (oldWorkbook !== null) return { ok: false, message: `${shownName(name)}: ${oldWorkbook}` };
   const format = sourceFormat(name);
   if (!format.ok) return { ok: false, message: `${shownName(name)}: ${OTHER_FORMAT}` };
-  if (format.format === 'xlsx') return { ok: false, message: `${shownName(name)}: ${XLSX_LATER}` };
   const tooBig = checkFileBytes(name, size, format.format);
   if (tooBig !== null) return { ok: false, message: curlyApostrophes(tooBig.message) };
   if (size <= 0) return { ok: false, message: curlyApostrophes(refuseEmpty(name).message) };
@@ -44,6 +45,32 @@ export const pickOneFile = <F>(files: readonly F[]): { kind: 'none' } | { kind: 
   const [first] = files;
   // Safe: the length was checked just above.
   return files.length === 1 ? { kind: 'one', file: first as F } : { kind: 'many', message: ONE_FILE };
+};
+
+/** One sheet the workbook lists: hidden ones are marked, and optional sizes show when the service sends them. */
+export type PreviewSheet = { name: string; hidden: boolean; rows?: number | null; columns?: number | null; estimated?: boolean };
+
+/** A sheet read earlier keeps its counts when the next answer read another and only has this one's claim. */
+export const keepReadSizes = (before: readonly PreviewSheet[], after: readonly PreviewSheet[]): PreviewSheet[] =>
+  after.map((sheet) => (sheet.estimated === true ? (before.find((one) => one.name === sheet.name && one.estimated === false) ?? sheet) : sheet));
+
+/** Visible sheets first, keeping their order; hidden ones after, as the workbook lists them. */
+export const orderedSheets = (sheets: readonly PreviewSheet[]): PreviewSheet[] => [...sheets.filter((sheet) => !sheet.hidden), ...sheets.filter((sheet) => sheet.hidden)];
+
+/** The sheet picked first: the first visible one, or the first sheet when all are hidden. */
+export const firstSheetName = (sheets: readonly PreviewSheet[]): string | null => (sheets.find((sheet) => !sheet.hidden) ?? sheets[0])?.name ?? null;
+
+/** The line under a sheet's name: hidden first, then rows and columns when known. Empty when nothing is known. */
+export const sheetMetaLine = (sheet: PreviewSheet, locale: string): string => {
+  const parts: string[] = [];
+  if (sheet.hidden) parts.push('Hidden');
+  const size = (count: number, one: string, many: string): void => {
+    const about = sheet.estimated !== true ? '' : parts.length === 0 ? 'About ' : 'about ';
+    parts.push(`${about}${count.toLocaleString(locale)} ${count === 1 ? one : many}`);
+  };
+  if (typeof sheet.rows === 'number') size(sheet.rows, 'row', 'rows');
+  if (typeof sheet.columns === 'number') size(sheet.columns, 'column', 'columns');
+  return parts.join(' · ');
 };
 
 /** A name for pasted text: JSON when it opens like JSON, TSV when its first line has tabs and no commas, else CSV. */
@@ -185,10 +212,10 @@ export const previewReader = <P, R>(parse: (read: ReadOptions) => Promise<P>, ty
  * The read options sent with the file when it is added: everything as the preview showed it, so the service reads the
  * file the way the person saw it. JSON has no delimiter, and a file with no slash or dot dates has no date order.
  */
-export const addReadOptions = (table: Pick<ReadTable, 'delimiter' | 'header' | 'encoding' | 'decimal' | 'dateOrder'>): ReadOptions => ({
-  ...(table.delimiter === null ? {} : { delimiter: table.delimiter }),
+export const addReadOptions = (table: Pick<PreviewTable, 'delimiter' | 'header' | 'encoding' | 'decimal' | 'dateOrder'>): ReadOptions => ({
+  ...(table.delimiter === null ? {} : { delimiter: table.delimiter as Delimiter }),
   header: table.header,
-  encoding: table.encoding,
+  encoding: table.encoding as Encoding,
   decimal: table.decimal,
   ...(table.dateOrder === null ? {} : { dateOrder: table.dateOrder }),
 });
@@ -241,6 +268,23 @@ export const HEADER_QUESTION = 'Header looks uncertain. Is the first row the col
 
 // ---------------------------------------------------------------- what the preview shows
 
+/** The fields the preview view reads: the shared table, or the service's answer for one workbook sheet. */
+export type PreviewTable = {
+  encoding: string;
+  encodingNote: string | null;
+  delimiter: string | null;
+  header: boolean;
+  headerSure: boolean;
+  decimal: '.' | ',';
+  dateOrder: DateOrder | null;
+  columns: { name: string; type: ColumnType; bad: number }[];
+  rows: number;
+  raggedRows: number;
+  duplicateNames: string[];
+  preview: string[][];
+  bytes: number;
+};
+
 /** Columns the preview table draws; past it the table says how many more there are (they are all added). */
 export const PREVIEW_COLUMNS_SHOWN = 40;
 const DUPLICATES_NAMED = 3;
@@ -267,12 +311,32 @@ export type PreviewView = {
  * What the preview shows for a read: the columns with their types (the person's picks marked), the first rows as read,
  * and the warnings in plain sentences. `complete`: the rows read are the whole file, not just its head.
  */
-export const previewView = (table: ReadTable, choices: ImportChoices, input: { format: ImportFormat; complete: boolean }): PreviewView => {
+export const previewView = (
+  table: PreviewTable,
+  choices: ImportChoices,
+  input: { format: ImportFormat; complete: boolean; sheetRows?: number | null },
+): PreviewView => {
   const columns = table.columns.slice(0, PREVIEW_COLUMNS_SHOWN).map((column, index) => ({ index, name: column.name, type: column.type, picked: Object.hasOwn(choices.types, column.name), bad: column.bad }));
   const shown = Math.min(DATA_PREVIEW_ROWS, table.preview.length);
   const rows = table.preview.slice(0, DATA_PREVIEW_ROWS).map((row) => row.slice(0, PREVIEW_COLUMNS_SHOWN));
   const read = input.complete ? `${plural(table.rows, 'row')} in the file` : `${plural(table.rows, 'row')} read for the preview`;
-  const caption = table.rows === 0 ? 'No rows under the header.' : shown < table.rows ? `First ${shown} of ${read}.` : `All ${read}.`;
+  const sheetRows = input.sheetRows ?? null;
+  const rowsLabel = (count: number): string => `${groupDigits(count)} ${count === 1 ? 'row' : 'rows'}`;
+  const caption = input.format === 'xlsx'
+    ? table.preview.length === 0
+      ? 'No rows under the header.'
+      : sheetRows !== null
+        ? shown < sheetRows
+          ? `First ${shown} of ${rowsLabel(sheetRows)} in the sheet.`
+          : `All ${rowsLabel(sheetRows)} in the sheet.`
+        : input.complete
+          ? `All ${rowsLabel(shown)} in the sheet.`
+          : `First ${shown} rows in the sheet.`
+    : table.rows === 0
+      ? 'No rows under the header.'
+      : shown < table.rows
+        ? `First ${shown} of ${read}.`
+        : `All ${read}.`;
   const warnings: string[] = [];
   if (table.encodingNote !== null) warnings.push(`${table.encodingNote}. If letters look wrong, choose another encoding.`);
   if (table.duplicateNames.length > 0) {
@@ -301,7 +365,33 @@ export const previewView = (table: ReadTable, choices: ImportChoices, input: { f
 export const refusalText = (refusal: ReadRefusal): string => curlyApostrophes(refusal.message);
 
 /** What Add sends for each column: its name and the type on show. */
-export const columnsToAdd = (table: Pick<ReadTable, 'columns'>): { name: string; type: ColumnType }[] => table.columns.map((column) => ({ name: column.name, type: column.type }));
+export const columnsToAdd = (table: Pick<PreviewTable, 'columns'>): { name: string; type: ColumnType }[] => table.columns.map((column) => ({ name: column.name, type: column.type }));
+
+/** The service's answer for a workbook sheet as a preview table: the person's column types sit over its own. */
+export const xlsxPreview = (response: DataPreviewResponse, choices: ImportChoices, sheet: PreviewSheet | null): { table: PreviewTable; view: PreviewView } => {
+  const columns = response.columns.map((column) => ({
+    name: column.name,
+    type: Object.hasOwn(choices.types, column.name) ? choices.types[column.name] ?? column.type : column.type,
+    bad: column.bad,
+  }));
+  const table: PreviewTable = {
+    encoding: response.encoding,
+    encodingNote: null,
+    delimiter: null,
+    header: response.header,
+    headerSure: response.headerSure,
+    decimal: response.decimal,
+    dateOrder: response.dateOrder,
+    columns,
+    rows: sheet?.rows ?? response.rows.length,
+    raggedRows: 0,
+    duplicateNames: response.duplicateNames,
+    preview: response.rows,
+    bytes: 0,
+  };
+  const complete = sheet?.rows != null ? response.rows.length >= sheet.rows : response.rows.length < DATA_PREVIEW_ROWS;
+  return { table, view: previewView(table, choices, { format: 'xlsx', complete, sheetRows: sheet?.rows ?? null }) };
+};
 
 // ---------------------------------------------------------------- the upload
 

@@ -4,8 +4,8 @@
 // and Present (`data-present.ts`) ask here and act.
 //
 // The steps are read from `data.json` as the plan reads them (`planDataView`: the first `DATA_STORY_STEPS_MAX` entries that
-// are objects), so "step 3" here is "step 3" there. A step's own filters are not used: they depend on the filters of
-// Phase 5, so every step draws the page's numbers as they are.
+// are objects), so "step 3" here is "step 3" there. A step's own filters are not used yet: every step draws the page's
+// numbers, under the filters the user set.
 
 import { DATA_ID_PATTERN, DATA_STORY_STEPS_MAX } from '../../shared/limits.ts';
 
@@ -120,7 +120,7 @@ export const viewStateKey = (surface: 'page' | 'panel', slug: string): string =>
 /** The kept view, read from host storage (untrusted): Story only when it says so, else the dashboard. */
 export const viewNameOf = (stored: unknown): DataViewName => (isObject(stored) && stored.view === 'story' ? 'story' : 'dashboard');
 
-/** The value to keep: other keys already there stay (the filters of Phase 5 will share this key). */
+/** The value to keep: other keys already there stay (the filters share this key). */
 export const viewStateWith = (stored: unknown, view: DataViewName): Record<string, unknown> => ({ ...(isObject(stored) ? stored : {}), view });
 
 /** The two names of the header switch. */

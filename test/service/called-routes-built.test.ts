@@ -1,7 +1,8 @@
 // Every route the panel, the page or the guest client can call is built: registered by the service and not one of the
 // stubs that answer "Not built yet." (`notBuilt()` in src/service/routes/whiteboards.ts). The stubs stay in the
-// contract (7 whiteboard routes for imports and embeds, 12 data routes for live sources, saved rows, hand edits and
-// Duplicate; the 2 of the "kept yours" list, documentation/specs/phase-5-watch.md B3) until their slices build them; this test says none of them can be reached from the UI meanwhile.
+// contract (7 whiteboard routes for imports and embeds; the 2 of the "kept yours" list,
+// documentation/specs/phase-5-watch.md B3) until their slices build them; this test says none of them can be reached
+// from the UI meanwhile.
 //
 // "Can call" is read from the source: every quoted route key ("METHOD /path") in src/ui and src/guest, the fakes left
 // out, whether it sits in a `client.call(...)` or in one of the client's own helpers (render chunks, uploads).
@@ -68,7 +69,7 @@ test('every route the UI or the guest client can call is in the contract, regist
   }
 });
 
-test('the stubs are the 7 whiteboard routes still to build (imports, embed), 12 data ones and the 2 kept ones, each in the contract', () => {
+test('the stubs are the 7 whiteboard routes still to build (imports, embed), the 2 kept ones and no data one, each in the contract', () => {
   const { built, stubs } = registered();
   for (const key of stubs) assert.ok((ROUTE_KEYS as readonly string[]).includes(key), `${key} is a stub outside the contract`);
   const owner = (key: string): string => ROUTE_OWNERS[key as RouteKey];
@@ -81,26 +82,13 @@ test('the stubs are the 7 whiteboard routes still to build (imports, embed), 12 
     'POST /whiteboards/:slug/embed/snapshot',
     'PUT /whiteboard-imports/:uploadId/:index',
   ]);
-  // Data: approvals, held rows and refresh runs (live sources, Phase 5), hand edits, saved rows and Duplicate.
-  assert.deepEqual([...stubs].filter((key) => owner(key) === 'P4D').sort(), [
-    'DELETE /data/:slug/approvals/:dataset',
-    'DELETE /data/:slug/refresh/:runId',
-    'GET /data/:slug/approvals',
-    'GET /data/:slug/refresh',
-    'PATCH /data/:slug/saved/:dataset',
-    'POST /data/:slug/approvals',
-    'POST /data/:slug/duplicate',
-    'POST /data/:slug/edits',
-    'POST /data/:slug/held/:dataset',
-    'POST /data/:slug/refresh',
-    'POST /data/:slug/refresh/:runId/wait',
-    'POST /data/:slug/saved/:dataset/undo',
-  ]);
+  // Data: all built.
+  assert.deepEqual([...stubs].filter((key) => owner(key) === 'P4D').sort(), []);
   // Watch the agent build: B3 builds both (documentation/specs/phase-5-watch.md).
   assert.deepEqual([...stubs].filter((key) => owner(key) === 'WATCH').sort(), ['GET /designs/:slug/kept', 'POST /designs/:slug/kept']);
   // WP-S-F built the last design-system stub (GET /systems/:id/files).
   assert.deepEqual([...stubs].filter((key) => !['P4W', 'P4D', 'WATCH'].includes(owner(key))), []);
-  assert.equal(stubs.size, 21);
+  assert.equal(stubs.size, 9);
   // A route is registered once, as one or the other.
   for (const key of stubs) assert.ok(!built.has(key), key);
 });

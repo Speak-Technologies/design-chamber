@@ -1,0 +1,568 @@
+/* Live sources (Phase 5 T10): the approval sheet (src/ui/data/approval-sheet.ts) and Add a source (add-source.ts).
+   Dialogs on the full-screen page. On the rail and the phone both come up from the bottom edge, and the approval sheet
+   fills the screen, so a whole query can be read before saying yes. Host tokens only. */
+
+.dc-sheet[data-variant='dialog'].dc-approve-sheet .dc-sheet-panel,
+.dc-sheet[data-variant='dialog'].dc-source-sheet[data-compact='false'] .dc-sheet-panel {
+  width: min(680px, 100%);
+  max-height: calc(100% - var(--dc-s6));
+}
+.dc-sheet[data-variant='dialog'].dc-approve-sheet[data-compact='true'] {
+  align-items: stretch;
+  padding: 0;
+}
+.dc-sheet[data-variant='dialog'].dc-approve-sheet[data-compact='true'] .dc-sheet-panel {
+  width: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+}
+.dc-sheet-body.dc-approve-body {
+  gap: var(--dc-s3);
+}
+
+/* ---------------------------------------------------------------- the text to approve */
+
+.dc-approve-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-approve-block[hidden] {
+  display: none;
+}
+.dc-approve-text {
+  min-width: 0;
+  padding: var(--dc-s2) 0;
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+}
+.dc-approve-text:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-approve-line {
+  display: grid;
+  grid-template-columns: calc(5ch + var(--dc-s2)) minmax(0, 1fr);
+  gap: var(--dc-s2);
+  padding-right: var(--dc-s3);
+  font-family: var(--oc-mono);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+}
+.dc-approve-n {
+  color: var(--oc-muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+/* Every letter in the order it was written: a right-to-left word can't move what stands beside it. Lines wrap, and what
+   an agent stacks on a letter stays inside its own line. */
+.dc-approve-code {
+  min-width: 0;
+  overflow: clip;
+  direction: ltr;
+  unicode-bidi: bidi-override;
+  font-family: var(--oc-mono);
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+.dc-approve-marker {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--oc-warning) 20%, transparent);
+  color: var(--dc-warning-text);
+  font-weight: 600;
+}
+.dc-approve-blank {
+  color: var(--oc-muted);
+  font-style: italic;
+}
+.dc-approve-size {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- around it */
+
+.dc-approve-meta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-approve-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+.dc-approve-runs {
+  display: flex;
+  align-items: baseline;
+  gap: var(--dc-s2);
+  min-width: 0;
+  margin: 0;
+}
+.dc-approve-label {
+  flex: none;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-approve-returns,
+.dc-approve-caution {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.dc-approve-caution {
+  color: inherit;
+}
+.dc-approve-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s3);
+  border-radius: var(--dc-r-lg);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.dc-approve-note svg {
+  flex: none;
+  margin-top: 3px;
+}
+.dc-approve-note[data-tone='warning'] {
+  background: color-mix(in srgb, var(--oc-warning) 14%, transparent);
+  color: var(--dc-warning-text);
+}
+.dc-approve-note[data-tone='error'] {
+  background: color-mix(in srgb, var(--oc-error) 12%, transparent);
+  color: var(--dc-error-text);
+}
+.dc-approve-note[data-tone='info'] {
+  background: var(--oc-muted-surface);
+}
+.dc-approve-sub {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.dc-approve-params {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+.dc-approve-param {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--dc-s2) var(--dc-s3);
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r-lg);
+}
+.dc-approve-sheet[data-compact='true'] .dc-approve-param {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.dc-approve-sheet[data-compact='true'] .dc-approve-param-name {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  gap: var(--dc-s2);
+}
+.dc-approve-param dt,
+.dc-approve-param dd {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-approve-param .dc-approve-code {
+  color: var(--oc-elevated-fg);
+}
+.dc-approve-end {
+  flex: none;
+  height: 1px;
+  margin-top: calc(-1 * var(--dc-s3));
+}
+.dc-approve-block > .dc-approve-end {
+  margin-top: calc(-1 * var(--dc-s2));
+}
+/* Each choice in its own box: one with a comma in it never reads as two. */
+.dc-approve-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s1);
+  margin: var(--dc-s1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-approve-choice {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: 3px;
+}
+.dc-approve-local[hidden] {
+  display: none;
+}
+.dc-approve-state {
+  padding: var(--dc-s5) var(--dc-s3);
+  color: var(--oc-muted);
+  text-align: center;
+}
+.dc-approve-state p {
+  margin: 0 0 var(--dc-s3);
+}
+
+/* Several to review: each with its own word for where it is. */
+.dc-approve-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+.dc-approve-strip[hidden] {
+  display: none;
+}
+.dc-approve-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 200px;
+  padding: var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-approve-tab:hover {
+  background: var(--oc-hover);
+}
+.dc-approve-tab[aria-current='true'] {
+  border-color: var(--oc-primary);
+  background: var(--oc-selection);
+}
+.dc-approve-tab:focus-visible,
+.dc-source-choice:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-approve-tab-title {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-approve-tab-state {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+
+/* ---------------------------------------------------------------- the foot */
+
+.dc-sheet-foot.dc-approve-foot {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.dc-approve-failure,
+.dc-approve-hint {
+  flex: 1 0 100%;
+}
+.dc-approve-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-approve-failure[hidden],
+.dc-approve-hint[hidden],
+.dc-approve-foot .oc-sdk-btn[hidden] {
+  display: none;
+}
+.dc-approve-refresh {
+  margin-right: auto;
+}
+/* The rail keeps its buttons on one row, so the text above gets the room; the phone stacks them for the thumb. */
+.dc-approve-sheet[data-compact='true'] .dc-approve-foot > .oc-sdk-btn {
+  flex: 1 0 auto;
+}
+.dc-approve-sheet[data-layout='phone'] .dc-approve-foot > .oc-sdk-btn,
+.dc-approve-sheet[data-compact='true'] .dc-approve-refresh {
+  flex: 1 0 100%;
+}
+
+/* ---------------------------------------------------------------- Add a source */
+
+.dc-source-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s3);
+  width: 100%;
+  padding: var(--dc-s3);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-source-choice:hover {
+  background: var(--oc-hover);
+}
+.dc-source-choice-mark {
+  display: grid;
+  place-items: center;
+  width: var(--dc-s6);
+  height: var(--dc-s6);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-muted-surface);
+}
+.dc-source-choice-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dc-source-choice-title {
+  font-weight: 600;
+}
+.dc-source-choice-sub {
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+}
+.dc-source-sheet[data-compact='true'] .dc-source-choice {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.dc-source-sheet[data-compact='true'] .dc-source-choice > .dc-data-chip {
+  grid-column: 2;
+  justify-self: start;
+}
+.dc-source-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 120px;
+  gap: var(--dc-s3);
+  align-items: start;
+}
+.dc-source-path[hidden] {
+  display: none;
+}
+[data-dc-form='phone'] .dc-source-fields .oc-sdk-trigger,
+[data-dc-pointer='coarse'] .dc-source-fields .oc-sdk-trigger {
+  min-height: var(--dc-touch);
+}
+
+/* ---------------------------------------------------------------- live sources in the Sources panel (T15) */
+
+.dc-data-sources-top {
+  flex-wrap: wrap;
+}
+.dc-data-sources-top-text {
+  flex: 1 1 160px;
+}
+.dc-data-sources-top:has(.dc-data-sources-all:not([hidden])) .dc-data-sources-top-text {
+  flex-basis: 100%;
+}
+.dc-data-sources-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+[data-layout='phone'] .dc-data-sources-top-actions:has(.dc-data-sources-all:not([hidden])) {
+  flex: 1 1 100%;
+}
+[data-layout='phone'] .dc-data-sources-top-actions:has(.dc-data-sources-all:not([hidden])) > .oc-sdk-btn {
+  flex: 1 1 0;
+}
+/* On every card the status, and a live one's ⋯, keep the right edge; a long name is cut, never they. */
+.dc-data-source > .dc-data-source-head {
+  flex-wrap: nowrap;
+}
+.dc-data-source > .dc-data-source-head > .dc-data-source-title {
+  flex: 1 1 auto;
+}
+.dc-data-live > .dc-data-source-head > button {
+  flex: none;
+}
+.dc-data-live-says {
+  margin: var(--dc-s1) 0 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+/* Stop stays a button at full strength while its source refreshes. */
+.dc-data-source.dc-data-live[aria-busy='true'] .dc-data-source-actions {
+  opacity: 1;
+}
+.dc-data-live-first,
+.dc-data-live-answer {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+  padding: var(--dc-s2) var(--dc-s3);
+  border-radius: var(--dc-r);
+  background: var(--oc-muted-surface);
+  font-size: 0.8125rem;
+}
+.dc-data-live-first {
+  align-items: center;
+}
+.dc-data-live-first[hidden],
+.dc-data-live-answer[hidden],
+.dc-data-live-settings[hidden],
+.dc-data-live-control[hidden],
+.dc-data-sources-top-actions > .oc-sdk-btn[hidden] {
+  display: none;
+}
+.dc-data-live-first p,
+.dc-data-live-answer p {
+  margin: 0;
+}
+.dc-data-live-answer-text {
+  min-width: 0;
+}
+.dc-data-live-answer ul {
+  margin: var(--dc-s1) 0 0;
+  padding: 0;
+  color: var(--oc-muted);
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.dc-data-live-first > button,
+.dc-data-live-answer > button {
+  flex: none;
+}
+.dc-data-live-ages > p {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-live-ages {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+}
+/* One choice per line: its name on the left, the select on the right. */
+.dc-data-live-control .oc-sdk-select {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 200px);
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-data-live-control .oc-sdk-select > .oc-sdk-field-label {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-live-control .oc-sdk-trigger {
+  width: 100%;
+  min-width: 0;
+}
+[data-dc-form='phone'] .dc-data-live-control .oc-sdk-trigger,
+[data-dc-pointer='coarse'] .dc-data-live-control .oc-sdk-trigger,
+[data-dc-form='phone'] .dc-data-live-settings > summary,
+[data-dc-pointer='coarse'] .dc-data-live-settings > summary {
+  min-height: var(--dc-touch);
+}
+
+@media (max-width: 359.98px) {
+  .dc-source-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---------------------------------------------------------------- held rows (T18) */
+
+.dc-sheet[data-variant='side'].dc-held-sheet .dc-sheet-panel {
+  width: min(640px, 100%);
+}
+.dc-held-summary {
+  margin: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.dc-held-line {
+  grid-template-columns: calc(5ch + var(--dc-s2)) 1ch minmax(0, 1fr);
+}
+/* A sign says which side a line is on; the tone only helps the eye. */
+.dc-held-line[data-differs='true'] {
+  background: color-mix(in srgb, var(--oc-warning) 16%, transparent);
+}
+.dc-held-sign {
+  font-weight: 700;
+  text-align: center;
+  user-select: none;
+}
+.dc-sheet-foot.dc-held-foot > .oc-sdk-btn:first-of-type {
+  margin-left: auto;
+}
+.dc-held-sheet[data-layout='phone'] .dc-held-foot > .oc-sdk-btn:first-of-type {
+  margin-left: 0;
+}
+
+/* A card with more than one way forward wraps rather than squeezing. */
+.dc-data-live > .dc-data-source-actions {
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- filters that ask the source (T18) */
+
+.dc-data-ask {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s3);
+  min-width: 0;
+}
+.dc-data-ask[hidden],
+.dc-data-ask > .oc-sdk-btn[hidden] {
+  display: none;
+}
+.dc-data-ask-note {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.dc-data-ask-note[data-tone='error'] {
+  color: var(--dc-error-text);
+}
+[data-coarse='true'] .dc-data-ask > .oc-sdk-btn {
+  min-height: var(--dc-touch);
+}
+
+/* A whole sentence, never cut to one line. */
+.dc-data-source.dc-data-live > .dc-data-source-note {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* With Apply and refresh there are three buttons: they wrap, and none runs off a narrow screen. */
+.dc-data-fsheet .dc-sheet-foot {
+  flex-wrap: wrap;
+}
+.dc-data-fsheet .dc-sheet-foot > .oc-sdk-btn[hidden] {
+  display: none;
+}

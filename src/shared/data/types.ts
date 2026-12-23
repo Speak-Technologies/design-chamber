@@ -66,6 +66,10 @@ export type Source =
       limit?: number;
     };
 export type SourceKind = Source['kind'];
+/** A source the service fetches itself. */
+export type WebSource = Extract<Source, { kind: 'web' }>;
+/** A source that needs the user's approval before it runs: a web address, or a query run by the user's agent. */
+export type LiveSource = Extract<Source, { kind: 'web' | 'agent' }>;
 
 /**
  * The source kinds this build ships. `web` joins with WP-D4 and `agent` with WP-D5 (both Phase 5, moved from Phase 4 on 2026-12-21); until then the guide's
@@ -201,9 +205,17 @@ export type SavedRowsFile = {
 /** `.chamber/data/live.json` (`design-chamber/data-live@1`), service-owned and MAC'd (AD-D8). */
 export type DataLive = {
   schema: typeof DATA_LIVE_SCHEMA;
+  /**
+   * The approval counter this record was written at (phase-5-data-plan.md §4.2, §5.2): a whole number from 0, absent in
+   * a file from before Phase 5 and then read as 0. When it is lower than the page's number in `data-approvals.json`,
+   * the approvals, the held rows and `refreshOnOpen` don't count; the rows and history still do.
+   */
+  seq: number;
   settings: { cacheAge: CacheAge | null; cacheAgeBySource: Record<DataId, CacheAge>; refreshOnOpen: boolean };
+  /** `canonical` is the approved text, each parameter's default included (`canonicalSource`), and `hash` its sha256. */
   approvals: Record<DataId, { decision: 'approved' | 'declined'; hash: string; canonical: string; at: IsoDate; loopback: { host: string; port: number } | null }>;
-  rows: Record<DataId, { sha256: string; acceptedAt: IsoDate; by: 'web' | 'agent'; hash: string | null; run: string | null; startedBy: string | null; verified: string | null; count: number }>;
+  /** `read`: how the user had this source's answer read, absent when nothing was chosen. */
+  rows: Record<DataId, { sha256: string; acceptedAt: IsoDate; by: 'web' | 'agent'; hash: string | null; run: string | null; startedBy: string | null; verified: string | null; count: number; read?: ReadOptions }>;
   held: Record<DataId, { hash: string; canonical: string; reason: 'changed-query' | 'declined' | 'params'; at: IsoDate; count: number }>;
   /** ≤ `DATA_HISTORY_MAX`, newest first, never a value, a query or an address. */
   history: {

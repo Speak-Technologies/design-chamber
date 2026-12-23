@@ -1154,6 +1154,8 @@ export const DATA_XLSX_RATIO_MAX = 200;
 export const DATA_XLSX_SHEETS_MAX = 100;
 export const DATA_XML_DEPTH_MAX = 64;
 export const DATA_SHARED_STRINGS_MAX = 2_000_000;
+/** Characters of shared strings held while one sheet is read. */
+export const DATA_XLSX_SHARED_CHARS_MAX = 64 * 1024 * 1024;
 /** The import preview. */
 export const DATA_PREVIEW_ROWS = 20;
 export const DATA_PREVIEW_BYTES = 256 * 1024;
@@ -1200,6 +1202,8 @@ export const DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
 /** Filters wait this long after typing; the approval key's length. */
 export const DATA_FILTER_DEBOUNCE_MS = 150;
 export const DATA_KEY_BYTES = 32;
+/** `data-approvals.json` beside the key (phase-5-data-plan.md §5.2): one counter per page folder name, about 13,000 pages. */
+export const DATA_APPROVAL_COUNTER_BYTES_MAX = 1024 * 1024;
 /**
  * The visual check (AD-D24): pictures per run, story steps pictured, the two widths and the beside-chat scale. One
  * beside-chat section is `LOOK_SIDE_MAX / DATA_CHECK_BESIDE_CHAT_SCALE` tall.
@@ -1216,6 +1220,12 @@ export const DATA_CHECK_THEME_BYTES_MAX = 2_048;
 export const DATA_GUIDE_TEXT_MAX = 10_000;
 
 // ---- end Phase 4: Data ----
+
+// ---- Phase 4 Data WP-D3 (additive): how many changes one request may carry (AD-D13) ----
+/** `PATCH /data/:slug/saved/:dataset`: saved-row ops per body. */
+export const DATA_SAVED_OPS_MAX = 50;
+/** `POST /data/:slug/edits`: hand-edit ops per body. */
+export const DATA_EDIT_OPS_MAX = 20;
 
 // ---- Watch the agent build: the guard (documentation/specs/phase-5-watch.md, part 5) ----
 

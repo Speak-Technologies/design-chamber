@@ -10,7 +10,7 @@ and on a phone. What a data page is and the rules it keeps are in [Data pages](.
 and the service answers its routes (`src/service/routes/data.ts`, `src/service/data/`). A build from before that
 release shows a data folder as a card from a newer Design Chamber and refuses its routes with 409. The visual harness
 answers the same routes from its fake (`test/ui/visual/fake-data.ts`). Not yet seen on a real host: a folder install,
-a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21). Filters, saved rows and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). See "Wired and fake" below.
+a real phone's file picker and a screen reader. Live sources (web and agent) are Phase 5, not Phase 4 (owner, 2026-12-21), and off until those kinds are switched on. Filters, saved rows, hand edits, comments and XLSX import are built. See "Wired and fake" below.
 
 ## What the user sees
 
@@ -20,9 +20,9 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
 - **The Checks badge**, as on a page or canvas: what the last `dc check` found ("1 issue", "No issues"; on the rail just
   the count, its words in its name). It opens the findings in the check's words, with **Ask the agent to fix** and
   **Check again**; the rendering line counts the check's pictures ("Rendered 4 pictures 20 min ago").
-- **The filters as they are set**, as one quiet line of plain text under the bar ("Region: All regions · Period: …"),
-  so a screenshot says what it shows. They are words, not pills: nothing there can be pressed until changing filters
-  comes (WP-D2, Phase 5).
+- **The filter bar** (WP-D2), under the bar: one chip per filter the page declares ("Region: All", "Period: Any date").
+  Press a chip to change it. On the rail and the phone they fold into one **Filters** button, with a chip for each one
+  in use. The bar stays in Story, whose steps draw the same numbers. See "Filters" below.
 - **What the service says about data.json**, in a banner under the bar:
   - data.json can't be drawn (not valid JSON yet, too big, too deep, a link, can't be read): the service's own sentence,
     with **Ask the agent to fix it** and **Show in folder** (not on a phone). When the page was drawn before, that page
@@ -70,7 +70,9 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
 - **Pointer:** hovering shows a tooltip with what it is and its value; it follows the pointer and flips when it would
   leave the window. There is no tooltip on a touch screen.
 - **Keyboard:** each part is one Tab stop; the arrow keys move between its numbers (Home and End go to the first and
-  the last). Enter, Space or a click opens **Where this number comes from**.
+  the last). On a number with nothing to filter by, Enter, Space or a click opens **Where this number comes from**. On a
+  bar, slice or table cell a filter is aimed at, they filter (see "Filters"), and Shift+Enter, Shift+click, the menu key
+  or a right click open its menu: **Filter to X**, **Where this number comes from**, **Show rows**.
 - **Where this number comes from** hangs from the number on the full-screen page and is a card at the bottom of the
   rail and the phone. Its first line says which group it was opened on: the bar or slice's own label ("March, EU"),
   or for Other the groups it holds ("Other: 5 groups: Plan 2, Plan 12, ..."), wrapping, up to 300 characters; the
@@ -87,10 +89,16 @@ Every drawn number is a button: a headline number, a bar, a point, a slice, a ta
 
 ## The ⋯ menu
 
-Only what the part can do: **Where this number comes from** on a drawn headline number, **Show rows** on a part that
+First the hand edits (dashboard only): **Rename** (**Edit text** on a text part), **Show as**, **Hide part**, **Move
+up**, **Move down**, **Comment**, **Download data (CSV)** and **Ask the agent** (see
+[features/saved-rows.md](../features/saved-rows.md), "Hand edits and pins on the page"). Then only what the part can do:
+**Where this number comes from** on a drawn headline number, **Show rows** on a part that
 has rows (a chart, a donut, a table, or a part that has too many rows to draw), and **Copy part link** on a number, chart
-or table in any state but loading or gone. Text parts have no picture, so no link. A part with nothing to offer has no
-⋯ button. Copy as picture comes with the pictures work. The menu is the same in Story, and hidden in Present.
+or table in any state but loading or gone. Text parts have no picture, so no link; their ⋯ sits in the corner and
+shows on hover or focus. A part with nothing to offer has no ⋯ button. Copy as picture comes with the pictures work.
+Story has the same menu without the hand edits; Present hides it. The page's own ⋯ lists **Show "..."** for each hidden
+part and, on the rail and phone, **Comments**. **Duplicate…** asks for a name and, when a source is approved, whether to
+**Keep approvals** (off to start with), then opens the copy.
 
 **Copy part link** copies `dc-part:<page folder>#<part id>` and says "Part link copied. Paste it into a chat to show this
 part in a design." If the clipboard can't be reached, the notification holds the link to copy by hand. A page whose
@@ -103,6 +111,66 @@ same rows at the end of ⋯, and a phone has one switched-off **Export** row tha
 contains your data." While a file is being made, a notice under the bar shows progress with **Cancel export**; then it
 shows where the file is with **Show in folder**, or what went wrong with **Export again**. The rows and rules are in
 [features/data-pages.md](../features/data-pages.md), "The Export menu".
+
+## Filters
+
+A page declares its filters in data.json (Region, Plan, Period, Customer). Each is a chip under the bar on the full-screen page.
+
+- **A chip says what it is set to** ("Plan: Pro", "Period: 2026-11-01 to 2026-11-30") and has a spoken name that adds
+  the count ("Plan filter, 2 of 4 selected"). A filter with nothing picked says "All", "Any date" or "Any text".
+- **Pressing a chip opens its editor**, a small popover on the page and a bottom sheet with 44 px rows on the rail and
+  the phone. There the bar is one **Filters** button that says how many are on ("Filters (2)"), a chip for each filter in
+  use, and Reset. The button opens a sheet with a field for every filter ("Region", "All"). A field folds its editor open
+  in place, one at a time; **Show results** closes the sheet. A phone's chips show the value alone ("EU"). The editors:
+  - **one value:** a list of radio rows; a pick applies and closes.
+  - **several values:** a list of check rows with **Clear** and **Done**, and "1 of 4 selected"; each tick applies.
+  - **a date range:** two dates and the quick ranges the page allows (Last 7, 30 or 90 days, This
+    month, quarter or year). A start after the end, a date outside the allowed range or a date that isn't a date is said next to the
+    box and nothing is sent until it is fixed.
+  - **text contains:** one box. Letters, numbers, spaces and . , - _ @ ' & only, up to the page's length. A character
+    that isn't allowed is said before anything is sent. Enter applies.
+- **A pick applies at once and asks again.** The numbers keep their old drawing while the answer comes (a light dim
+  after a quarter of a second, so a fast answer shows none), then change in place. Nothing blinks or moves. If the
+  service can't be reached, the old drawing stays, the chip keeps the choice and a message says the numbers on show are
+  from before.
+- **Click to filter.** Clicking a bar, a slice, a table cell or a legend entry filters the page by what it shows; clicking
+  it again undoes it. If the page declares a filter aimed at that column, the click sets that filter (it shows on its
+  chip). If not, the click is a temporary filter shown as a dashed chip with its own clear; it is not remembered. A
+  headline number, a line point, a bucketed date axis, the Other slice and a number cell have nothing to filter by, so
+  they still open **Where this number comes from**. On a touch screen a tap opens the menu first.
+- **Reset filters** shows as a chip whenever the user has narrowed the page beyond what the agent set. One click puts
+  everything back. A chip's own **x** clears just that one.
+- **The words for a screen reader.** The live region says "Filtered by Region: EU, Plan: Pro." after the parts are ready.
+- **What a press does is said first.** The tooltip on a bar, slice or cell, and its spoken name, end with "Filter to EU",
+  or "Clear the EU filter" when it is on.
+- **A quick range is called by its name** ("Last 90 days") on the day it is picked. Its dates stay as they were, so the
+  next day the chip shows the dates.
+- **Remembered.** The filters are kept for this page, for this user, and come back when the page is opened again.
+- **When something is gone.** A filter the page no longer declares, or a value the data no longer has, is a chip that says
+  **No longer available** with a clear button, never an error screen. A value the service refuses shows the service's
+  sentence on its chip ("That value isn't allowed here.") and the page is shown as if the filter were off.
+- **No rows.** Each part says "No rows match these filters." with **Reset filters**.
+
+- **A filter that asks the source** changes nothing by itself. Its chip says "(not applied)" and **Apply and refresh**
+  appears with "Nothing changes until you press it." (and, for a query through the agent, that it uses a model turn). The
+  old numbers stay until the new rows arrive. The value stays on the chip only while the source holds the rows it brought:
+  after another refresh, or a failed one, the filter goes back.
+- **Story, Present and Read aloud** use the same filtered numbers. Exports still hold the whole page, and Present doesn't
+  show which filters are on.
+
+Steps: filter by clicking a bar is 1 click (2 on a touch screen: the tap and "Filter to X"); filter from a chip is 2
+(the chip, the value), or 4 on the rail and the phone (Filters, the field, the value, Show results); Reset is 1. Undo is the same bar again, or Reset.
+
+## Formulas
+
+A part that draws from a named formula has **Formula** in its **...** menu. It shows each formula's name, its words, and
+the formula as written (it wraps; it never scrolls sideways). A formula that can't be worked out says why in the
+engine's words, including "These formulas use each other too many times: written out, this one holds more than 2,000
+parts". The trace card also shows the formula as written. It is a popover on the page and a bottom card on the rail and
+the phone; Escape closes it and focus goes back to the **...** button.
+
+A headline number that can't be worked out shows "n/a" with the reason under it in a sentence, never 0. The whole reason
+is on hover when the card is too small for it.
 
 ## States
 
@@ -171,8 +239,9 @@ after about 200 ms in total. The 50,000-row table scrolls at a 16.7 ms p95 frame
 Reads `GET /data/:slug` (the page), `POST /data/:slug/query` (the parts' numbers, all of them or one part on Try
 again), `POST /data/:slug/trace` (where a number comes from), `POST /data/:slug/rows` (Show rows, a page of 100 at a
 time) and `GET /designs/:slug/checks` (the Checks badge). It changes the page only when the person asks, and only
-through the service: a source added, replaced, removed or put back (see "Data read and written (adding)" below) and
-Check again (`POST /designs/:slug/checks/run`). It never writes data.json's parts or layout: that is the agent's.
+through the service: a source added, replaced, removed or put back (see "Data read and written (adding)" below),
+Check again (`POST /designs/:slug/checks/run`), a hand edit to a part (`POST /data/:slug/edits`, against the data.json
+it read) and comments (`/designs/:slug/comments`, which `GET /data/:slug` sends with the page).
 Continue in chat and Ask the agent use the same flow as a design.
 
 ## Wired and fake
@@ -191,7 +260,7 @@ Continue in chat and Ask the agent use the same flow as a design.
 hit boxes and tooltips) and the visual scenario `test/ui/visual/scenarios/data-view.mjs` (every state at page 1400,
 rail 320 and 480 and phone 390, light and dark; the keyboard and trace flow; tooltips; 50,000 rows; a theme switch
 while open; reduced motion; the agent’s write and a removed folder; focus and an open trace kept through the agent’s
-write, by a real keyboard walk; a broken data.json over the last good page and opened broken, the service’s warnings as a notice, quiet filters and the rows sheet’s used columns first; the open’s speed).
+write, by a real keyboard walk; a broken data.json over the last good page and opened broken, the service’s warnings as a notice, filter chips you can press and the rows sheet’s used columns first; the open’s speed).
 
 ## Adding data and the Sources panel
 
@@ -207,8 +276,8 @@ phone, Show in folder and Copy path are left out.
 **The Sources panel** ([page](img/page-1400-dark-data-sources-01-panel.png),
 [rail 320](img/rail-320-light-data-sources-01-panel.png),
 [phone](img/phone-390-dark-data-sources-02-removed.png)) is a sheet from the right on the page and covers
-the rail and the phone. Its head says how many sources there are, which files it takes ("CSV, TSV or JSON, up to 50
-MB. XLSX can't be added yet: save it as CSV first.") and has **Add file…**. One card per source, those that need a
+the rail and the phone. Its head says how many sources there are, which files it takes ("CSV, TSV, JSON or XLSX, up to 50
+MB.") and has **Add file…**. One card per source, those that need a
 look first, then by name: its name and a status chip in words (Fresh, Stale, Couldn't read, Changed outside and so
 on), its kind and file, rows × columns, size and age, what is wrong in a plain sentence, bad values and how many parts
 use it. A file source offers **Replace file…** (a new file through the same upload, with its progress and Stop on the
@@ -223,6 +292,52 @@ its rows ("5 rows") or "Worked out from another source", never "0 columns". The 
 words ("1 column.", "1 thing to check."). A failed action says so on its own card and leaves the others alone.
 Escape closes the panel and focus goes back to Sources. No sources: "No sources yet. Add a CSV, TSV or JSON file and
 the agent can build charts from it." with Add file… as the one action.
+
+**Live sources** are not offered yet: they show once web addresses are switched on in this build. Add file… then becomes
+**Add source…** (a file or a public web address), and a web address or a query through the agent gets a card of its own:
+
+- **What a card says:** its name and status chip; its kind and how old its rows are ("Web address · Refreshed 2 days ago");
+  where it comes from, with its rows and size; and a sentence for the status, with one button. The rest is in **⋯**: Show
+  the address or query, Remove approval, Remove source.
+
+| Status | What it says | Button |
+|---|---|---|
+| Fresh | "Up to date. Goes stale after 1 hour." | Refresh |
+| Stale | "Older than 1 hour, so the numbers may be out of date." | Refresh |
+| Refreshing | What it is doing, and "The numbers from 09:14 stay until it's done." | Stop |
+| Couldn't refresh | The reason, and "Showing data from 09:14." | Try again |
+| Not approved for refresh | "Approve the address and Design Chamber can refresh it." | Review… |
+| Query changed, or Address changed | "The address changed since you approved it. Review it to refresh." | Review… |
+| Rows held back | "New rows came from a different query. Review them." | Review rows… (Refresh is in **⋯**) |
+| Declined | "You declined this address, so it isn't refreshed." | Review again… |
+| Not read yet | "No data yet. Refresh to load it." | Refresh |
+| Changed outside | "This data changed outside Design Chamber. Refresh to load it again." | Refresh |
+| Couldn't read | "The loaded rows can't be read. Refresh to load them again." | Refresh |
+
+- **Refresh all** starts every source that may run and lists the ones it left out with the reason.
+- **Stop** ends everything started together, so after Refresh all it says how many ("Stop all 3"). It ignores a press in the first 0.6 seconds, so a double click on Refresh doesn't stop it.
+- **Offline**, a web address says "You're offline. Showing data from 09:14." and its Refresh waits for the connection. A
+  query through the agent can still be asked, because it may not need the internet.
+- **The settings line** under the head says what is set ("Stale after 1 hour · Refresh on open is off") and opens to change
+  it: when data goes stale (15 minutes to 1 week, or never) for the page or for one source, and **Refresh web addresses
+  when I open this page**, which is off to start with and never runs a query through the agent.
+- **Nothing else starts a refresh.** Opening the panel, scrolling, filtering and a theme change ask for nothing.
+- **Once,** a page's first live source says "Rows from this source are saved in this data page's folder on this computer."
+  until **Got it** is pressed.
+- **While it runs,** a card says where the run is. When the agent waits for a permission it says "The agent is waiting for
+  your OK in chat." with **Open chat** and Stop. A run that takes long adds **Keep waiting**. A refused run offers
+  **Open chat** beside Try again. If Design Chamber restarts during a run, the card and a notification say "Design Chamber
+  restarted while refreshing. Refresh again."
+- **Before the first agent refresh** on a page, the card says "Refreshing asks your agent in a chat, so it uses a model
+  turn." A query its project certifies says "Certified in <project folder>".
+- **Held rows.** **Review rows…** opens both queries, line by line: the one on the page (lines marked −) and the one the
+  rows came from (lines marked +), with **Use these rows** and **Discard**. When using them also approves the query on the
+  page, its end has to be on screen first. If the rows or the query changed meanwhile, only **Review again** and Discard
+  are left.
+- **On the page,** the chip beside As of says **Refreshing** while a source refreshes and the old numbers stay, else
+  **Stale**.
+
+The approval sheet and adding an address are described in [Live data sources](../features/data-sources-and-refresh.md).
 
 **Adding a file to an open page.** Add file… (in the panel, or in the empty page's "No data yet" screen, which now
 offers it as its one action) opens the file picker; or drag a file anywhere over the page: the page outlines itself
@@ -242,6 +357,21 @@ to check. When the reader can't tell whether the first row is names, it asks: "H
 row the column names?" with **Yes, column names** and **No, it is data**. A file the readers refuse shows their
 sentence instead of the table, and Add is off with the reason on hover. While it reads, the table's own shape is
 drawn in grey.
+
+**Workbooks.** An XLSX file goes up to the service first and is previewed by `POST /data/:slug/sources/preview`:
+**Which sheet?** lists the workbook's sheets, visible ones first, hidden ones marked ("Hidden"), each with its data
+rows and columns, and the picked one is marked "Picked". A sheet not read yet shows the size the file claims for it,
+which can be far off, so it says "About 12,400 rows · about 6 columns"; a sheet that has been read keeps its real
+counts. A workbook with one sheet asks nothing. Changing sheets keeps
+the file and resets the column types and the header answer. The table, column types and caption are a CSV's; the one
+reading choice is **First row is the column names**, with the same question when the sheet doesn't show it. A header
+or type change reads the sheet again, so the counts of unreadable values follow. A sheet that can't be read (an empty
+cover sheet) says why under the list, Add stays off and another sheet can be picked. **Replace file…** with a workbook
+that no longer has the source's sheet asks **Which sheet?** on the source's row, with **Use this sheet** and
+**Cancel**; nothing changes until then. The picked sheet's name is stored on the source when it is added. New data page makes its page before the
+workbook preview and removes it again when the sheet closes before Start.
+If the window reloads first, the next start removes that page once it has been left for about a minute and still
+has no source.
 
 **The upload.** Add (or Start) sends the file in chunks with a progress bar, a percent and **Stop**. Stop ends it at
 the next chunk, deletes what was sent and says "Stopped. Nothing was added." Once the file is in, Stop goes: there is
@@ -293,7 +423,8 @@ Checked by `test/ui/data/data-import-model.test.ts`, `test/ui/data/data-sources-
 `test/ui/data/data-import-hostile.test.ts` (hostile names, bidi marks, a 1 MB cell, formula-looking cells, 5,000
 columns, no markup written), the data menu tests in `test/ui/viewer-menu-model.test.ts`, and the visual scenario
 `test/ui/visual/scenarios/data-import.mjs` (the New flow at page 1400 and rail 320 and 480 in both themes, refusals
-and hostile files, Stop and a refused add, closing each sheet part way at page 1400 and rail 320 (Escape twice
+and hostile files, the XLSX sheet picker at page 1400, rail 320 and 480 and phone 390 with one sheet and a refused
+workbook, Stop and a refused add, closing each sheet part way at page 1400 and rail 320 (Escape twice
 during the upload, Cancel while the page is made and New again at once, the close button during the add, Try again
 then close, Add file and one replace at a time), the Sources panel on page, rail and phone with Remove and Undo, a
 drop on an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at

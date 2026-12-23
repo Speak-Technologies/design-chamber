@@ -5,24 +5,78 @@
 // never confirmed: the file goes to the trash and Undo brings it back for 30 seconds. A failed action says so on its own
 // row and leaves the others alone. No sources: one sentence and one action, Add file….
 //
-// This build lists file, saved and calculated sources; web addresses and sources through the agent (refresh, approval,
-// history) join with their slices and add their own rows here.
+// Run states (T18): a run says in words where it is, with Stop, Keep waiting or Open chat beside it; held rows open
+// their review (held-review.ts).
+//
+// Live sources (web addresses and queries through the agent; phase-5-data-plan.md T15): the card says the kind, how old
+// the rows are and what the status means, with one way forward (Refresh, Stop, Review…, Try again) and the rest in ⋯.
+// Refresh all starts what may run and lists what was left out and why. A refresh starts from a press here or in the
+// approval sheet, never from drawing the panel; `refreshOnOpen` is the one other caller, for the page's own open rule.
+// How long rows stay fresh and Refresh on open are in the settings block under the head, closed to start with.
 
-import type { DataPageResponse, DatasetView } from '../../shared/api.ts';
+import { mountSelect, mountSwitch, type SelectHandle } from '@openchamber/sdk/ui';
+
+import type { DataPageResponse, DataSettingsBody, DatasetView, RefreshBody } from '../../shared/api.ts';
 import { DATA_UNDO_MS } from '../../shared/limits.ts';
+import { toast } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
 import { icon } from '../components/icons.ts';
-import { btn, openSheet, type SheetHandle } from '../components/kit.ts';
-import { client, store } from '../guest.ts';
-import { acceptDataFile, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
-import { orderSources, removedLine, sourceTitleOf, sourceRow, sourcesHeadLine, SOURCES_EMPTY, SOURCES_EMPTY_ACTION, sourcesLockLine, SOURCES_TITLE, type SourceRowView, type SourcesLock } from '../model/data-sources-model.ts';
+import { attachMenu, btn, iconBtn, openSheet, type SheetHandle } from '../components/kit.ts';
+import { foldBlock, foldDetails } from '../components/motion.ts';
+import { client, host, store } from '../guest.ts';
+import { acceptDataFile, orderedSheets, DATA_FILE_ACCEPT, FILE_TYPES_LINE, replaceFailedLine } from '../model/data-import-model.ts';
+import {
+  addedLine,
+  CACHE_AGE_OPTIONS,
+  chatOfSource,
+  FIRST_LIVE_DONE,
+  FIRST_LIVE_LINE,
+  isLiveSource,
+  liveSourceRow,
+  OPEN_RULE_LABEL,
+  OPEN_RULE_NOTE,
+  orderSources,
+  pageAgeOf,
+  pickedAge,
+  REFRESH_ALL,
+  REFRESH_ALL_OFFLINE,
+  refreshAllAnswer,
+  refreshAllPlan,
+  refreshesOnOpen,
+  refreshSettingsLine,
+  removedLine,
+  runOfSource,
+  SOURCE_AGES_LABEL,
+  sourceAgeOptions,
+  sourceAgeValue,
+  sourceRow,
+  sourcesHeadLine,
+  shownWords,
+  sourcesLockLine,
+  sourceTitleOf,
+  SOURCES_EMPTY,
+  SOURCES_EMPTY_ACTION,
+  SOURCES_TITLE,
+  type LiveMainId,
+  type LiveMenuId,
+  type LiveRowView,
+  type SourceRowView,
+  type SourcesLock,
+} from '../model/data-sources-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
+import { openCodingChat } from '../handoff/handoff-actions.ts';
+import { openHeldReview } from './held-review.ts';
+import { ADD_SOURCE_LABEL, liveKinds, offersLive, openAddSource } from './add-source.ts';
+import { ARM_MS, openApprovalSheet } from './approval-sheet.ts';
 import { freeUpload } from './data-upload.ts';
+import { askSheet } from './sheet-picker.ts';
 import { mountUploadLine } from './import-preview.ts';
 
 /** Why a card's Replace and Remove, and Add file…, are off for now. */
 const REPLACE_RUNNING = 'Wait for the file going up to finish';
+
+const orderByTitle = (datasets: readonly DatasetView[]): DatasetView[] => [...datasets].sort((a, b) => sourceTitleOf(a).localeCompare(sourceTitleOf(b), 'en', { sensitivity: 'base' }) || a.id.localeCompare(b.id));
 
 export type SourcesPanelOptions = {
   host: HTMLElement;
@@ -34,6 +88,8 @@ export type SourcesPanelOptions = {
   onChanged: (page: DataPageResponse) => void;
   /** Add file…: the view's own file picker and import preview. */
   onAddFile: () => void;
+  /** Sources whose refresh was lost to a service restart. */
+  lost: () => ReadonlySet<string>;
   /** Why sources can't be changed here, or null: no Add, Replace or Remove, the chat offered instead. */
   locked: () => SourcesLock | null;
   /** Continue in chat, offered in Add's place on a locked page. */
@@ -48,7 +104,19 @@ export type SourcesPanel = {
 };
 
 /** Per-row state that survives a repaint: an action in flight, its error, a replace's upload line. */
-type RowState = { busy: 'replace' | 'remove' | 'reveal' | null; error: string | null };
+type RowState = { busy: 'replace' | 'remove' | 'reveal' | 'refresh' | 'stop' | 'approval' | null; error: string | null; /** When Refresh was pressed: Stop takes its place, so a double click must not stop it. */ pressedAt: number; question?: ReturnType<typeof askSheet> | null };
+
+const online = (): boolean => navigator.onLine !== false;
+
+/**
+ * The page's open rule, called once by the data view when it has read the page: asks for a refresh only when the user
+ * turned "Refresh web addresses when I open this page" on. The service runs only approved, stale web addresses.
+ */
+export const refreshOnOpen = (slug: string, page: DataPageResponse): void => {
+  if (!refreshesOnOpen(page, online())) return;
+  // A refusal changes nothing on the page: its sources still say how old they are and offer Refresh.
+  void client.call('POST /data/:slug/refresh', { params: { slug }, body: { datasets: 'all', reason: 'open', agent: null } }).catch(() => undefined);
+};
 
 export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => {
   const phone = options.layout === 'phone';
@@ -57,7 +125,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   const rowOf = (id: string): RowState => {
     let state = rows.get(id);
     if (state === undefined) {
-      state = { busy: null, error: null };
+      state = { busy: null, error: null, pressedAt: 0 };
       rows.set(id, state);
     }
     return state;
@@ -65,6 +133,8 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   let sheet: SheetHandle | null = null;
   /** Set by Undo: focus goes to this source's row once it is drawn again. */
   let focusAfter: string | null = null;
+  /** The card whose own button had the keyboard when it was pressed: its next button gets it (Refresh becomes Stop). */
+  let mainAfter: string | null = null;
   /** Closed: an action still in flight finishes on the service but sends, opens and moves focus no more. */
   let closed = false;
   /**
@@ -79,7 +149,10 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     onClose: () => {
       closed = true;
       replaceLine.cancel();
+      for (const row of rows.values()) row.question?.cancel();
       notice.dispose();
+      window.removeEventListener('online', onConnection);
+      window.removeEventListener('offline', onConnection);
       options.onClosed();
     },
   });
@@ -88,12 +161,32 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
 
   const headLine = h('p', { class: 'dc-data-sources-head', role: 'status' });
   const typesLine = h('p', { class: 'dc-data-sources-types' }, FILE_TYPES_LINE);
-  const addButton = btn({ label: SOURCES_EMPTY_ACTION, variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', icon: 'plus', onClick: () => {
-    if (!replaceRunning()) options.onAddFile();
+  // Add file…, or Add source… once this build has a live kind to offer beside a file.
+  const addButton = btn({ label: offersLive() ? ADD_SOURCE_LABEL : SOURCES_EMPTY_ACTION, variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', icon: 'plus', onClick: () => {
+    if (replaceRunning()) return;
+    if (offersLive()) addSource();
+    else options.onAddFile();
   } });
+  const addSource = (): void =>
+    void openAddSource({
+      host: options.host,
+      slug: options.slug,
+      layout: options.layout,
+      baseSha: () => options.page()?.definitionSha ?? '',
+      onAddFile: options.onAddFile,
+      onAdded: (page, name) => {
+        const had = new Set(options.page()?.datasets.map((one) => one.id));
+        focusAfter = page.datasets.find((one) => !had.has(one.id))?.id ?? null;
+        options.onChanged(page);
+        toast('success', addedLine(name));
+      },
+    });
   const chatButton = btn({ label: 'Continue in chat', variant: 'outline', size: phone ? 'default' : 'sm', icon: 'chat', onClick: () => options.onContinue() });
   chatButton.el.hidden = true;
-  const head = h('div', { class: 'dc-data-sources-top' }, h('div', { class: 'dc-data-sources-top-text' }, headLine, typesLine), addButton.el, chatButton.el);
+  const allButton = btn({ label: REFRESH_ALL, variant: 'outline', size: phone ? 'default' : 'sm', icon: 'reset', onClick: () => void refreshAll() });
+  allButton.el.classList.add('dc-data-sources-all');
+  allButton.el.hidden = true;
+  const head = h('div', { class: 'dc-data-sources-top' }, h('div', { class: 'dc-data-sources-top-text' }, headLine, typesLine), h('div', { class: 'dc-data-sources-top-actions' }, allButton.el, addButton.el, chatButton.el));
   /** Add file… or, on a locked page, Continue in chat. */
   const showAction = (lock: SourcesLock | null): void => {
     addButton.el.hidden = lock !== null;
@@ -107,7 +200,34 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
   const picker = h('input', { type: 'file', accept: DATA_FILE_ACCEPT, hidden: true, tabindex: '-1', 'aria-hidden': 'true' });
   let replacing: DatasetView | null = null;
   const replaceLine = mountUploadLine({ compact: phone });
-  sheet.body.append(picker, head, notice.el, loading, empty, list);
+  // What Refresh all did, and what it left out.
+  const answer = h('div', { class: 'dc-data-live-answer', role: 'status', hidden: true });
+  const first = h('div', { class: 'dc-data-live-first', role: 'note', hidden: true });
+  const firstDone = btn({ label: FIRST_LIVE_DONE, variant: 'ghost', size: touch, onClick: () => void putFirstAway() });
+  first.append(h('p', null, FIRST_LIVE_LINE), firstDone.el);
+
+  // Refresh settings. Built once, so a page read again never closes an open list or takes the keyboard.
+  const settingsSummary = h('summary', { class: 'dc-more-summary' });
+  const settingsError = h('p', { class: 'dc-form-error', role: 'alert', hidden: true });
+  const pageAgeHost = h('div', { class: 'dc-data-live-control' });
+  const openHost = h('div', { class: 'dc-data-live-control' });
+  const agesHost = h('div', { class: 'dc-data-live-ages', role: 'group', 'aria-label': `Data goes stale after. ${SOURCE_AGES_LABEL}` }, h('p', null, SOURCE_AGES_LABEL));
+  const settingsBody = h('div', { class: 'dc-more-body dc-data-live-settings-body' }, pageAgeHost, agesHost, openHost, settingsError);
+  const settings = h('details', { class: 'dc-more dc-data-live-settings', hidden: true }, settingsSummary, settingsBody);
+  foldDetails(settings, settingsBody);
+  const pageAge = mountSelect(pageAgeHost, {
+    label: 'Data goes stale after',
+    value: '1h',
+    options: CACHE_AGE_OPTIONS.map(({ id, label }) => ({ id, label })),
+    onChange: (id) => {
+      const cacheAge = pickedAge(id);
+      if (cacheAge != null) void saveSettings({ cacheAge });
+    },
+  });
+  const openRule = mountSwitch(openHost, { label: OPEN_RULE_LABEL, description: OPEN_RULE_NOTE, checked: false, onChange: (checked) => void saveSettings({ refreshOnOpen: checked }) });
+  const ages = new Map<string, { el: HTMLElement; select: SelectHandle }>();
+
+  sheet.body.append(picker, head, first, answer, settings, notice.el, loading, empty, list);
 
   // ---------------------------------------------------------------- actions
   const reload = async (): Promise<void> => {
@@ -186,6 +306,27 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     void replace(dataset, file);
   });
 
+  /**
+   * The sheet to send with a workbook replacement: undefined keeps the stored one; a workbook without it asks
+   * "Which sheet?" and null is Cancel.
+   */
+  const sheetForReplace = async (dataset: DatasetView, name: string, uploadId: string): Promise<string | null | undefined> => {
+    const stored = dataset.source.file?.sheet ?? null;
+    if (stored === null) return undefined;
+    const preview = await client.call('POST /data/:slug/sources/preview', { params: { slug: options.slug }, body: { uploadId, name } });
+    if (preview.sheets === null || preview.sheets.some((sheet) => sheet.name === stored)) return undefined;
+    if (closed) return null;
+    replaceLine.clear();
+    const state = rowOf(dataset.id);
+    const question = askSheet({ sheets: orderedSheets(preview.sheets), missing: stored, phone, locale: host.snapshot()?.locale || 'en-US' });
+    state.question = question;
+    paint();
+    question.focus();
+    const picked = await question.answer;
+    state.question = null;
+    return picked;
+  };
+
   const replace = async (dataset: DatasetView, file: File): Promise<void> => {
     const state = rowOf(dataset.id);
     if (closed || replaceRunning()) return;
@@ -206,7 +347,13 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
         void freeUpload(uploadId);
         return;
       }
-      const page = await client.call('POST /data/:slug/sources/:dataset/replace', { params: { slug: options.slug, dataset: dataset.id }, body: { uploadId } });
+      const sheet = accepted.format === 'xlsx' ? await sheetForReplace(dataset, file.name, uploadId) : undefined;
+      if (sheet === null || closed) {
+        void freeUpload(uploadId);
+        replaceLine.clear();
+        return;
+      }
+      const page = await client.call('POST /data/:slug/sources/:dataset/replace', { params: { slug: options.slug, dataset: dataset.id }, body: { uploadId, ...(sheet === undefined ? {} : { sheet }) } });
       replaceLine.clear();
       options.onChanged(page);
     } catch (error) {
@@ -218,7 +365,209 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     }
   };
 
+  // ---------------------------------------------------------------- live sources
+  const onConnection = (): void => paint();
+  window.addEventListener('online', onConnection);
+  window.addEventListener('offline', onConnection);
+
+  const askRefresh = (datasets: RefreshBody['datasets']) => client.call('POST /data/:slug/refresh', { params: { slug: options.slug }, body: { datasets, reason: 'click', agent: null } });
+
+  /** One action on a live card: busy while it runs, a failure in its own words, then the page as it is now. */
+  const onCard = async (dataset: DatasetView, busy: 'refresh' | 'stop' | 'approval', failed: string, run: (state: RowState) => Promise<void>): Promise<void> => {
+    const state = rowOf(dataset.id);
+    if (state.busy !== null) return;
+    const active = list.ownerDocument.activeElement;
+    if (active instanceof HTMLElement && active.dataset.do === 'main' && active.closest<HTMLElement>('[data-source]')?.dataset.source === dataset.id) mainAfter = dataset.id;
+    state.busy = busy;
+    state.error = null;
+    paint();
+    try {
+      await run(state);
+      // The service has done it: a page that can't be read again right now is not this action failing.
+      if (!closed) await reload().catch(() => undefined);
+    } catch (error) {
+      state.error = `${failed} ${errorText(error)}`;
+    } finally {
+      state.busy = null;
+      if (!closed) paint();
+    }
+  };
+
+  const refreshOne = (dataset: DatasetView): Promise<void> => {
+    rowOf(dataset.id).pressedAt = Date.now();
+    return onCard(dataset, 'refresh', 'Couldn’t start the refresh.', async (state) => {
+      const { skipped } = await askRefresh([dataset.id]);
+      // Pressed again too soon, or decided in another window meanwhile: the service's own reason.
+      const why = skipped.find((one) => one.dataset === dataset.id);
+      if (why !== undefined && why.reason !== 'running') state.error = shownWords(why.message);
+    });
+  };
+
+  const stopOne = (dataset: DatasetView): void => {
+    if (Date.now() - rowOf(dataset.id).pressedAt < ARM_MS) return;
+    void onCard(dataset, 'stop', 'Couldn’t stop it.', async () => {
+      const running = runOfSource(options.page()?.runs ?? [], dataset.id);
+      if (running !== null) await client.call('DELETE /data/:slug/refresh/:runId', { params: { slug: options.slug, runId: running.run.id } });
+    });
+  };
+
+  const removeApproval = (dataset: DatasetView): Promise<void> =>
+    onCard(dataset, 'approval', 'Couldn’t remove the approval.', async () => {
+      await client.call('DELETE /data/:slug/approvals/:dataset', { params: { slug: options.slug, dataset: dataset.id } });
+    });
+
+  const reread = (): void => void reload().catch(() => undefined);
+  const review = (dataset: DatasetView): void => {
+    openApprovalSheet({ host: options.host, slug: options.slug, layout: options.layout, dataset: dataset.id, onDecided: reread });
+  };
+  const reviewRows = (dataset: DatasetView): void => {
+    openHeldReview({ host: options.host, slug: options.slug, layout: options.layout, dataset: dataset.id, onDecided: reread });
+  };
+  const openChatOf = (dataset: DatasetView): void => {
+    const sessionId = chatOfSource(options.page()?.runs ?? [], dataset.id);
+    if (sessionId !== null) void openCodingChat(sessionId);
+  };
+  const keepWaiting = (dataset: DatasetView): void =>
+    void onCard(dataset, 'approval', 'Couldn’t keep waiting.', async () => {
+      const running = runOfSource(options.page()?.runs ?? [], dataset.id);
+      if (running !== null) await client.call('POST /data/:slug/refresh/:runId/wait', { params: { slug: options.slug, runId: running.run.id } });
+    });
+
+  let allBusy = false;
+  const refreshAll = async (): Promise<void> => {
+    const page = options.page();
+    if (page === null || allBusy) return;
+    const plan = refreshAllPlan(page.datasets, online());
+    allBusy = true;
+    paint();
+    try {
+      const skipped = plan.ask === null ? [] : (await askRefresh(plan.ask)).skipped;
+      const said = refreshAllAnswer(page.datasets, plan.ask, [...plan.skipped, ...skipped]);
+      sayAnswer(said.line, said.skipped);
+      if (!closed) await reload().catch(() => undefined);
+    } catch (error) {
+      sayAnswer(`Couldn’t refresh. ${errorText(error)}`, []);
+    } finally {
+      allBusy = false;
+      if (!closed) paint();
+    }
+  };
+  const sayAnswer = (line: string, skipped: readonly string[]): void => {
+    if (closed) return;
+    const dismiss = iconBtn({ icon: 'close', label: 'Dismiss', size: 'sm', onClick: () => {
+      allButton.el.focus();
+      foldBlock(answer, false);
+    } });
+    answer.replaceChildren(h('div', { class: 'dc-data-live-answer-text' }, h('p', null, line), skipped.length === 0 ? null : h('ul', null, ...skipped.map((one) => h('li', null, one)))), dismiss);
+    if (answer.hidden) foldBlock(answer, true);
+  };
+
+  const saveSettings = async (body: DataSettingsBody): Promise<void> => {
+    settingsError.hidden = true;
+    try {
+      options.onChanged(await client.call('PATCH /data/:slug/settings', { params: { slug: options.slug }, body }));
+    } catch (error) {
+      settingsError.textContent = `Couldn’t save that. ${errorText(error)}`;
+      settingsError.hidden = false;
+    } finally {
+      // The page has the saved values, so a choice that wasn't saved goes back to what is.
+      paintSettings();
+    }
+  };
+  const putFirstAway = async (): Promise<void> => {
+    firstDone.set({ loading: true });
+    try {
+      options.onChanged(await client.call('PATCH /data/:slug/settings', { params: { slug: options.slug }, body: { noticeShown: true } }));
+      if (!closed) addButton.el.focus();
+    } catch (error) {
+      toast('error', `Couldn’t save that. ${errorText(error)}`);
+    } finally {
+      firstDone.set({ loading: false });
+    }
+  };
+
+  const paintSettings = (): void => {
+    const page = options.page();
+    const live = page === null || options.locked() !== null ? [] : orderByTitle(page.datasets.filter((one) => isLiveSource(one) && liveKinds[one.kind === 'web' ? 'web' : 'agent']));
+    settings.hidden = live.length === 0;
+    if (page === null || live.length === 0) return;
+    const hasWeb = live.some((one) => one.kind === 'web');
+    const age = pageAgeOf(page);
+    settingsSummary.textContent = refreshSettingsLine(page, hasWeb);
+    pageAge.update({ value: age });
+    openHost.hidden = !hasWeb;
+    openRule.update({ checked: page.settings.refreshOnOpen });
+    for (const [id, one] of ages) {
+      if (live.some((dataset) => dataset.id === id)) continue;
+      one.el.remove();
+      ages.delete(id);
+    }
+    for (const dataset of live) {
+      const props = { label: sourceTitleOf(dataset), value: sourceAgeValue(page, dataset.id), options: sourceAgeOptions(age) };
+      const known = ages.get(dataset.id);
+      if (known !== undefined) {
+        known.select.update(props);
+        continue;
+      }
+      const el = h('div', { class: 'dc-data-live-control' });
+      const select = mountSelect(el, {
+        ...props,
+        onChange: (id) => {
+          const own = pickedAge(id);
+          if (own !== undefined) void saveSettings({ cacheAgeBySource: { [dataset.id]: own } });
+        },
+      });
+      ages.set(dataset.id, { el, select });
+      agesHost.append(el);
+    }
+  };
+
   // ---------------------------------------------------------------- drawing
+  const liveNode = (dataset: DatasetView, view: LiveRowView): HTMLElement => {
+    const state = rowOf(dataset.id);
+    const title = h('h3', { class: 'dc-data-source-title', id: `dc-src-${dataset.id}` }, view.title);
+    const chip = h('span', { class: 'dc-data-chip', 'data-tone': view.chip.tone }, view.chip.label);
+    const run: Record<LiveMainId, () => void> = { refresh: () => void refreshOne(dataset), stop: () => stopOne(dataset), review: () => review(dataset), chat: () => options.onContinue(), rows: () => reviewRows(dataset), wait: () => keepWaiting(dataset), 'open-chat': () => openChatOf(dataset) };
+    const menuRun: Record<LiveMenuId, () => void> = { refresh: () => void refreshOne(dataset), show: () => review(dataset), 'remove-approval': () => void removeApproval(dataset), remove: () => void remove(dataset) };
+    let more: HTMLElement | null = null;
+    if (view.menu.length > 0) {
+      const button = iconBtn({ icon: 'more', label: `More for ${view.title}`, size: 'sm', disabled: state.busy !== null, onClick: () => undefined });
+      button.dataset.do = 'more';
+      attachMenu(button, () => view.menu.flatMap((item, at) => [...(item.destructive && at > 0 ? [{ separator: true as const }] : []), { id: item.id, label: item.label, destructive: item.destructive, ...(item.id === 'remove' && replaceRunning() ? { disabled: true, reason: REPLACE_RUNNING } : {}) }]), (id) => {
+        const item = view.menu.find((one) => one.id === id);
+        if (item !== undefined) menuRun[item.id]();
+      });
+      more = button;
+    }
+    const action = view.action;
+    let main: HTMLElement | null = null;
+    if (action !== null) {
+      const control = btn({ label: action.label, variant: 'outline', size: touch, disabled: action.disabled || state.busy !== null, loading: state.busy !== null && state.busy !== 'remove', onClick: () => run[action.id](), ...(action.id === 'refresh' ? { icon: 'reset' as const } : {}) });
+      control.el.dataset.do = 'main';
+      control.el.setAttribute('aria-describedby', title.id);
+      if (action.reason !== null) control.el.title = action.reason;
+      main = control.el;
+    }
+    const extra = view.extra.map((one) => {
+      const control = btn({ label: one.label, variant: 'outline', size: touch, disabled: state.busy !== null, onClick: () => run[one.id](), ...(one.id === 'open-chat' ? { icon: 'chat' as const } : {}) });
+      control.el.dataset.do = one.id;
+      control.el.setAttribute('aria-describedby', title.id);
+      return control.el;
+    });
+    return h(
+      'li',
+      { class: 'dc-data-source dc-data-live', 'data-source': dataset.id, 'data-status': dataset.status, 'aria-labelledby': title.id, tabindex: '-1', 'aria-busy': String(state.busy !== null || dataset.status === 'refreshing') },
+      h('div', { class: 'dc-data-source-head' }, title, chip, more),
+      h('p', { class: 'dc-data-source-detail' }, h('span', { class: 'dc-data-source-kind' }, view.kind), ' · ', view.age),
+      view.facts === '' ? null : h('p', { class: 'dc-data-source-meta', title: view.facts }, view.facts),
+      view.problem ? h('p', { class: 'dc-data-source-problem' }, icon('alert', 14), h('span', null, view.sentence)) : h('p', { class: 'dc-data-live-says' }, view.sentence),
+      ...view.notes.map((note) => h('p', { class: 'dc-data-source-note' }, note)),
+      view.usedBy === null ? null : h('p', { class: 'dc-data-source-note' }, view.usedBy),
+      state.error === null ? null : h('p', { class: 'dc-form-error dc-data-source-error', role: 'alert' }, state.error),
+      main === null ? null : h('div', { class: 'dc-data-source-actions' }, ...extra, main),
+    );
+  };
+
   const rowNode = (dataset: DatasetView, view: SourceRowView): HTMLElement => {
     const state = rowOf(dataset.id);
     const chip = view.chip === null ? null : h('span', { class: 'dc-data-chip', 'data-tone': view.chip.tone }, view.chip.label);
@@ -259,12 +608,20 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       ...facts,
       upload,
       error,
+      state.question?.el ?? null,
       h('div', { class: 'dc-data-source-actions' }, ...actions),
     );
   };
 
   const paint = (): void => {
     const page = options.page();
+    paintSettings();
+    const hasLive = page !== null && options.locked() === null && page.datasets.some(isLiveSource) && offersLive();
+    first.hidden = !hasLive || page.notice !== 'first-live-source';
+    allButton.el.hidden = !hasLive;
+    const canAll = page !== null && refreshAllPlan(page.datasets, online()).ask !== null;
+    allButton.set({ loading: allBusy, disabled: !canAll, title: canAll ? '' : REFRESH_ALL_OFFLINE });
+    if (!hasLive) answer.hidden = true;
     if (page === null) {
       loading.hidden = false;
       empty.hidden = true;
@@ -296,16 +653,26 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     // itself again after every change, so a row that just got focus is often drawn twice).
     const active = list.ownerDocument.activeElement;
     const held = active instanceof HTMLElement && list.contains(active) ? (active.closest<HTMLElement>('[data-source]')?.dataset.source ?? null) : null;
-    const heldLabel = active instanceof HTMLButtonElement ? (active.textContent ?? '') : null;
+    const labelOf = (button: HTMLButtonElement): string => button.dataset.do ?? button.textContent ?? '';
+    const heldLabel = active instanceof HTMLButtonElement ? labelOf(active) : null;
     showAction(lock);
     addButton.set({ disabled: replaceRunning(), title: replaceRunning() ? REPLACE_RUNNING : '' });
-    list.replaceChildren(...ordered.map((dataset) => rowNode(dataset, sourceRow(dataset, { nowMs: now, phone, readOnly: lock !== null }))));
+    list.replaceChildren(
+      ...ordered.map((dataset) =>
+        dataset.kind === 'web' || dataset.kind === 'agent'
+          ? liveNode(dataset, liveSourceRow(dataset, { page, nowMs: now, online: online(), runs: liveKinds[dataset.kind], readOnly: lock !== null, lost: options.lost().has(dataset.id) }))
+          : rowNode(dataset, sourceRow(dataset, { nowMs: now, phone, readOnly: lock !== null })),
+      ),
+    );
     const target = focusAfter ?? held;
     focusAfter = null;
     if (target !== null) {
       const row = list.querySelector<HTMLElement>(`[data-source="${CSS.escape(target)}"]`);
-      const button = held === target && heldLabel !== null ? [...(row?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent === heldLabel && !b.disabled) : undefined;
-      (button ?? row)?.focus();
+      const button = held === target && heldLabel !== null ? [...(row?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => labelOf(b) === heldLabel && !b.disabled) : undefined;
+      // The card's button was off while it worked: the keyboard waits on the card and goes back to its next button.
+      const next = mainAfter === target ? row?.querySelector<HTMLButtonElement>('[data-do="main"]:not(:disabled)') : null;
+      if (next != null || mainAfter !== target) mainAfter = null;
+      (next ?? button ?? row)?.focus();
       // The row went (removed by someone else): the list itself, so focus never falls out of the panel.
       if (row === null && held !== null) list.focus();
     }

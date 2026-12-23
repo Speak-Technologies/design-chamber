@@ -115,7 +115,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.guest('const all = [...doc.querySelectorAll(".dc-data-part-more")]; all.at(-1).focus(); return true');
         await enter(p);
         await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the menu by keyboard');
-        for (let n = 0; n < 4; n += 1) {
+        // Copy part link is the last row, after the hand edits.
+        for (let n = 0; n < 12; n += 1) {
           if ((await p.guest('return doc.activeElement?.textContent ?? ""')) === 'Copy part link') break;
           await p.key('ArrowDown', { code: 'ArrowDown' });
         }
@@ -190,7 +191,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await p.shot(`${tag}-01-empty`);
       await drop('chat.mmd', 'sequenceDiagram\n a->>b: x');
       await checkSoon(async () => (await notices()).includes('chat.mmd:'), `${tag}: the next file has its own sentence`);
-      check(!(await notices()).includes('empty.mmd'), `${tag}: and the older one is gone (${await notices()})`);
+      // The old sentence closes by its height first, so it is still drawn for a moment.
+      await checkSoon(async () => !(await notices()).includes('empty.mmd'), `${tag}: and the older one is gone (${await notices()})`);
       await p.close();
     }
 

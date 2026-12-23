@@ -29,10 +29,11 @@ import {
 } from '../model/data-import-model.ts';
 import { dataLayoutOf } from '../model/data-view-model.ts';
 import { currentDevice } from '../components/device.ts';
-import { fileSize } from '../model/format.ts';
+import { fileSize, plural } from '../model/format.ts';
 import { noteMadeType, type NewContext, type NewPrefill } from '../types/registry.ts';
 import { freeUpload } from './data-upload.ts';
-import { mountImportPreview, mountUploadLine, type ImportPreviewHandle } from './import-preview.ts';
+import { holdPreview } from './preview-page.ts';
+import { mountImportPreview, mountUploadLine, type ImportPreviewHandle, type PreviewState } from './import-preview.ts';
 
 export const DATA_QUESTION_LABEL = 'What do you want to know?';
 export const DATA_QUESTION_PLACEHOLDER = 'Which regions grew fastest this quarter, and why?';
@@ -70,6 +71,18 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
   /** What Start already did, so Try again goes on from there. */
   let made: { uploadId: string | null; slug: string | null; title: string | null; added: boolean } = { uploadId: null, slug: null, title: null, added: false };
   let starting = false;
+  /** A workbook upload or preview still going for the current file; a change or close makes it stale. */
+  let previewSeq = 0;
+  let previewStalled = false;
+  /** The page was made only so the service could preview a workbook; Cancel removes it again. */
+  let previewMadePage = false;
+  let dropPreviewNote: (() => void) | null = null;
+  /** The preview's page is used or removed: it is no longer this sheet's to clean up. */
+  const letPreviewPageGo = (): void => {
+    previewMadePage = false;
+    dropPreviewNote?.();
+    dropPreviewNote = null;
+  };
   /**
    * Closed (Cancel, Escape, the close button): Start stops where it is. During the upload nothing is made and the staged
    * file is freed. Once the file is in, the page is being made: it is finished with its file (a make that fails frees
@@ -83,9 +96,19 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
     subtitle: 'Add a file, say what you want to know, and the agent builds the page from it.',
     onClose: () => {
       closed = true;
+      previewSeq += 1;
       line.cancel();
       preview?.dispose();
-      // A file sent by an earlier Start that never became a source (Try again was showing): free it now.
+      preview = null;
+      // A page made only to read a workbook's sheets goes again when the sheet closes before Start.
+      if (previewMadePage && !starting && !made.added && made.slug !== null) {
+        const slug = made.slug;
+        made.slug = null;
+        made.title = null;
+        letPreviewPageGo();
+        void client.call('DELETE /designs/:slug', { params: { slug } }).catch(() => undefined);
+      }
+      // A file sent by the preview or an earlier Start that never became a source (Try again was showing): free it now.
       if (!starting && !made.added && made.uploadId !== null) {
         void freeUpload(made.uploadId);
         made.uploadId = null;
@@ -136,10 +159,109 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
   const cancel = btn({ label: 'Cancel', variant: 'ghost', size: phone ? 'default' : 'sm', onClick: () => sheet.close() });
   const start = btn({ label: 'Start', variant: 'default', emphasis: 'primary', size: phone ? 'default' : 'sm', disabled: true, title: 'Add a file first', onClick: () => void go() });
 
+  const paintFileMeta = (next: File, state: PreviewState | null): void => {
+    const base = fileSize(next.size, locale);
+    if (format !== 'xlsx' || (state?.kind === 'refused' && state.sheets === null)) {
+      fileMeta.textContent = base;
+      return;
+    }
+    if ((state?.kind === 'ready' || state?.kind === 'refused') && state.sheets !== null) {
+      fileMeta.textContent = `${base} · ${plural(state.sheets.length, 'sheet', 'sheets')}`;
+      return;
+    }
+    fileMeta.textContent = previewStalled ? base : `${base} · Reading the workbook…`;
+  };
+
   const paintStart = (): void => {
     const state = preview?.state();
     const ready = state?.kind === 'ready';
-    start.set({ disabled: !ready || starting, title: file === null ? 'Add a file first' : state?.kind === 'reading' ? 'Wait for the preview first' : state?.kind === 'refused' ? 'This file can’t be added as it is. Choose another.' : '' });
+    let title = '';
+    if (file === null) title = 'Add a file first';
+    else if (preview === null) title = format === 'xlsx' ? (previewStalled ? 'Choose the file again to read the workbook' : 'Wait for the workbook preview first') : '';
+    else if (state?.kind === 'reading') title = 'Wait for the preview first';
+    else if (state?.kind === 'refused') title = state.sheets === null ? 'This file can’t be added as it is. Choose another.' : 'This sheet can’t be added. Pick another.';
+    start.set({ disabled: !ready || starting, title });
+  };
+
+  const startXlsxPreview = async (next: File, nextFormat: ImportFormat, mine: number): Promise<void> => {
+    try {
+      const uploadId = await line.send(next);
+      if (mine !== previewSeq || closed) {
+        if (uploadId !== null) void freeUpload(uploadId);
+        return;
+      }
+      if (uploadId === null) {
+        previewStalled = true;
+        paintFileMeta(next, null);
+        paintStart();
+        return;
+      }
+      made.uploadId = uploadId;
+      // Route 6 belongs to a data page: make it now for the sheet list, and remove it again if the sheet closes first.
+      if (made.slug === null) {
+        const directory = host.snapshot()?.directory ?? null;
+        const created = await client.call('POST /artifacts', { body: { type: 'data', title: pageTitleOf(next.name), brief: question.trim(), projectDirectory: directory } });
+        if (mine !== previewSeq || closed) {
+          void client.call('DELETE /designs/:slug', { params: { slug: created.slug } }).catch(() => undefined);
+          void freeUpload(uploadId);
+          if (made.uploadId === uploadId) made.uploadId = null;
+          return;
+        }
+        made.slug = created.slug;
+        made.title = created.summary.title ?? pageTitleOf(next.name);
+        previewMadePage = true;
+        dropPreviewNote = holdPreview(ctx.surface ?? 'page', created.slug);
+      }
+      const slug = made.slug;
+      if (slug === null) return;
+      line.clear();
+      let sending: Promise<string | null> | null = null;
+      /** The staged workbook, sent again when a refused add used it up. */
+      const upload = (): Promise<string | null> => {
+        if (made.uploadId !== null) return Promise.resolve(made.uploadId);
+        sending ??= line
+          .send(next)
+          .then((id) => {
+            if (mine !== previewSeq || closed) {
+              if (id !== null) void freeUpload(id);
+              return null;
+            }
+            if (id !== null) line.clear();
+            made.uploadId = id;
+            return id;
+          })
+          .finally(() => {
+            sending = null;
+          });
+        return sending;
+      };
+      const active = mountImportPreview({
+        file: next,
+        format: nextFormat,
+        layout,
+        xlsx: { slug, upload },
+        onState: (state) => {
+          if (mine !== previewSeq) return;
+          paintFileMeta(next, state);
+          paintStart();
+        },
+      });
+      if (mine !== previewSeq || closed) {
+        active.dispose();
+        return;
+      }
+      preview?.dispose();
+      preview = active;
+      previewSlot.replaceChildren(active.el);
+      paintFileMeta(next, active.state());
+      paintStart();
+    } catch (error) {
+      if (mine !== previewSeq || closed) return;
+      previewStalled = true;
+      line.fail(`Couldn’t read ${shownName(next.name)}. ${errorText(error)}`);
+      paintFileMeta(next, null);
+      paintStart();
+    }
   };
 
   const takeFile = (next: File): void => {
@@ -154,23 +276,46 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
     }
     dropProblem.hidden = true;
     sheet.markEdited();
+    previewSeq += 1;
+    const mine = previewSeq;
+    line.cancel();
     line.clear();
     preview?.dispose();
+    preview = null;
+    previewStalled = false;
+    // A page made only to read a workbook's sheets goes again when another file is chosen before Start.
+    if (previewMadePage && !made.added && made.slug !== null) {
+      const slug = made.slug;
+      made.slug = null;
+      made.title = null;
+      void client.call('DELETE /designs/:slug', { params: { slug } }).catch(() => undefined);
+    }
+    letPreviewPageGo();
     file = next;
     format = accepted.format;
-    // The old file's staged copy, if an earlier Start sent it and it never became a source, isn't needed now.
+    // The old file's staged copy, if a preview or an earlier Start sent it and it never became a source, isn't needed now.
     if (!made.added && made.uploadId !== null) void freeUpload(made.uploadId);
     // A page already made (its add was refused) stays the one Start fills: a new file never makes a second page.
     made = { uploadId: null, slug: made.slug, title: made.title, added: false };
     start.set({ label: 'Start' });
     fileName.textContent = shownName(next.name);
     fileName.title = shownName(next.name);
-    fileMeta.textContent = fileSize(next.size, locale);
+    paintFileMeta(next, null);
     fileRow.hidden = false;
     drop.hidden = true;
-    preview = mountImportPreview({ file: next, format, layout, onState: () => paintStart() });
-    previewSlot.replaceChildren(preview.el);
-    paintStart();
+    if (format === 'xlsx') {
+      paintStart();
+      void startXlsxPreview(next, accepted.format, mine);
+    } else {
+      preview = mountImportPreview({
+        file: next,
+        format,
+        layout,
+        onState: () => paintStart(),
+      });
+      previewSlot.replaceChildren(preview.el);
+      paintStart();
+    }
     change.el.focus({ preventScroll: true });
   };
 
@@ -234,6 +379,8 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
       questionHost.querySelector<HTMLElement>('textarea')?.focus();
       return;
     }
+    // Start owns a page made for the workbook preview: Cancel after this point keeps it like any page Start made.
+    letPreviewPageGo();
     starting = true;
     start.set({ loading: true });
     change.set({ disabled: true });
@@ -256,7 +403,15 @@ export const openDataNew = (ctx: NewContext, prefill: NewPrefill = {}): void => 
       // From here the page exists: closing the sheet still adds the file, so the page isn't left without it.
       if (!made.added) {
         const page = await client.call('GET /data/:slug', { params: { slug } });
-        await client.call('POST /data/:slug/sources', { params: { slug }, body: { uploadId: made.uploadId, name: chosen.name, read: ready.read, columns: ready.columns, baseSha: page.definitionSha } });
+        const body = {
+          uploadId: made.uploadId,
+          name: chosen.name,
+          read: ready.read,
+          columns: ready.columns,
+          baseSha: page.definitionSha,
+          ...(ready.sheet === undefined ? {} : { sheet: ready.sheet }),
+        };
+        await client.call('POST /data/:slug/sources', { params: { slug }, body });
         made.added = true;
       }
       noteMadeType(slug, 'data');

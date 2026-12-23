@@ -149,7 +149,7 @@ const PIN_COALESCE_MS = 1000;
 
 export type InstructionsContext = {
   settings: Pick<SettingsStore, 'root' | 'onRootChange'>;
-  hostCalls: HostCalls;
+  hostCalls: Pick<HostCalls, 'setInstructions'>;
   log: Logger;
 };
 

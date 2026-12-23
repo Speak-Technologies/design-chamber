@@ -15,6 +15,8 @@ import { TAILWIND_CONFIG } from '../systems/extract-rules.ts';
 import { ensureSystemStore } from '../systems/store.ts';
 import { ensureArtifactStore } from '../artifacts/store.ts';
 import { exportDataZip } from '../data/export-zip.ts';
+import { dataKeyFilePath } from '../data/key.ts';
+import { dataServiceOrNull } from '../data/service.ts';
 
 type ExportLane = { exports: ExportService; reveal: RevealService; issue: (absolutePath: string) => void };
 
@@ -73,7 +75,8 @@ export function registerExportRoutes(router: Router, ctx: ServiceContext): void 
         .assertKnownType(params.slug)
         .catch(() => null);
       if (item !== null && item.as === 'artifact' && item.type === 'data') {
-        const written = await exportDataZip(ctx, { settings: ctx.settings, issue: lane.issue }, { slug: item.slug, dir: item.dir });
+        const data = dataServiceOrNull(ctx);
+        const written = await exportDataZip(ctx, { settings: ctx.settings, issue: lane.issue, keyFile: data?.keyFile ?? dataKeyFilePath(), ...(data === null ? {} : { kinds: data.kinds }) }, { slug: item.slug, dir: item.dir });
         ctx.log.info('export.written', { slug: item.slug, format: 'zip', bytes: written.bytes });
         return { ...written, format: 'zip' };
       }

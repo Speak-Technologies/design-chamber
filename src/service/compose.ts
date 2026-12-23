@@ -367,10 +367,15 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
   registerWhiteboardMediaRoutes(router, ctx);
   registerBoardTemplatesRoutes(router, ctx);
   registerWhiteboardImportsRoutes(router, ctx);
-  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4). WP-D1d builds routes 1 to 10 and 19; the rest
-  // answer "Not built yet." behind the bearer check and the data guard until their work packages. The data key lives
-  // beside settings.json (AD-D8), so DC_SETTINGS_PATH moves it too.
-  registerDataRoutes(router, ctx, { keyFile: dataKeyFilePath(options.env ?? process.env, process.platform, options.homeDir) });
+  // Phase 4: Data (documentation/specs/phase-4-data-technical.md §4). Duplicate answers "Not built yet." behind the bearer
+  // check and the data guard until its work package. Refreshes run from here on a click only, and stop with the service.
+  // The refresh chat hears its turns through `turnEvents`, and the watcher says when an agent left rows in a page's
+  // `incoming/`. The data key lives beside settings.json (AD-D8), so DC_SETTINGS_PATH moves it too.
+  registerDataRoutes(router, ctx, {
+    keyFile: dataKeyFilePath(options.env ?? process.env, process.platform, options.homeDir),
+    turns: turnEvents,
+    drops: { onIncoming: watcher.onIncoming, ready: () => watcher.ready },
+  });
   // Drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T): drawings.json over a canvas's screens.
   registerDrawingsRoutes(router, ctx);
 

@@ -98,7 +98,8 @@ and folders organise only: **nothing here changes a design's rules, pinned syste
 - No manual artboard dragging (auto-grid only), no multi-user/comments sync. (PNG, PDF and PPTX export
   were a non-goal until Phase 3, which adds them: `documentation/specs/phase-3-technical.md`. Phase 3 also
   uses CDP in two more places: the export render, on the same offline browser path as the check, and URL
-  capture, in a separate browser whose only network is the service's egress proxy.)
+  capture, in a separate browser whose only network is the service's egress proxy. Phase 5 adds the second and last
+  outbound path, a data page's approved web address: §9.24.)
 - No runtime `fetch()`/XHR of local files from inside a design, no ES-module graphs across files,
   no remote assets (CDN scripts, web fonts, remote images): the host CSP blocks them (§4.1).
 - No automatic move of designs when the root changes.
@@ -410,7 +411,7 @@ contributes.blocks: [
 ]
 ```
 
-Still no `provides`, no `sessionControl`, no `origins`, no `files`/`filesystem`. `defaultExpanded: true`
+Still no `provides`, no `sessionControl` (Phase 5 T16 adds it as exactly `{}`, §9.24), no `origins`, no `files`/`filesystem`. `defaultExpanded: true`
 because a folded section is never seen and the idle frame costs one long-poll; `requiresProject: false`
 because designs live in the designs root, not in a project. Two of four block slots stay free.
 
@@ -759,6 +760,8 @@ rules take `project: { state, found } | null`; `null` (the New dialog, which has
 there is no own system. `view.json` beside `settings.json` (§7, `PUT /view`): `{ v: 1, at, surface, slug, title,
 screen, viewport, mode, selection }` (`src/shared/view.ts`), written only by the service, read by `dc read` and `dc
 list`, stale after `VIEW_STALE_MS` (3 min). No secret, no file content, no comment text.
+**Data pages:** `data-key` (32 random bytes, mode 0600) and, from Phase 5 T7, `data-approvals.json` (mode 0600, at most
+`DATA_APPROVAL_COUNTER_BYTES_MAX`, 1 MiB) sit beside `settings.json` too: §9.24.
 
 ### 6.6 Runtime record, Phase 1.5 (P15 §U3.3)
 `runtime.json` beside `settings.json` (same folder, `designChamberDataDir` in `src/shared/app-data.ts`,
@@ -1734,7 +1737,9 @@ One engine, two callers: the agent's CLI and the service's on-demand run.
   answer from it instead of stat-walking the root.
 - **`host-calls.ts`** wraps `createServiceHost({ env })` (F27) as `setInstructions(text) →
   'saved' | 'unavailable' | 'refused'`; no callback URL (tests, old hosts) → `unavailable`, logged once;
-  a refusal logs its code only.
+  a refusal logs its code only. It is also the only file that may call the host's `sessions.*`: `startSession`,
+  `sendToSession`, `sessionStatus` and `stopSession` answer a result code (`HostSessionProblem` in `context.ts`) and
+  answer `unavailable` without asking the host until Phase 5 T16 (§9.24).
 
 ### 9.11 Session events and turn snapshots, Phase 1.5 (P15 §U4)
 `routes/session-events.ts`: read the body with `readSessionEventRequest` (400 on `null`); check the
@@ -2280,6 +2285,27 @@ PNGs 720 px at 2×, height ≤ 1 200, ≤ 1 MiB, 5 s each, 60 s per batch, ≤ 8
 `PROJECT_ENTRIES_MAX` 100 · `MEMBERSHIP_CHANGES_MAX` 64 · `MEMBERSHIP_SLUGS_TOTAL_MAX` 400 · `FILING_PROJECTS_MAX`
 14 · `FOLDER_REQUEST_NAMES_MAX` 10 · `SYSTEM_CANDIDATES_MAX` 50 / `SYSTEM_CANDIDATES_SHOWN_MAX` 10 ·
 `LOCATION_READ_LIST_MAX` 20 · `SYSTEM_SWATCHES_MAX` 6 · registry 1 MiB (`FOLDERS_FILE_MAX_BYTES`, service-side).
+
+### 9.24 Live data, Phase 5 (`documentation/specs/phase-5-data-plan.md`; contracts landed, services to come)
+The plan's §4 holds the shapes and §5 the threat model; this section names what touches the rest of the service. No new
+route: `ROUTE_KEYS` keeps its count.
+- **The second outbound path.** After page capture (`src/service/capture/`), a data page's web source is the only other
+  thing the service fetches from the internet: `src/service/data/fetch-source.ts` (T4). Every hop, the first and each
+  redirect, is judged by capture's address policy before the connection is made, and only an address the user approved
+  is fetched. It sends no cookie, sign-in or referrer. No timer starts a fetch.
+- **Adding an address by hand.** `POST /data/:slug/sources/preview` takes `web` (`ApprovedWebAddress`) in place of
+  `uploadId` or `dataset`, fetches once and answers an `uploadId` staged under the approved hash; `POST
+  /data/:slug/sources` takes that `uploadId` with the same `web`, 409 when the hashes differ. Until T12 both routes
+  refuse `web` with 400.
+- **The approval counter file.** `data-approvals.json` beside `settings.json` and `data-key` (T7): one number per page
+  folder name, raised before anything that takes an approval away. `live.json` carries the same number as `seq` (absent
+  reads as 0). A `live.json` with a lower `seq` is an old copy put back: its approvals, held rows and refresh on open
+  don't count. A missing or damaged counter file means every live source asks again.
+- **The coming permission.** `contributes.sessionControl` as exactly `{}` (T16: no reading of answers, no answering of
+  permissions). OpenChamber keeps the whole extension off after that update until the user allows it, so it ships in its
+  own pull request and opens the release note.
+- **Fakes.** `src/guest/fakes/data-live.ts` shows every `DatasetStatus`, `RefreshRunState` and approval state and answers
+  routes 11 to 18 on a page seeded with `service.data.live.seed(slug, …)`.
 
 ---
 

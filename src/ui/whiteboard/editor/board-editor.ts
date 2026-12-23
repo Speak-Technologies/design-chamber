@@ -994,6 +994,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     }
     paintScreen(state);
     chrome.update(chromeOf(state));
+    view.refitOpen();
     a11y.update();
     paintSelection();
     organise?.update();

@@ -67,15 +67,20 @@ test('agent text: one hostile string through every data path the agent reads com
   const section: DataReadSection = {
     state: 'ok',
     problem: null,
-    datasets: [{ id: 'orders', title: HOSTILE, kind: 'file', columns: [`${HOSTILE} (number)`], moreColumns: 0, file: { name: `${HOSTILE}.csv`, state: 'ok', bytes: 10 } }],
+    datasets: [
+      { id: 'orders', title: HOSTILE, kind: 'file', columns: [`${HOSTILE} (number)`], moreColumns: 0, file: { name: `${HOSTILE}.csv`, state: 'ok', bytes: 10 }, saved: null },
+      { id: 'targets', title: HOSTILE, kind: 'saved', columns: [`${HOSTILE} (number)`], moreColumns: 0, file: null, saved: { state: 'ok', rows: 2, misfits: 1, misfitColumns: [HOSTILE] } },
+    ],
     moreDatasets: 0,
     parts: 1,
     issues: [`The part ${HOSTILE} has no title.`],
     moreIssues: 0,
     check: { state: 'none' },
+    handEdits: { count: 1, lines: [`- ${HOSTILE}`] },
   };
   const outline = formatDataSection(section, 'sales');
   clean('dc read', outline.join('\n'));
+  clean('dc read with hand edits', formatDataSection(section, 'sales', { handEdits: true }).join('\n'));
   clean('dc read, unreadable', formatDataSection({ ...section, state: 'unreadable', problem: HOSTILE }, 'sales').join('\n'));
 
   // The chat branch's messages and chips, from a title and an outline holding the hostile string (raw, not cleaned).
