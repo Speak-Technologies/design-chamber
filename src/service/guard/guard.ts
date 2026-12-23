@@ -61,7 +61,7 @@ export type GuardDeps = {
   peek: (slug: string) => Promise<boolean>;
   session: (item: GuardItem) => Promise<string | null>;
   activity: Pick<ActivityTracker, 'of' | 'working'>;
-  versions: (item: GuardItem) => Pick<VersionsService, 'userEdit'>;
+  versions: (item: GuardItem) => Pick<VersionsService, 'userEdit' | 'snapshot'>;
   selfWrites: Pick<SelfWrites, 'record' | 'forget'>;
   hub: Pick<ChangeHub, 'emit'>;
   /** "Use the agent's" is a change of the user's own: it goes in the hand-edit list. */
@@ -75,15 +75,15 @@ export type GuardDeps = {
   replaceFile?: typeof replaceFileIfHashUnchanged;
 };
 
-/** The file's sha256 before and after a save. */
-export type SavedBytes = { base: string; sha: string };
+/** The file's sha256 before and after a save, and its bytes after. */
+export type SavedBytes = { base: string; sha: string; bytes: Buffer };
 
 export type Guard = {
   /**
    * Holds a change the user just saved, if a turn runs. `edit` is asked for only then, and answers null when nothing in
    * the save was the user's. Call it after every save, right after it and outside the versions chain. Never throws.
    *
-   * `save`: the file's sha256 before and after. A save made on an agent's save nobody has looked at yet hides it: the
+   * `save`: the file before (its sha256) and after. A save made on an agent's save nobody has looked at yet hides it: the
    * watcher finds our bytes and says nothing. So when the file before was not one known to hold the user's earlier
    * edits, they are put back here, with a `files` event of the user's.
    */
@@ -221,6 +221,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
 
   const endTurn = (state: GuardState): void => {
     state.held = new Map();
+    state.saves = new Map();
+    state.inVersions = new Set();
     state.ended = false;
     state.putBacks = 0;
     state.versioned = false;
@@ -326,6 +328,25 @@ export const createGuard = (deps: GuardDeps): Guard => {
   };
 
   /**
+   * The way back if a put-back is ever wrong: Versions holds the file as the user last saved it before the guard writes
+   * over what the agent made of it. Once per content, on the versions chain; a version that can't be taken fails the try.
+   * Answers the merge it made to know whether the guard will write, so that it isn't made twice.
+   */
+  const keepLastSave = async (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter): Promise<{ was: string | null; merged: ReturnType<AnyAdapter['apply']> } | null> => {
+    const last = state.saves.get(name);
+    if (last === undefined || state.inVersions.has(last.sha)) return null;
+    const read = await readNow(item, name, adapter);
+    if (read === null) return null;
+    const made = { was: read.was, merged: adapter.apply(read.text, state.held.get(name) ?? []) };
+    if (made.merged.text === null) return made;
+    // On top of the user's own save the first put-back's version holds it already.
+    if (read.was !== last.sha || state.versioned) await deps.versions(item).snapshot(item.slug, 'user-edit', { instead: new Map([[name, last.bytes]]) });
+    state.inVersions.add(last.sha);
+    state.saves.delete(name);
+    return made;
+  };
+
+  /**
    * The user's changes back into one file. 'changed': someone wrote in between, so nothing was written; their save comes
    * through the watcher and is the next try. Throws only what the disk or the versions refused.
    */
@@ -335,6 +356,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
     let was: string | null = null;
     let outcome: 'nothing' | 'written' | 'changed';
     const first = !state.versioned;
+    const made = from === generation && !disposed ? await keepLastSave(item, state, name, adapter) : null;
     try {
       const result = await deps.versions(item).userEdit<{ read: Read; bytes: Buffer }, 'written' | 'changed'>(item.slug, 'user-edit', {
         staleMessage: KEPT_CHANGED_MESSAGE,
@@ -342,7 +364,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
           const held = state.held.get(name);
           const read = held === undefined || from !== generation || disposed ? null : await readNow(item, name, adapter);
           if (held === undefined || read === null) throw new Settled('nothing');
-          merged = adapter.apply(read.text, held);
+          merged = made !== null && made.was === read.was ? made.merged : adapter.apply(read.text, held);
           was = read.was;
           if (merged.text === null) throw new Settled('nothing');
           const bytes = Buffer.from(merged.text, 'utf8');
@@ -369,8 +391,6 @@ export const createGuard = (deps: GuardDeps): Guard => {
       landed(sha);
       state.versioned = true;
       state.putBacks += 1;
-      // Held changes a restore let go meanwhile stay gone.
-      if (merged.held !== undefined && state.held.has(name)) state.held.set(name, merged.held);
       if (state.putBacks >= GUARD_PUT_BACKS_MAX && !state.off) {
         state.off = true;
         state.stopped = true;
@@ -622,6 +642,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
           }
           if (edits.length === 0) state.held.delete(found.name);
           else state.held.set(found.name, edits);
+          if (edits.length > 0 && !state.inVersions.has(saved.sha)) state.saves.set(found.name, saved);
+          else state.saves.delete(found.name);
           await save(item, state, from);
           if (told || (listed && !hasList(state))) hub.emit({ slug, kind: 'kept' });
           if (hides) await tryPutBack(item, state, found.name, from, (sha) => hub.emit({ slug, kind: 'files', files: [found.name], origin: 'user', sha }));

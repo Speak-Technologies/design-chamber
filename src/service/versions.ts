@@ -207,6 +207,21 @@ export const treeHashOf = (files: Readonly<Record<string, string>>): string =>
       .join(''),
   );
 
+/** The tree with other bytes for some files. Never changes `tree`, which is cached. */
+const withFiles = (tree: VersionTree, instead: ReadonlyMap<string, Buffer> | undefined): VersionTree => {
+  if (instead === undefined || instead.size === 0) return tree;
+  const files = { ...tree.files };
+  const transformed = new Map(tree.transformed);
+  let { bytes } = tree;
+  for (const [rel, raw] of instead) {
+    const content = storedBytesOf(rel, raw);
+    files[rel] = sha256(content);
+    transformed.set(rel, content);
+    bytes += content.length; // The replaced file's own size is not known here: at most one board counted twice against the cap.
+  }
+  return { ...tree, files, transformed, bytes, treeHash: treeHashOf(files) };
+};
+
 /**
  * Whether a tracked tree of `files` files and `bytes` stored bytes can be kept as a version: the one rule every
  * snapshot applies and a hand edit's growth check (`UserEditSteps.grows`) applies before it writes, so the two never
@@ -840,7 +855,12 @@ export const createVersionFileSource = (designDir: string, files: Record<string,
 
 // ---- the service ----
 
-export type SnapshotOptions = { sessionId?: string | null; label?: string };
+export type SnapshotOptions = {
+  sessionId?: string | null;
+  label?: string;
+  /** Tracked files kept with these bytes instead of the disk's: what the user saved and someone has written over since. */
+  instead?: ReadonlyMap<string, Buffer>;
+};
 
 /**
  * The version reasons a hand edit takes (Phase 2 §2.1), and the copy-on-link writes (Phase 2.5 §5.4):
@@ -1163,7 +1183,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     // snapshot, so every object is hash-verified and the whole snapshot redone on a mismatch.
     let tree: VersionTree | null = null;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      tree = await treeOf(slug, designDir);
+      tree = withFiles(await treeOf(slug, designDir), options.instead);
       const linked = tree.linked ?? new Map<string, number>();
       // Linked media counts against the board's media cap (+10 %), not the snapshot caps (AD-11).
       const fileCount = Object.keys(tree.files).length - linked.size;

@@ -332,8 +332,8 @@ export type BoardStoreDeps = {
   uploads: Pick<UploadStore, 'take'>;
   log: Logger;
   ledger?: BoardLedgerStore;
-  /** Told of each save that happened, with the board before it (the guard holds it while a turn runs). `save`: the file's sha256 before and after. Never throws. */
-  note?: (slug: string, file: string, before: BoardFile, ops: readonly BoardOp[], save: { base: string; sha: string }) => Promise<void>;
+  /** Told of each save that happened, with the board before it (the guard holds it while a turn runs). `save`: the file's sha256 before and after, and its bytes. Never throws. */
+  note?: (slug: string, file: string, before: BoardFile, ops: readonly BoardOp[], save: { base: string; sha: string; bytes: Buffer }) => Promise<void>;
   /** Test seams. */
   now?: () => number;
   memoMs?: number;
@@ -564,7 +564,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
 
     // The file is saved; what follows only describes it, so a failure here is logged and never fails the save.
     // First, held for the rest of the agent's turn, if one runs: its next save may be a moment away. Never throws.
-    await note?.(board.slug, rules.file, plan.before, ops, { base: input.base, sha: plan.sha });
+    await note?.(board.slug, rules.file, plan.before, ops, { base: input.base, sha: plan.sha, bytes: plan.bytes });
     const at: IsoDate = new Date(now()).toISOString();
     try {
       const edits = boardHandEdits(withSavedPlacement(plan.before, ops), plan.after);

@@ -88,7 +88,7 @@ test('one thing typed in ten times is one held edit, and comes back whole from h
   assert.equal(held.length, 1);
   const { json, blob } = boardAdapter.toJson(held[0] as BoardEdit);
   assert.deepEqual(boardAdapter.fromJson(JSON.parse(JSON.stringify(json)), blob), held[0]);
-  assert.equal(boardAdapter.fromJson({ ...json, ops: [{ op: 'set', id: 'st_1' }] }, blob), null);
+  assert.equal(boardAdapter.fromJson({ ...json, wants: [{ key: 'item:st_1', props: { id: 'st_2' } }] }, blob), null);
   assert.equal(boardAdapter.fromJson({ ...json, id: '../x' }, blob), null);
 });
 
@@ -107,7 +107,7 @@ const placeOf = (text: string | null, id: string): string | undefined => {
   return after.ok ? after.board.pages.find((page) => page.items.some((item) => item.id === id))?.id : undefined;
 };
 
-test('a note the user moved to another page and the agent deleted is back there; when that page is gone too the line names it', () => {
+test('a note the user moved to another page and the agent deleted is back there, and so is that page when it is gone too', () => {
   const start = pages(['pg_1', [note('st_1', 'Moved')]], ['pg_2', []]);
   const { held } = hold(start, [{ op: 'move-to-page', id: 'st_1', page: 'pg_2' }]);
   const back = boardAdapter.apply(serializeBoard(pages(['pg_1', []], ['pg_2', []])), held);
@@ -115,7 +115,9 @@ test('a note the user moved to another page and the agent deleted is back there;
   assert.deepEqual(back.lost, []);
   assert.deepEqual(back.kept.map((one) => one.what.words), ['Moved']);
   const gone = boardAdapter.apply(serializeBoard(pages(['pg_1', []])), held);
-  assert.deepEqual(gone.lost.map((one) => [one.key, one.what.where, one.what.words]), [['item:st_1', 'Page pg_2', 'Moved']]);
+  assert.equal(placeOf(gone.text, 'st_1'), 'pg_2');
+  assert.deepEqual(gone.lost, []);
+  assert.deepEqual(gone.kept.map((one) => one.key).sort(), ['item:st_1', 'page:pg_2']);
 });
 
 test('on a full board the line about a note that found no room says which one', () => {
@@ -126,11 +128,38 @@ test('on a full board the line about a note that found no room says which one', 
   assert.deepEqual(lost.map((one) => one.what), [{ kind: 'item', where: 'Page pg_1', words: 'No room for me' }]);
 });
 
+test('without the board that goes with them, the held changes still land where they can, and the rest is said', () => {
+  const { held } = hold(board(note('st_1', 'Was'), note('st_2', 'Was too')), [{ op: 'set', id: 'st_1', props: { text: 'Mine' } }, { op: 'add', page: 'pg_1', item: note('st_u', 'Added') as never }]);
+  const alone = held.flatMap((edit) => boardAdapter.fromJson(boardAdapter.toJson(edit).json, null) ?? []);
+  const { text, lost } = boardAdapter.apply(serializeBoard(board(note('st_1', 'Agent'), note('st_2', 'Was too'))), alone);
+  assert.match(text ?? '', /"Mine"/);
+  assert.deepEqual(lost.map((one) => one.key), ['item:st_u']);
+  assert.equal(boardAdapter.lose(alone).length, 2);
+});
+
 test('what went with a page is named, and everything held can be named with no file at all', () => {
   const before = serializeBoard(pages(['pg_1', []], ['pg_2', [note('st_u', 'Mine')]]));
   assert.deepEqual(boardAdapter.gone(before, serializeBoard(pages(['pg_1', []]))), ['page:pg_2', 'item:st_u']);
   const { held } = hold(board(note('st_1', 'Was')), [{ op: 'remove', id: 'st_1' }, { op: 'add', page: 'pg_1', item: note('st_u', 'Mine') as never }]);
   assert.deepEqual(boardAdapter.lose(held).map((one) => one.what.words), ['Was', 'Mine']);
+});
+
+test('a cell the user corrected is found again in an older copy the agent added rows to', () => {
+  const table = (rows: string[][]): Obj => ({ id: 'tb_1', type: 'table', x: 0, y: 0, rows });
+  const add: BoardOp[] = [{ op: 'add', page: 'pg_1', item: table([['Furst', ''], ['', 'Other']]) as never }];
+  const { held } = hold(board(note('st_1', 'Was')), add, [{ op: 'cells', id: 'tb_1', cells: [{ r: 0, c: 0, value: 'First' }] }]);
+  const { text, lost } = boardAdapter.apply(serializeBoard(board(note('st_1', 'Was'), table([['', ''], ['Furst', ''], ['New', 'Row'], ['', 'Other']]))), held);
+  assert.match(text ?? '', /"First"/);
+  assert.doesNotMatch(text ?? '', /Furst/);
+  assert.match(text ?? '', /"New"/);
+  assert.deepEqual(lost, []);
+});
+
+test('the last page left can’t be removed for the user, and that is said', () => {
+  const { held } = hold(pages(['pg_1', []], ['pg_2', [note('st_1', 'Drop')]]), [{ op: 'page-remove', id: 'pg_2' }]);
+  const { text, lost } = boardAdapter.apply(serializeBoard(pages(['pg_2', [note('st_1', 'Drop'), note('st_a', 'New')]])), held);
+  assert.deepEqual([placeOf(text, 'st_1'), placeOf(text, 'st_a')], [undefined, 'pg_2']);
+  assert.deepEqual(lost.map((one) => one.key), ['page:pg_2']);
 });
 
 test('a page move that is in the agent’s file already is not made again at every save; a bring to front still is', () => {
@@ -146,6 +175,9 @@ test('a page move that is in the agent’s file already is not made again at eve
     now = more(now, id);
     assert.equal(boardAdapter.apply(serializeBoard(now), moved.held).text, null, id);
   }
+  // Also with something of the agent's in between, or the page in another order.
+  const between = applyOps(moved.now, [{ op: 'add', page: 'pg_2', item: note('st_n', 'New') as never, index: 1 }]).board;
+  assert.equal(boardAdapter.apply(serializeBoard(between), moved.held).text, null, 'a note put between');
   // From the copy before the move, the move is made.
   assert.equal(placeOf(boardAdapter.apply(serializeBoard(more(start, 'st_a')), moved.held).text, 'st_1'), 'pg_2');
 

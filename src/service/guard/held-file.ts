@@ -48,18 +48,23 @@ export type GuardState = {
   stopped: boolean;
   dropped: boolean;
   held: Map<string, HeldEdit[]>;
+  /** In memory only: each file as the user last saved it this turn, and the contents (sha256) Versions was given. */
+  saves: Map<string, { sha: string; bytes: Buffer }>;
+  inVersions: Set<string>;
   /** Oldest first, at most `KEPT_LIST_MAX`; `more` counts the ones that went. */
   entries: StoredEntry[];
   more: number;
 };
 
-export const emptyState = (): GuardState => ({ session: null, agentAt: 0, putBacks: 0, versioned: false, off: false, ended: false, stopped: false, dropped: false, held: new Map(), entries: [], more: 0 });
+export const emptyState = (): GuardState => ({ session: null, agentAt: 0, putBacks: 0, versioned: false, off: false, ended: false, stopped: false, dropped: false, held: new Map(), saves: new Map(), inVersions: new Set(), entries: [], more: 0 });
 
 export const isBlank = (state: GuardState): boolean =>
   state.held.size === 0 && state.entries.length === 0 && state.more === 0 && state.putBacks === 0 && !state.off && !state.stopped && !state.dropped && !state.versioned;
 
 const sha256Of = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 const blobName = (sha: string): string => `held-${sha.slice(0, 16)}.json`;
+/** What goes beside an edit can be a file's worth of the user's things and as much again of the tables before them. */
+const blobMax = (adapter: AnyAdapter): number => 2 * adapter.maxBytes + 1024;
 const isObj = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= COUNT_MAX;
 const isTime = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 8.64e15;
@@ -124,7 +129,7 @@ export const readHeld = async (dir: string, adapterOf: (rel: string) => { name: 
       const sha = isObj(value) ? value.blob : undefined;
       let blob: string | null = null;
       if (typeof sha === 'string' && SHA256_PATTERN.test(sha)) {
-        const file = await readBoardFile(dir, found.adapter.maxBytes, `.chamber/${blobName(sha)}`);
+        const file = await readBoardFile(dir, blobMax(found.adapter), `.chamber/${blobName(sha)}`);
         if (file.kind === 'ok' && file.sha === sha) blob = file.bytes.toString('utf8');
       }
       const edit = isObj(value) && (sha === null || blob !== null) ? found.adapter.fromJson(value.edit, blob) : null;
@@ -171,7 +176,7 @@ export const writeHeld = async (dir: string, state: GuardState, adapterOf: (rel:
       const sha = blob === null ? null : sha256Of(blob);
       if (blob !== null && sha !== null) {
         const file = blobName(sha);
-        const there = await readBoardFile(dir, adapter.maxBytes, `.chamber/${file}`);
+        const there = await readBoardFile(dir, blobMax(adapter), `.chamber/${file}`);
         if (there.kind !== 'ok' || there.sha !== sha) await writeFileAtomic(await resolvePlainTarget(dir, ['.chamber', file], { allowAbsent: true }), blob, { createDirs: false });
         keep.add(file);
       }

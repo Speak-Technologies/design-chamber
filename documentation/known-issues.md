@@ -2503,3 +2503,11 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber's `map-chrome.ts`, when the held position of `.dc-wb-map-more` overlaps a visible topic box, move it to the nearest free spot along the top edge (or hide it while a branch topic is picked and offer the menu from the topic's own controls).
 
+### KI-584: A table column the user removed can come back after they undo removing its page
+🟣 Minor · found 2026-12-23 (watch guard, random test: 1 in 90,000 turns) · `src/service/guard/board-adapter.ts` (`fold`) · owner: backend-developer
+**What:** adding a table back holds it as a new table, so the rows and columns the user had taken out of it before are no longer known.
+**Who:** end user during a running turn · **Seen:** visible
+**Happens:** they remove a column, remove the page, undo that, and the agent then saves a copy from before all of it with a row added · edge case · **Effect:** the old column is back in the table, with no line; no current words are lost
+**Why not fixed now:** it needs the held table to outlive its removal, for a case with four steps in one turn
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/board-adapter.ts`, when `fold` drops a table's want because the user removed the table or its page, keep the values the user had taken out of it on the `gone` want. When the table is added back in the same turn, pass them on, and in `meetTable` answer `lost` when the agent's reshaped table holds one of them. Prove it with a test in `board-adapter.test.ts`.

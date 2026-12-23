@@ -46,6 +46,7 @@ const setup = async (t: TestContext, extra: Partial<GuardDeps> = {}, chat: strin
     session: async () => chat,
     activity: { of: () => activity, working: () => (activity?.state === 'working' ? [activity] : []) },
     versions: () => ({
+      snapshot: async () => null,
       userEdit: async (_slug: string, _reason: string, steps: { precheck(): Promise<unknown>; apply(plan: unknown): Promise<{ response: unknown }> }) => {
         const plan = await steps.precheck();
         versions += 1;
@@ -87,7 +88,7 @@ const setup = async (t: TestContext, extra: Partial<GuardDeps> = {}, chat: strin
     /** The user's save as the board store does it: the file first, then the note. */
     user: async (guard: ReturnType<typeof createGuard>, before: string, after: string, ops: BoardOp[]) => {
       await writeFile(file, after);
-      await guard.noteBoard('ideas', 'board.json', parsed(before), ops, { base: sha256(before), sha: sha256(after) });
+      await guard.noteBoard('ideas', 'board.json', parsed(before), ops, { base: sha256(before), sha: sha256(after), bytes: Buffer.from(after) });
     },
   };
 };
