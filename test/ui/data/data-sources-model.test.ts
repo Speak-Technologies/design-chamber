@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { DataPageResponse, DatasetView, RefreshResponse } from '../../../src/shared/api.ts';
+import { NO_PROJECT_SENTENCE } from '../../../src/shared/data/project-link.ts';
 import { LIVE_STATUSES, liveDataset, liveRun } from '../../../src/guest/fakes/data-live.ts';
 import { addedLine, ageText, fromWhen, liveSourceRow, orderSources, pageAgeOf, pageChip, pickedAge, refreshAllAnswer, refreshAllPlan, refreshesOnOpen, refreshSettingsLine, sourceAgeOptions, sourceAgeValue, removedLine, shapeText, sizeText, sourceRow, sourcesHeadLine, SOURCES_READ_ONLY, STATUS_CHIP } from '../../../src/ui/model/data-sources-model.ts';
 
@@ -289,4 +290,17 @@ test('the page’s chip: Refreshing first, else Stale, each with what it means',
 
 test('the head line counts what is refreshing and what waits for approval', () => {
   assert.equal(sourcesHeadLine([liveDataset('refreshing'), liveDataset('not-approved'), liveDataset('query-changed')]), '3 sources · 1 refreshing · 2 to approve');
+});
+
+test('a query that could not be asked because the page has no project offers Link to a project, and says so once it is linked', () => {
+  const page = livePage();
+  const row = (reason: string, linkedTo: string | null = null) => liveSourceRow(liveDataset('failed', { reason }), { page, nowMs: NOW, online: true, runs: true, linkedTo });
+  const none = row(NO_PROJECT_SENTENCE);
+  assert.deepEqual([none.extra, none.action?.label, none.problem], [[{ id: 'link-project', label: 'Link to a project…' }], 'Try again', true]);
+  assert.match(none.sentence, /isn’t linked to a project, so the agent can’t refresh it\. Link it to a project, then try again\./);
+  const linked = row(NO_PROJECT_SENTENCE, 'shop');
+  assert.deepEqual([linked.extra, linked.action?.label, linked.problem], [[], 'Try again', false]);
+  assert.match(linked.sentence, /^Linked to shop\. Try again to refresh\./);
+  // Any other failure is untouched by a link made earlier.
+  assert.deepEqual([row('The refresh chat is busy.').extra, row('The refresh chat is busy.', 'shop').problem], [[], true]);
 });
