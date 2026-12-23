@@ -105,20 +105,23 @@ export const placedPage = (page: BoardPage): BoardPage => {
 const PLACE_KEYS: ReadonlySet<string> = new Set(['x', 'y', 'w', 'h', 'by']);
 
 /**
- * Ids of changed items that look as they did: only their place keys differ and they are drawn where they were. That is
- * an older copy of the file saved without the places Design Chamber had written; nothing of it is played or counted.
+ * Ids of changed items that look as they did: only their place keys differ and they are drawn where and as large as they
+ * were. That is an older copy of the file saved without the places Design Chamber had written (`x`, `y`, often without a
+ * size the drawing fills in); nothing of it is played or counted.
  */
 export const unseenMoves = (before: BoardFile, after: BoardFile, changed: readonly ItemChange[]): Set<string> => {
   const still = changed.filter((ref) => ref.fromPage === null && ref.keys.every((key) => PLACE_KEYS.has(key)));
   const out = new Set<string>();
-  const drawn = (board: BoardFile, pageId: string): Map<string, string> => {
+  const drawn = (board: BoardFile, pageId: string, ids: ReadonlySet<string>): Map<string, string> => {
     const page = board.pages.find((one) => one.id === pageId);
-    return new Map(page === undefined ? [] : placedPage(page).items.filter(isRecord).map((item) => [String(item.id), JSON.stringify([item.x, item.y, item.w, item.h])]));
+    const items = page === undefined ? [] : placedPage(page).items.filter((item) => isRecord(item) && ids.has(item.id));
+    return new Map(items.map((item) => [item.id, JSON.stringify(drawnFrame(item))]));
   };
   for (const pageId of new Set(still.map((ref) => ref.page))) {
-    const was = drawn(before, pageId);
-    const now = drawn(after, pageId);
-    for (const ref of still) if (ref.page === pageId && was.has(ref.id) && was.get(ref.id) === now.get(ref.id)) out.add(ref.id);
+    const ids = new Set(still.flatMap((ref) => (ref.page === pageId ? [ref.id] : [])));
+    const was = drawn(before, pageId, ids);
+    const now = drawn(after, pageId, ids);
+    for (const id of ids) if (was.has(id) && was.get(id) === now.get(id)) out.add(id);
   }
   return out;
 };

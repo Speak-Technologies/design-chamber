@@ -211,10 +211,14 @@ describe('a save that only drops places', () => {
   const bare = Array.from({ length: 20 }, (_, n) => loose(`o${n}`));
   const placed = board([page('p1', placedPage(page('p1', bare) as unknown as BoardFile['pages'][number]).items as unknown as Item[])]);
   const fresh = Array.from({ length: 4 }, (_, n) => loose(`n${n}`));
+  /** As Design Chamber really saves a place: `x` and `y` only, the size stays the drawing's default. */
+  const placedOnly = board([page('p1', (placed.pages[0]?.items as unknown as Item[]).map(({ w: _, h: __, ...item }) => item))]);
 
   test('an item that stays where it is drawn has no step, so four new notes are four steps', () => {
-    const list = steps(placed, board([page('p1', [...bare, ...fresh])]));
-    assert.deepEqual(list.map((step) => `${step.kind} ${step.hold.join(' ')}`), ['add n0', 'add n1', 'add n2', 'add n3']);
+    for (const before of [placed, placedOnly]) {
+      const list = steps(before, board([page('p1', [...bare, ...fresh])]));
+      assert.deepEqual(list.map((step) => `${step.kind} ${step.hold.join(' ')}`), ['add n0', 'add n1', 'add n2', 'add n3']);
+    }
   });
 
   test('an item that is drawn somewhere else is still a step, and so is one whose words changed', () => {
