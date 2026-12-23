@@ -12,7 +12,7 @@ import { askAgent, client, feed, host, isServiceError } from '../guest.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
 import { hasFullTools } from '../model/surface-model.ts';
 import { RAIL_WORDS_QUERY } from '../model/viewer-menu.ts';
-import { badgeOf, panelOf, runResultOf, shouldRefetch, type CheckGroup, type PanelView, type RenderNoun } from '../model/checks-model.ts';
+import { badgeOf, firstPressable, panelOf, runResultOf, shouldRefetch, type CheckGroup, type PanelView, type RenderNoun } from '../model/checks-model.ts';
 import { theWall, wallWords } from '../model/format.ts';
 import { toast } from './actions.ts';
 import { currentDevice } from './device.ts';
@@ -201,7 +201,7 @@ const buildPanel = (actions: { ask: () => void; run: () => void; retry: () => vo
       if ((hadFocus === ask.el && (ask.el.disabled || ask.el.hidden)) || (hadFocus === run.el && (run.el.disabled || run.el.hidden))) body.focus({ preventScroll: true });
     },
     focusFirst: () => {
-      const target = !ask.el.disabled ? ask.el : !run.el.hidden && !run.el.disabled ? run.el : null;
+      const target = firstPressable([ask.el, run.el]);
       target?.focus({ preventScroll: true });
       return target !== null;
     },

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import type { ChecksRenderState, ChecksResponse, ChecksSummary } from '../../src/shared/api.ts';
 import { countFindings, withMessage } from '../../src/shared/checks.ts';
 import type { CheckFindingData } from '../../src/shared/types.ts';
-import { badgeOf, groupsOf, issueCount, panelOf, renderLineOf, rendersCounted, runResultOf, shouldRefetch } from '../../src/ui/model/checks-model.ts';
+import { badgeOf, firstPressable, groupsOf, issueCount, panelOf, renderLineOf, rendersCounted, runResultOf, shouldRefetch } from '../../src/ui/model/checks-model.ts';
 
 const NOW = Date.parse('2026-11-08T12:00:00.000Z');
 const finding = (code: CheckFindingData['code'], over: Partial<CheckFindingData> = {}) => withMessage({ code, file: 'index.html', screen: null, viewport: null, ...over });
@@ -323,4 +323,13 @@ test('while a data refresh runs the panel offers no ask: the rows it is about ar
   const held = panelOf(answer, null, false, NOW, 'en', 'artboard', null, true);
   assert.equal(held.ask.hidden, true);
   assert.notEqual(held.primary, 'ask');
+});
+
+test('the panel opens on the first button that can be pressed, never a hidden one', () => {
+  // A data page during a refresh: Ask the agent to fix is enabled but hidden, so focus goes to Check again.
+  const ask = { hidden: true, disabled: false };
+  const run = { hidden: false, disabled: false };
+  assert.equal(firstPressable([ask, run]), run);
+  assert.equal(firstPressable([{ hidden: false, disabled: false }, run])?.hidden, false);
+  assert.equal(firstPressable([ask, { hidden: false, disabled: true }]), null);
 });

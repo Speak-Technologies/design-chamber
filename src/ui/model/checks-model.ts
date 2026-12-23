@@ -227,3 +227,6 @@ const REFRESH_KINDS: ReadonlySet<string> = new Set(['files', 'design', 'checks',
 /** Whether a change batch can change this item's checks: its own files, design.json, rows or check results, a new item, a root change, or a reset. */
 export const shouldRefetch = (batch: { reset: boolean; events: ReadonlyArray<{ slug: string | null; kind: string }> }, slug: string): boolean =>
   batch.reset || batch.events.some((event) => (event.slug === slug && REFRESH_KINDS.has(event.kind)) || event.kind === 'root');
+
+/** The button that takes focus when the panel opens: the first one that can be pressed. A hidden one can't hold focus. */
+export const firstPressable = <T extends { hidden: boolean; disabled: boolean }>(buttons: readonly T[]): T | null => buttons.find((button) => !button.hidden && !button.disabled) ?? null;
