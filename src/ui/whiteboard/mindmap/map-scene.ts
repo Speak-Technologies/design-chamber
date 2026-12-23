@@ -35,6 +35,8 @@ type Animator = {
 };
 
 const states = new Map<string, MapState>();
+/** Topics not drawn yet (watch the agent build): their place is kept, in the map and in a slide. */
+let heldTopics: ReadonlySet<string> = new Set();
 let animator: Animator | null = null;
 
 const stateOf = (id: string): MapState => {
@@ -66,6 +68,10 @@ export const mapDraw = {
   setAnimator: (next: Animator | null): void => {
     animator = next;
     if (next === null) for (const state of states.values()) state.slide = null;
+  },
+  /** The ids held back now (topics among them); the maps they are in are built again by whoever says so. */
+  setHeld: (ids: ReadonlySet<string>): void => {
+    heldTopics = ids;
   },
   /** Forget every map (the controller went away). */
   clear: (): void => {
@@ -103,8 +109,10 @@ const grow = (b: Box, by: number): Box => ({ x: b.x - by, y: b.y - by, w: b.w + 
 /** The view's scene of a map at `geo`, with the parts the look gives (an empty scene while it slides). */
 export const sceneOfMap = (item: BoardItem, geo: MapGeometry, ctx: Pick<SceneContext, 'look' | 'has'>, options: { hidden?: boolean; editing?: string | null } = {}): ItemScene => {
   const built = options.hidden === true ? { parts: [], faces: [] as FaceId[] } : mapScene(geo, ctx.look, { editing: options.editing ?? null });
+  // One part per topic, in the geometry's order.
+  const parts = heldTopics.size === 0 ? built.parts : built.parts.filter((_, n) => !heldTopics.has(geo.topics[n]?.id ?? ''));
   const prims: ScenePrim[] = [];
-  for (const part of built.parts) for (const prim of part.prims) prims.push(prim);
+  for (const part of parts) for (const prim of part.prims) prims.push(prim);
   // A badge and a line's curve reach a little past the topics.
   const aabb = grow(geo.bounds, 6);
   return {
@@ -117,7 +125,7 @@ export const sceneOfMap = (item: BoardItem, geo: MapGeometry, ctx: Pick<SceneCon
     locked: item.lock === true,
     parent: typeof item.in === 'string' && ctx.has(item.in) ? item.in : null,
     prims,
-    parts: built.parts,
+    parts,
     faces: built.faces,
   };
 };

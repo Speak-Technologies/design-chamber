@@ -34,7 +34,7 @@ import {
 import { commitFromNudge } from '../../model/board/nudge.ts';
 import { freeEndProps, opsForCommit } from '../../model/board/commit-ops.ts';
 import { changePoint } from '../../model/board/transform.ts';
-import { frameOffset } from '../../model/board/mindmap/geometry.ts';
+import { frameOffset, mapGeometry } from '../../model/board/mindmap/geometry.ts';
 import { boxContains, boxesTouch, frameAabb, growBox, unionBox, type Box, type Frame, type Point } from '../../model/board/geometry.ts';
 import { GESTURE_SETTLE_MS } from '../../model/board/gesture.ts';
 import type { SpatialIndex } from '../../model/board/grid-index.ts';
@@ -47,6 +47,7 @@ import { baseCanvasSize, baseComposition, baseTransform, boardDpr, nextLevel, TI
 import { buildItemTable, isFramed, withDescendants, type ItemTable, type ViewItem } from '../../model/board/view-items.ts';
 import { createBoardKeys } from '../input/key-input.ts';
 import { createBoardInput, type InputPointer } from '../input/pointer-input.ts';
+import { mapDraw } from '../mindmap/map-scene.ts';
 import type { BoardPointer, BoardGrab, BoardTool, BoardView, BoardViewOptions, BoardViewStats } from './board-view-types.ts';
 import { createBoardScene, groupScene } from './board-scene.ts';
 import { ensureFaces } from './board-fonts.ts';
@@ -87,6 +88,10 @@ const ROUTE_BULK = 100;
 const ROUTE_SLICE_MS = 4;
 /** The wait before the first slice, so the frame that shows a change, and what the user does next, come first. */
 const ROUTE_DELAY_MS = 250;
+/** An item no longer held back fades in over this long. */
+const ARRIVE_MS = 220;
+/** More items than this at once are simply there: a big step costs one redraw of its tiles, not a fade as well. */
+const ARRIVE_MAX = 24;
 /** A dirty box that means "redraw every tile". */
 const EVERYWHERE: Box = Object.freeze({ x: -Infinity, y: -Infinity, w: Infinity, h: Infinity });
 
@@ -154,6 +159,10 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let coarse = typeof win.matchMedia === 'function' && win.matchMedia('(pointer: coarse)').matches && !win.matchMedia('(any-pointer: fine)').matches;
   /** Items drawn on the active layer (being dragged) instead of the tiles. */
   let hidden = new Set<string>();
+  /** Items and topics the agent has added and the playback has not reached: never drawn, never hit. */
+  let heldBack: ReadonlySet<string> = new Set();
+  /** Items just let go: drawn on the active layer while they fade in and until the tiles have them (`landed`). */
+  const arriving = new Map<string, { since: number; landed: boolean }>();
   let previewScenes = new Map<string, ItemScene>();
   let previewOffset: { dx: number; dy: number } | null = null;
   /** The select tool's preview being shown (kept after a release until the doc answers). */
@@ -198,7 +207,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const ids = index.query(growBox(box, DRAW_MARGIN));
       const list: Array<{ z: number; s: ItemScene }> = [];
       for (const id of ids) {
-        if (hidden.has(id)) continue;
+        if (hidden.has(id) || heldBack.has(id) || arriving.get(id)?.landed === false) continue;
         const s = scenes.get(id);
         const item = table.byId.get(id);
         if (s && item) list.push({ z: item.z, s });
@@ -208,6 +217,9 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       for (const { s } of list) drawItem(ctx, s, { ...drawOptions(scale, shadows, s.id === editing), area: box });
     },
   });
+
+  /** The index as the pointer, the marquee and snapping see it: without what is held back. */
+  const reach: SpatialIndex = { ...index, query: (box) => (heldBack.size === 0 ? index.query(box) : index.query(box).filter((id) => !heldBack.has(id))) };
 
   const reindex = (): void => {
     const items: ViewItem[] = [];
@@ -267,7 +279,8 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         }
         changed.add(item.id);
         if (before) dirty.push(before.aabb);
-        if (s) dirty.push(s.aabb);
+        // What is new and held back is not drawn, so no tile is out of date for it.
+        if (s && (before || !heldBack.has(item.id))) dirty.push(s.aabb);
         if (!connector) {
           if (before) moved.push(before.aabb);
           if (s) moved.push(s.aabb);
@@ -510,10 +523,83 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   let placedCamera: Camera | null = null;
   let composed: BaseComposition | null = null;
 
+  // ---- items held back, and their arrival ----
+  /** Whether an item can fade in on the layer above: it is in view, and nothing drawn lies over it. */
+  const canFade = (id: string, view: Box): boolean => {
+    const s = scenes.get(id);
+    const mine = table.byId.get(id);
+    // A highlighter mixes with what is under it, which the layer above can't do.
+    if (!s || !mine || s.type === 'group' || s.type === 'stroke' || !boxesTouch(s.aabb, view)) return false;
+    return index.query(s.aabb).every((other) => {
+      const over = table.byId.get(other);
+      return over === undefined || over.z <= mine.z || over.type === 'group' || heldBack.has(other) || arriving.has(other);
+    });
+  };
+
+  const setHeld = (next: ReadonlySet<string>): void => {
+    const before = heldBack;
+    if (before === next || (before.size === 0 && next.size === 0)) return;
+    heldBack = next;
+    mapDraw.setHeld(next);
+    const boxes: Box[] = [];
+    const topics = new Set<string>();
+    const come: string[] = [];
+    for (const id of before) {
+      if (next.has(id)) continue;
+      if (scenes.has(id)) come.push(id);
+      else topics.add(id);
+    }
+    for (const id of next) {
+      if (before.has(id)) continue;
+      arriving.delete(id);
+      if (scenes.has(id)) pushBox(boxes, id);
+      else topics.add(id);
+    }
+    const view = visibleWorld(camera, size);
+    const fade = come.length <= ARRIVE_MAX && !reducedMotion();
+    for (const id of come) {
+      if (fade && canFade(id, view)) arriving.set(id, { since: now(), landed: false });
+      else pushBox(boxes, id);
+    }
+    if (hoverId !== null && next.has(hoverId)) hoverId = null;
+    invalidate(boxes);
+    if (topics.size > 0 && page !== null) {
+      const maps = page.items.filter((item) => item.type === 'mindmap' && scenes.has(item.id) && mapGeometry(item).topics.some((topic) => topics.has(topic.id)));
+      if (maps.length > 0) refresh(maps.map((item) => item.id));
+    }
+    markOverlay();
+  };
+
+  /** Before the tiles are drawn: what has faded in goes to them. */
+  const landArrivals = (): void => {
+    const boxes: Box[] = [];
+    for (const [id, one] of arriving) {
+      if (one.landed || now() - one.since < ARRIVE_MS) continue;
+      one.landed = true;
+      pushBox(boxes, id);
+    }
+    invalidate(boxes);
+  };
+
+  const drawArrivals = (ctx: CanvasRenderingContext2D): void => {
+    const k = camera.scale * dpr;
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, camera.x * dpr, camera.y * dpr);
+    const ordered = [...arriving].map(([id, one]) => ({ id, one, z: table.byId.get(id)?.z ?? 0 })).sort((a, b) => a.z - b.z);
+    for (const { id, one } of ordered) {
+      const s = scenes.get(id);
+      if (!s || hidden.has(id)) continue;
+      ctx.globalAlpha = one.landed ? 1 : Math.min(1, easeOut((now() - one.since) / ARRIVE_MS));
+      drawItem(ctx, s, drawOptions(k, k >= 0.3 * dpr, id === editing));
+    }
+    ctx.restore();
+  };
+
   const drawActive = (): void => {
     if (!activeCtx) return;
     activeCtx.setTransform(1, 0, 0, 1, 0, 0);
     activeCtx.clearRect(0, 0, active.width, active.height);
+    if (arriving.size > 0) drawArrivals(activeCtx);
     const preview = shown;
     // Items being dragged, drawn live in board units.
     if (hidden.size > 0 || (preview.duplicate && previewOffset)) {
@@ -525,7 +611,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       for (const { id } of ordered) {
         const ps = previewScenes.get(id);
         const s = ps ?? scenes.get(id);
-        if (!s) continue;
+        if (!s || heldBack.has(id)) continue;
         const offset = ps ? null : previewOffset;
         const box = offset ? { ...s.aabb, x: s.aabb.x + offset.dx, y: s.aabb.y + offset.dy } : s.aabb;
         if (box.x > view.x + view.w || box.y > view.y + view.h || box.x + box.w < view.x || box.y + box.h < view.y) continue;
@@ -602,8 +688,14 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     }
     const moving = gesturing || anim !== null;
     level = nextLevel(level, camera.scale, moving);
+    if (arriving.size > 0) landArrivals();
     const levelMoved = composed !== null && composed.camera.scale !== level;
     if (baseDirty || tilesPending || levelMoved || placedCamera !== camera) drawBase(moving ? TILE_BUDGET_GESTURE_MS : TILE_BUDGET_IDLE_MS, moving);
+    if (arriving.size > 0) {
+      // Drawn once more after the last one is on the tiles, to take it off this layer.
+      overlayDirty = true;
+      if (!tilesPending && !baseDirty) for (const [id, one] of arriving) if (one.landed) arriving.delete(id);
+    }
     if (overlayDirty) {
       overlayDirty = false;
       drawActive();
@@ -614,7 +706,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     frameTimes.push(now() - started);
     frameTotal += 1;
     if (frameTimes.length > STATS_KEEP) frameTimes.shift();
-    if (tilesPending || anim !== null || prefetchPending) schedule();
+    if (tilesPending || anim !== null || prefetchPending || arriving.size > 0) schedule();
     else lastFrameAt = 0;
     for (const watch of [...frameWatchers]) watch();
   };
@@ -766,6 +858,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   // ---- selection ----
   const setSel = (next: Selection): void => {
+    if (heldBack.size > 0 && next.ids.some((id) => heldBack.has(id))) options.onReach?.(next.ids);
     const normalized = reconcileSelection(table, next);
     const changed = !sameIds(normalized.ids, selection.ids) || normalized.scope !== selection.scope;
     selection = normalized;
@@ -774,7 +867,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
   };
 
   const commitOps = (effect: Extract<SelectEffect, { type: 'commit' }>): void => {
-    const ops = opsForCommit({ commit: effect.commit, table, raw });
+    const ops = opsForCommit({ commit: effect.commit, table, raw, undrawn: heldBack });
     const { kind, change, starts } = effect.commit;
     if (page !== null && kind === 'move') ops.push(...hiddenMoveOps(page, ops));
     else if (page !== null && change !== undefined) ops.push(...hiddenChangeOps(page, change, starts.keys()));
@@ -813,14 +906,14 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   const selectTool = createSelectTool({
     table: () => table,
-    index: () => index,
+    index: () => reach,
     selection: () => selection,
     scale: () => camera.scale,
     readOnly: () => readOnly,
     grid: () => (grid === 'none' ? null : GRID_STEP),
     candidates: (exclude) => {
       const out: Box[] = [];
-      for (const id of index.query(visibleWorld(camera, size))) {
+      for (const id of reach.query(visibleWorld(camera, size))) {
         if (exclude.has(id)) continue;
         const item = table.byId.get(id);
         if (item && item.hit.kind !== 'line') out.push(item.aabb);
@@ -971,7 +1064,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     },
     contextMenu: (p) => {
       const world = toWorld(camera, p.screen);
-      const hit = hitAt(table, index, world, { scale: camera.scale });
+      const hit = hitAt(table, reach, world, { scale: camera.scale });
       const id = hit && hit.part !== 'interior' ? hit.id : null;
       if (id !== null && !selection.ids.includes(id)) setSel({ ids: [id], scope: selection.scope });
       options.onContextMenu?.({ screen: p.screen, world, id });
@@ -1038,7 +1131,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         const roots = movableIds(table, selection.ids);
         if (roots.length === 0) return selection.ids.length > 0;
         const commit = commitFromNudge(table, withDescendants(table, roots), action.dx, action.dy);
-        const ops = opsForCommit({ commit, table, raw });
+        const ops = opsForCommit({ commit, table, raw, undrawn: heldBack });
         if (page !== null) ops.push(...hiddenMoveOps(page, ops));
         if (ops.length > 0) options.onOps?.(ops, 'nudge');
         return true;
@@ -1060,9 +1153,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         options.onDelete?.(ids);
         return true;
       }
-      case 'select-all':
-        setSel(selectAll(table, selection));
+      case 'select-all': {
+        const all = selectAll(table, selection);
+        // Not a reach for what is held back: it is not among what the user sees.
+        setSel(heldBack.size === 0 ? all : { ...all, ids: all.ids.filter((id) => !heldBack.has(id)) });
         return true;
+      }
       case 'duplicate': {
         if (readOnly) return false;
         const ids = selection.ids.filter((id) => table.byId.get(id)?.locked === false);
@@ -1126,6 +1222,26 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
 
   resize();
 
+  /** Build these items again although they did not change. */
+  const refresh = (ids: readonly string[]): void => {
+    if (page === null) return;
+    const boxes: Box[] = [];
+    for (const id of ids) {
+      const item = raw.get(id);
+      const before = scenes.get(id);
+      if (!item || !before || item.type === 'group') continue;
+      const s = scene.build(item, placedOf.get(id), sceneCtx());
+      if (!s) continue;
+      scenes.set(id, s);
+      index.set(id, s.aabb);
+      boxes.push(before.aabb, s.aabb);
+    }
+    if (boxes.length === 0) return;
+    reindex();
+    invalidate(boxes);
+    markOverlay();
+  };
+
   // ---- the port ----
   const view: BoardView = {
     element,
@@ -1148,6 +1264,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
         sourceOf = new Map();
         placedOf = new Map();
         unrouted.clear();
+        arriving.clear();
         page = null;
         hoverId = null;
         selection = EMPTY_SELECTION;
@@ -1198,6 +1315,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
     tool: () => (typeof tool === 'object' ? tool.id : tool),
     setEditing: (id) => {
       if (id === editing) return;
+      if (id !== null && heldBack.has(id)) options.onReach?.([id]);
       const boxes: Box[] = [];
       if (editing !== null) pushBox(boxes, editing);
       if (id !== null) pushBox(boxes, id);
@@ -1210,6 +1328,12 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       if (on && toolOwner !== null) input.cancelAll();
       markOverlay();
     },
+    setHeld,
+    isHeld: (id) => heldBack.has(id),
+    held: () => heldBack,
+    reach: (ids) => {
+      if (ids.some((id) => heldBack.has(id))) options.onReach?.(ids);
+    },
     scheme: () => theme.mode,
     item: (id) => raw.get(id),
     itemFrame: (id) => scenes.get(id)?.frame,
@@ -1220,7 +1344,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       const hit = scenes.get(id)?.hit;
       return hit?.kind === 'line' ? hit.points : undefined;
     },
-    hitTest: (screen) => hitAt(table, index, toWorld(camera, screen), { scale: camera.scale }),
+    hitTest: (screen) => hitAt(table, reach, toWorld(camera, screen), { scale: camera.scale }),
     toWorld: (screen) => toWorld(camera, screen),
     toScreen: (world) => toScreen(camera, world),
     requestOverlay: markOverlay,
@@ -1262,24 +1386,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       frameWatchers.add(fn);
       return () => void frameWatchers.delete(fn);
     },
-    refresh: (ids) => {
-      if (page === null) return;
-      const boxes: Box[] = [];
-      for (const id of ids) {
-        const item = raw.get(id);
-        const before = scenes.get(id);
-        if (!item || !before || item.type === 'group') continue;
-        const s = scene.build(item, placedOf.get(id), sceneCtx());
-        if (!s) continue;
-        scenes.set(id, s);
-        index.set(id, s.aabb);
-        boxes.push(before.aabb, s.aabb);
-      }
-      if (boxes.length === 0) return;
-      reindex();
-      invalidate(boxes);
-      markOverlay();
-    },
+    refresh,
     mediaChanged: (rels) => {
       if (page === null || rels.length === 0) return;
       const wanted = new Set(rels);
@@ -1325,6 +1432,7 @@ export const createBoardView = (host: HTMLElement, options: BoardViewOptions = {
       resizeObserver.disconnect();
       for (const m of media) m.removeEventListener('change', onTheme);
       fonts?.removeEventListener('loadingdone', onFonts);
+      mapDraw.setHeld(new Set());
       tiles.clear();
       index.clear();
       scenes.clear();

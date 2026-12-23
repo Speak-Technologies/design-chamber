@@ -1224,3 +1224,28 @@ export const DATA_GUIDE_TEXT_MAX = 10_000;
 export const DATA_SAVED_OPS_MAX = 50;
 /** `POST /data/:slug/edits`: hand-edit ops per body. */
 export const DATA_EDIT_OPS_MAX = 20;
+
+// ---- Watch the agent build: the guard (documentation/specs/phase-5-watch.md, part 5) ----
+
+/** The user's edits held for one item (`.chamber/held.json`), as edits and as bytes; past either the oldest go. */
+export const GUARD_HELD_EDITS_MAX = 500;
+export const GUARD_HELD_BYTES_MAX = 1024 * 1024;
+/** Held edits older than this are emptied, never applied (a stopped turn sends no event). */
+export const GUARD_HELD_MS_MAX = 30 * 60_000;
+/** Without a linked chat, the turn lasts this long after the agent's last save. */
+export const GUARD_QUIET_TURN_MS = 2 * 60_000;
+/** How long the watcher waits for a put-back before the agent's `files` event goes out. */
+export const GUARD_SETTLE_MS = 1_500;
+/** Put-backs per item per turn; then the guard stops for that turn. */
+export const GUARD_PUT_BACKS_MAX = 20;
+/** Tries at one put-back whose file changed right before the rename, one per flush. */
+export const GUARD_WRITE_TRIES_MAX = 3;
+/** Characters kept on each side of a held splice to find its place again, longest first. */
+export const GUARD_ANCHOR_CHARS: readonly number[] = Object.freeze([64, 32, 16]);
+/** What stands between the two sides may be twice our words plus this many characters; longer is `lost`. */
+export const GUARD_RUN_SLACK_CHARS = 80;
+/** Entries `GET /designs/:slug/kept` answers (the rest are counted), and the characters of each of an entry's words. */
+export const KEPT_LIST_MAX = 100;
+export const KEPT_WORDS_MAX = 80;
+
+// ---- end Watch the agent build ----

@@ -6,7 +6,7 @@
 // watcher keeps one `setTimeout` and never polls. No UI here, and no host call but the
 // read-only `listProjects` and `onSessions`.
 
-import type { GuestSessionActivity, GuestSessionsSnapshot } from '@openchamber/sdk';
+import type { GuestSessionActivity, GuestSessionRecord, GuestSessionsSnapshot } from '@openchamber/sdk';
 
 import type { DesignDetailResponse } from '../shared/api.ts';
 import { RESTORE_QUIET_MS, agentFiles } from '../shared/build-activity.ts';
@@ -46,7 +46,7 @@ export type TurnOutcome = 'completed' | 'failed' | null;
 
 export type BuildInput =
   | { kind: 'files'; at: number; files: string[]; created: boolean } // already filtered by `agentFiles`
-  | { kind: 'session'; at: number; activity: LinkedActivity; outcome: TurnOutcome; tool: SessionTool | null }
+  | { kind: 'session'; at: number; activity: LinkedActivity; outcome: TurnOutcome; tool: SessionTool | null; writing?: SessionTool | null }
   | { kind: 'detail'; at: number; pending: boolean; created: number; screensWritten: number; screensTotal: number; isCanvas: boolean }
   | { kind: 'feed'; at: number; state: FeedStatus['state'] }
   | { kind: 'dismiss'; at: number }
@@ -60,6 +60,11 @@ export type BuildTrack = {
   outcome: TurnOutcome;
   /** The linked agent's tool call, only while its chat is `running` (native-extras §1.2). Never changes the phase. */
   tool: SessionTool | null;
+  /**
+   * The file being written right now, by the linked agent or a helper of its (`pickTool`): where the watch pointer goes.
+   * Kept apart from `tool`, which is the strip's words and only ever the linked chat's own.
+   */
+  writing: SessionTool | null;
   turnStartedAt: number | null;
   /** This frame saw the turn start, so Done and Failed may be claimed for it. */
   turnSeen: boolean;
@@ -89,6 +94,7 @@ export const initialTrack = (now: number): BuildTrack => ({
   activity: 'none',
   outcome: null,
   tool: null,
+  writing: null,
   turnStartedAt: null,
   turnSeen: false,
   idleAt: null,
@@ -169,15 +175,16 @@ export const reduceBuild = (track: BuildTrack, input: BuildInput): BuildTrack =>
     case 'session': {
       // Only a running chat has a call to name. The host says the same; this does not rely on it.
       const tool = input.activity === 'running' ? input.tool : null;
+      const writing = input.activity === 'running' ? (input.writing ?? null) : null;
       if (input.activity === 'unknown') {
         // The host does not know (a reconnect): hold the last known state, for a while. The call is not held.
-        return track.unknownSince !== null ? track : { ...track, unknownSince: input.at, tool };
+        return track.unknownSince !== null ? track : { ...track, unknownSince: input.at, tool, writing };
       }
       const held = track.unknownSince !== null;
-      if (track.activity === input.activity && track.outcome === input.outcome && sameTool(track.tool, tool)) {
+      if (track.activity === input.activity && track.outcome === input.outcome && sameTool(track.tool, tool) && sameTool(track.writing, writing)) {
         return held ? { ...track, unknownSince: null } : track;
       }
-      let next: BuildTrack = { ...track, activity: input.activity, outcome: input.outcome, tool, unknownSince: null };
+      let next: BuildTrack = { ...track, activity: input.activity, outcome: input.outcome, tool, writing, unknownSince: null };
       const wasActive = isActive(track.activity);
       const nowActive = isActive(input.activity);
       if (!wasActive && nowActive) {
@@ -263,7 +270,65 @@ export const nextDeadline = (held: BuildTrack, now: number): number | null => {
   return upcoming.length > 0 ? Math.min(...upcoming) : null;
 };
 
+// ---- The file being written ----
+
+/** The tools that write a file, by name; the rest (a shell command too) never say where. */
+const WRITING_TOOLS: ReadonlySet<string> = new Set(['edit', 'multiedit', 'patch', 'apply_patch', 'str_replace_based_edit_tool', 'write']);
+
+const writingTool = (session: GuestSessionRecord): SessionTool | null => {
+  if (session.activity !== 'running') return null;
+  const tool = readSessionTool(session.tool);
+  // Case-folded, without a Claude Code `mcp__<server>__` or a Code Mode `<namespace>.` in front, as the strip reads it.
+  const name = tool?.name.toLowerCase().replace(/^mcp__.+?__/, '').replace(/^(?:[^.]+\.)+(?=.)/, '') ?? '';
+  return WRITING_TOOLS.has(name) ? tool : null;
+};
+
+/**
+ * The call that is writing a file for this item now: the linked chat's own, else that of its newest running helper (a
+ * session it started; one level, never a helper's helper). Null when the linked chat is not running, or nobody writes.
+ * The target is the agent's own text: only ever compared with the item's file names.
+ */
+export const pickTool = (sessions: readonly GuestSessionRecord[], linkedId: string): SessionTool | null => {
+  const linked = sessions.find((session) => session.id === linkedId);
+  if (linked === undefined || linked.activity !== 'running') return null;
+  const own = writingTool(linked);
+  if (own !== null) return own;
+  let newest: { tool: SessionTool; createdAt: number } | null = null;
+  for (const session of sessions) {
+    if (session.parentId !== linkedId || (newest !== null && session.createdAt <= newest.createdAt)) continue;
+    const tool = writingTool(session);
+    if (tool !== null) newest = { tool, createdAt: session.createdAt };
+  }
+  return newest?.tool ?? null;
+};
+
 // ---- Watcher ----
+
+/** What the watcher needs to know of the item it follows, whatever its type. */
+export type BuildSource = {
+  sessionId: string | null;
+  projectDirectory: string | null;
+  pending: boolean;
+  created: string;
+  /** Canvas only; 0, 0 and false on every other type. */
+  screensWritten: number;
+  screensTotal: number;
+  isCanvas: boolean;
+};
+
+const sourceOf = (value: DesignDetailResponse | BuildSource): BuildSource => {
+  if (!('design' in value)) return value;
+  const { design } = value;
+  return {
+    sessionId: design.sessionId,
+    projectDirectory: design.projectDirectory,
+    pending: value.pending,
+    created: design.created,
+    screensWritten: design.screens.filter((screen) => value.files.screens[screen.id]?.exists === true).length,
+    screensTotal: design.screens.length,
+    isCanvas: design.kind === 'canvas',
+  };
+};
 
 export type BuildActivity = {
   get(): BuildTrack;
@@ -277,7 +342,8 @@ export type BuildActivityDeps = {
   host: GuestHost;
   feed: ChangeFeed;
   slug: string;
-  detail: () => DesignDetailResponse | null;
+  /** A design's detail as the wall holds it, or a board's or data page's own few facts (its library summary has them). */
+  detail: () => DesignDetailResponse | BuildSource | null;
   onDetail: (listener: () => void) => () => void;
   now?: () => number;
 };
@@ -325,8 +391,8 @@ export const watchBuildActivity = (deps: BuildActivityDeps): BuildActivity => {
     notify();
   };
 
-  const applySession = (activity: LinkedActivity, outcome: TurnOutcome = null, tool: SessionTool | null = null): void =>
-    apply({ kind: 'session', at: now(), activity, outcome, tool });
+  const applySession = (activity: LinkedActivity, outcome: TurnOutcome = null, tool: SessionTool | null = null, writing: SessionTool | null = null): void =>
+    apply({ kind: 'session', at: now(), activity, outcome, tool, writing });
 
   // ---- session activity ----
 
@@ -349,7 +415,7 @@ export const watchBuildActivity = (deps: BuildActivityDeps): BuildActivity => {
     }
     fallback = false;
     const found = snapshot.sessions.find((session) => session.id === sessionId);
-    if (found) applySession(found.activity, found.outcome, readSessionTool(found.tool));
+    if (found) applySession(found.activity, found.outcome, readSessionTool(found.tool), pickTool(snapshot.sessions, sessionId));
     else applySession('gone');
   };
 
@@ -380,21 +446,22 @@ export const watchBuildActivity = (deps: BuildActivityDeps): BuildActivity => {
   };
 
   const relink = (): void => {
-    const design = deps.detail()?.design;
-    if (!design) return;
-    const key = JSON.stringify([design.sessionId, design.projectDirectory, host.directory.get()]);
+    const detail = deps.detail();
+    if (!detail) return;
+    const { sessionId, projectDirectory } = sourceOf(detail);
+    const key = JSON.stringify([sessionId, projectDirectory, host.directory.get()]);
     if (key === linkKey) return;
     linkKey = key;
     generation += 1;
     stopSessions?.();
     stopSessions = null;
-    link = { sessionId: design.sessionId, projectDirectory: design.projectDirectory };
+    link = { sessionId, projectDirectory };
     fallback = false;
-    if (design.sessionId === null) {
+    if (sessionId === null) {
       applySession('none');
       return;
     }
-    void subscribeSessions(generation, design.sessionId, design.projectDirectory);
+    void subscribeSessions(generation, sessionId, projectDirectory);
   };
 
   // ---- detail, files, feed ----
@@ -402,16 +469,16 @@ export const watchBuildActivity = (deps: BuildActivityDeps): BuildActivity => {
   const syncDetail = (): void => {
     const detail = deps.detail();
     if (!detail) return;
-    const { design } = detail;
-    const created = Date.parse(design.created);
+    const { pending, created: made, screensTotal, screensWritten, isCanvas } = sourceOf(detail);
+    const created = Date.parse(made);
     apply({
       kind: 'detail',
       at: now(),
-      pending: detail.pending,
+      pending,
       created: Number.isFinite(created) ? created : track.createdAt,
-      screensTotal: design.screens.length,
-      screensWritten: design.screens.filter((screen) => detail.files.screens[screen.id]?.exists === true).length,
-      isCanvas: design.kind === 'canvas',
+      screensTotal,
+      screensWritten,
+      isCanvas,
     });
     relink();
   };

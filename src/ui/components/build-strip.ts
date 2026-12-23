@@ -75,10 +75,11 @@ export type BuildDriveOptions = {
 };
 
 /**
- * Keeps a strip painted from its watcher: on every change of the track, once a second while an elapsed time
- * shows and the document is visible, and once more when a held-back tool may show. Returns the stop.
+ * Keeps a strip (or the watch bar, which draws the same view) painted from its watcher: on every change of the track,
+ * once a second while an elapsed time shows and the document is visible, and once more when a held-back tool may show.
+ * Returns the stop.
  */
-export const driveBuildStrip = (strip: BuildStripHandle, watcher: BuildActivity, options: BuildDriveOptions): (() => void) => {
+export const driveBuildStrip = (strip: Pick<BuildStripHandle, 'update'>, watcher: BuildActivity, options: BuildDriveOptions): (() => void) => {
   let tick: ReturnType<typeof setInterval> | null = null;
   let held: ToolHold | null = null;
   let release: ReturnType<typeof setTimeout> | null = null;

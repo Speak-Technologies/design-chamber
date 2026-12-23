@@ -24,7 +24,7 @@ export const createEraserTool = (host: ToolHost): BoardTool => {
   /** What is on the board: a hidden drawing is not there to be rubbed out. */
   const items = (): readonly BoardItem[] => {
     const page = view.page();
-    return page === null ? [] : visibleItems(page);
+    return page === null ? [] : visibleItems(page).filter((item) => view.isHeld?.(item.id) !== true);
   };
 
   /** An outline round a stroke (screen px, in the host's accent), thicker than the line so it reads on any colour. */

@@ -77,6 +77,8 @@ export type BoardViewCallbacks = {
   onActivate?: (id: string, world: Point) => void;
   /** Right click, or a touch long press. */
   onContextMenu?: (at: { screen: Point; world: Point; id: string | null }) => void;
+  /** These were asked for (a selection made here, in Find, in Layers) while something is held back: show them now. */
+  onReach?: (ids: readonly string[]) => void;
   /** The host's theme went light or dark: the board redrew in the other rendering of its palette (the colour picker follows). */
   onSchemeChange?: (scheme: 'light' | 'dark') => void;
 };
@@ -144,6 +146,17 @@ export type BoardView = {
   /** The item whose text editor is open: the canvas leaves its text out. */
   setEditing: (id: string | null) => void;
   setReadOnly: (readOnly: boolean) => void;
+  /**
+   * Watch the agent build: items and topics not drawn yet. Everything else is as if they were: the page, places, routes,
+   * export. They can't be hit, and an id the page does not have yet may be held before the page that brings it. An item
+   * no longer held fades in. View state only: never written, never the file's `hidden`.
+   */
+  setHeld?: (ids: ReadonlySet<string>) => void;
+  isHeld?: (id: string) => boolean;
+  /** All of them: another set whenever it changes, so what is worked out from it can be kept until then. */
+  held?: () => ReadonlySet<string>;
+  /** The user went to one of these by a way of their own (a mind map topic): show it now. */
+  reach?: (ids: readonly string[]) => void;
   /** Which rendering of the palette the board is drawn in now (follows the host theme). */
   scheme: () => 'light' | 'dark';
   item: (id: string) => BoardItem | undefined;
