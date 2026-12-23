@@ -376,7 +376,8 @@ export const pageResponse = async (page: PageFiles, live: LiveRead, store: DataS
     history: live.live.history,
     runs: [...(input.runs ?? [])],
     warnings,
-    notice: null,
+    // Once per page, until the user puts it away: live rows are kept in the page's folder. Never on a version.
+    notice: page.version === undefined && !live.live.noticeShown && page.definition.datasets.some(({ source }) => (source.kind === 'web' || source.kind === 'agent') && (input.kinds ?? DATA_SOURCE_KINDS_SHIPPED).includes(source.kind)) ? 'first-live-source' : null,
     secretFiles: [],
     ...(systemTokensCss !== null ? { systemTokensCss } : {}),
   };

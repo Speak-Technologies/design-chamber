@@ -489,3 +489,80 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ---------------------------------------------------------------- held rows (T18) */
+
+.dc-sheet[data-variant='side'].dc-held-sheet .dc-sheet-panel {
+  width: min(640px, 100%);
+}
+.dc-held-summary {
+  margin: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.dc-held-line {
+  grid-template-columns: calc(5ch + var(--dc-s2)) 1ch minmax(0, 1fr);
+}
+/* A sign says which side a line is on; the tone only helps the eye. */
+.dc-held-line[data-differs='true'] {
+  background: color-mix(in srgb, var(--oc-warning) 16%, transparent);
+}
+.dc-held-sign {
+  font-weight: 700;
+  text-align: center;
+  user-select: none;
+}
+.dc-sheet-foot.dc-held-foot > .oc-sdk-btn:first-of-type {
+  margin-left: auto;
+}
+.dc-held-sheet[data-layout='phone'] .dc-held-foot > .oc-sdk-btn:first-of-type {
+  margin-left: 0;
+}
+
+/* A card with more than one way forward wraps rather than squeezing. */
+.dc-data-live > .dc-data-source-actions {
+  flex-wrap: wrap;
+}
+
+/* ---------------------------------------------------------------- filters that ask the source (T18) */
+
+.dc-data-ask {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s3);
+  min-width: 0;
+}
+.dc-data-ask[hidden],
+.dc-data-ask > .oc-sdk-btn[hidden] {
+  display: none;
+}
+.dc-data-ask-note {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.dc-data-ask-note[data-tone='error'] {
+  color: var(--dc-error-text);
+}
+[data-coarse='true'] .dc-data-ask > .oc-sdk-btn {
+  min-height: var(--dc-touch);
+}
+
+/* A whole sentence, never cut to one line. */
+.dc-data-source.dc-data-live > .dc-data-source-note {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* With Apply and refresh there are three buttons: they wrap, and none runs off a narrow screen. */
+.dc-data-fsheet .dc-sheet-foot {
+  flex-wrap: wrap;
+}
+.dc-data-fsheet .dc-sheet-foot > .oc-sdk-btn[hidden] {
+  display: none;
+}

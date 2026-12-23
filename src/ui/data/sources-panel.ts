@@ -5,6 +5,9 @@
 // never confirmed: the file goes to the trash and Undo brings it back for 30 seconds. A failed action says so on its own
 // row and leaves the others alone. No sources: one sentence and one action, Add file….
 //
+// Run states (T18): a run says in words where it is, with Stop, Keep waiting or Open chat beside it; held rows open
+// their review (held-review.ts).
+//
 // Live sources (web addresses and queries through the agent; phase-5-data-plan.md T15): the card says the kind, how old
 // the rows are and what the status means, with one way forward (Refresh, Stop, Review…, Try again) and the rest in ⋯.
 // Refresh all starts what may run and lists what was left out and why. A refresh starts from a press here or in the
@@ -26,6 +29,7 @@ import { acceptDataFile, orderedSheets, DATA_FILE_ACCEPT, FILE_TYPES_LINE, repla
 import {
   addedLine,
   CACHE_AGE_OPTIONS,
+  chatOfSource,
   FIRST_LIVE_DONE,
   FIRST_LIVE_LINE,
   isLiveSource,
@@ -61,6 +65,8 @@ import {
   type SourcesLock,
 } from '../model/data-sources-model.ts';
 import type { DataLayout } from '../model/data-view-model.ts';
+import { openCodingChat } from '../handoff/handoff-actions.ts';
+import { openHeldReview } from './held-review.ts';
 import { ADD_SOURCE_LABEL, liveKinds, offersLive, openAddSource } from './add-source.ts';
 import { ARM_MS, openApprovalSheet } from './approval-sheet.ts';
 import { freeUpload } from './data-upload.ts';
@@ -82,6 +88,8 @@ export type SourcesPanelOptions = {
   onChanged: (page: DataPageResponse) => void;
   /** Add file…: the view's own file picker and import preview. */
   onAddFile: () => void;
+  /** Sources whose refresh was lost to a service restart. */
+  lost: () => ReadonlySet<string>;
   /** Why sources can't be changed here, or null: no Add, Replace or Remove, the chat offered instead. */
   locked: () => SourcesLock | null;
   /** Continue in chat, offered in Add's place on a locked page. */
@@ -408,10 +416,22 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       await client.call('DELETE /data/:slug/approvals/:dataset', { params: { slug: options.slug, dataset: dataset.id } });
     });
 
+  const reread = (): void => void reload().catch(() => undefined);
   const review = (dataset: DatasetView): void => {
-    const again = (): void => void reload().catch(() => undefined);
-    openApprovalSheet({ host: options.host, slug: options.slug, layout: options.layout, dataset: dataset.id, onDecided: again });
+    openApprovalSheet({ host: options.host, slug: options.slug, layout: options.layout, dataset: dataset.id, onDecided: reread });
   };
+  const reviewRows = (dataset: DatasetView): void => {
+    openHeldReview({ host: options.host, slug: options.slug, layout: options.layout, dataset: dataset.id, onDecided: reread });
+  };
+  const openChatOf = (dataset: DatasetView): void => {
+    const sessionId = chatOfSource(options.page()?.runs ?? [], dataset.id);
+    if (sessionId !== null) void openCodingChat(sessionId);
+  };
+  const keepWaiting = (dataset: DatasetView): void =>
+    void onCard(dataset, 'approval', 'Couldn’t keep waiting.', async () => {
+      const running = runOfSource(options.page()?.runs ?? [], dataset.id);
+      if (running !== null) await client.call('POST /data/:slug/refresh/:runId/wait', { params: { slug: options.slug, runId: running.run.id } });
+    });
 
   let allBusy = false;
   const refreshAll = async (): Promise<void> => {
@@ -507,8 +527,8 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     const state = rowOf(dataset.id);
     const title = h('h3', { class: 'dc-data-source-title', id: `dc-src-${dataset.id}` }, view.title);
     const chip = h('span', { class: 'dc-data-chip', 'data-tone': view.chip.tone }, view.chip.label);
-    const run: Record<LiveMainId, () => void> = { refresh: () => void refreshOne(dataset), stop: () => stopOne(dataset), review: () => review(dataset), chat: () => options.onContinue() };
-    const menuRun: Record<LiveMenuId, () => void> = { show: () => review(dataset), 'remove-approval': () => void removeApproval(dataset), remove: () => void remove(dataset) };
+    const run: Record<LiveMainId, () => void> = { refresh: () => void refreshOne(dataset), stop: () => stopOne(dataset), review: () => review(dataset), chat: () => options.onContinue(), rows: () => reviewRows(dataset), wait: () => keepWaiting(dataset), 'open-chat': () => openChatOf(dataset) };
+    const menuRun: Record<LiveMenuId, () => void> = { refresh: () => void refreshOne(dataset), show: () => review(dataset), 'remove-approval': () => void removeApproval(dataset), remove: () => void remove(dataset) };
     let more: HTMLElement | null = null;
     if (view.menu.length > 0) {
       const button = iconBtn({ icon: 'more', label: `More for ${view.title}`, size: 'sm', disabled: state.busy !== null, onClick: () => undefined });
@@ -528,6 +548,12 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       if (action.reason !== null) control.el.title = action.reason;
       main = control.el;
     }
+    const extra = view.extra.map((one) => {
+      const control = btn({ label: one.label, variant: 'outline', size: touch, disabled: state.busy !== null, onClick: () => run[one.id](), ...(one.id === 'open-chat' ? { icon: 'chat' as const } : {}) });
+      control.el.dataset.do = one.id;
+      control.el.setAttribute('aria-describedby', title.id);
+      return control.el;
+    });
     return h(
       'li',
       { class: 'dc-data-source dc-data-live', 'data-source': dataset.id, 'data-status': dataset.status, 'aria-labelledby': title.id, tabindex: '-1', 'aria-busy': String(state.busy !== null || dataset.status === 'refreshing') },
@@ -535,9 +561,10 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
       h('p', { class: 'dc-data-source-detail' }, h('span', { class: 'dc-data-source-kind' }, view.kind), ' · ', view.age),
       view.facts === '' ? null : h('p', { class: 'dc-data-source-meta', title: view.facts }, view.facts),
       view.problem ? h('p', { class: 'dc-data-source-problem' }, icon('alert', 14), h('span', null, view.sentence)) : h('p', { class: 'dc-data-live-says' }, view.sentence),
+      ...view.notes.map((note) => h('p', { class: 'dc-data-source-note' }, note)),
       view.usedBy === null ? null : h('p', { class: 'dc-data-source-note' }, view.usedBy),
       state.error === null ? null : h('p', { class: 'dc-form-error dc-data-source-error', role: 'alert' }, state.error),
-      main === null ? null : h('div', { class: 'dc-data-source-actions' }, main),
+      main === null ? null : h('div', { class: 'dc-data-source-actions' }, ...extra, main),
     );
   };
 
@@ -633,7 +660,7 @@ export const openSourcesPanel = (options: SourcesPanelOptions): SourcesPanel => 
     list.replaceChildren(
       ...ordered.map((dataset) =>
         dataset.kind === 'web' || dataset.kind === 'agent'
-          ? liveNode(dataset, liveSourceRow(dataset, { page, nowMs: now, online: online(), runs: liveKinds[dataset.kind], readOnly: lock !== null }))
+          ? liveNode(dataset, liveSourceRow(dataset, { page, nowMs: now, online: online(), runs: liveKinds[dataset.kind], readOnly: lock !== null, lost: options.lost().has(dataset.id) }))
           : rowNode(dataset, sourceRow(dataset, { nowMs: now, phone, readOnly: lock !== null })),
       ),
     );

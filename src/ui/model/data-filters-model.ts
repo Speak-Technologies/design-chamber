@@ -50,6 +50,8 @@ export type FilterDef = {
   /** The agent's default value, or undefined. */
   default: FilterValue | undefined;
   asksSource: boolean;
+  /** The source parameter a filter that asks the source fills in; null for a filter on the rows. */
+  asks: { dataset: string; param: string } | null;
 };
 
 const valueOf = (kind: FilterKind, raw: unknown): FilterValue | undefined => {
@@ -89,6 +91,7 @@ export const filterDefsOf = (definition: unknown): FilterDef[] => {
       maxLength,
       default: raw.default === undefined ? undefined : valueOf(kind, raw.default),
       asksSource: isPlain(raw.asksSource),
+      asks: isPlain(raw.asksSource) && typeof raw.asksSource.dataset === 'string' && typeof raw.asksSource.param === 'string' ? { dataset: raw.asksSource.dataset, param: raw.asksSource.param } : null,
     });
   }
   return out;
@@ -555,4 +558,60 @@ export const reasonOfTrace = (shown: unknown): string | null => {
 export const valueFormulaOf = (definition: unknown, partId: string): string | null => {
   const part = partOf(definition, partId);
   return part !== null && part.kind === 'number' && isPlain(part.value) && typeof part.value.formula === 'string' ? part.value.formula : null;
+};
+
+// ---------------------------------------------------------------- filters that ask the source
+
+/**
+ * What was sent to the source for one filter. `at` is null while its run goes, then when its rows were accepted: once
+ * the source holds other rows, the value no longer describes them. `prev` comes back when the run fails.
+ */
+export type Asked = { value: FilterValue; run: string; at: string | null; prev: { value: FilterValue; at: string } | null };
+
+export const ASK_NOTE = 'This filter asks the source, so a change waits for Apply and refresh.';
+export const ASK_PENDING = 'Not applied yet. Press Apply and refresh.';
+export const ASK_APPLY = 'Apply and refresh';
+export const ASK_RUNNING = 'Refreshing…';
+export const ASK_AGENT = 'It asks your agent, so it uses a model turn.';
+export const ASK_ONE_VALUE = 'The source takes one value. Pick just one.';
+
+/** The value a source parameter gets for a filter's value. `param` undefined: All, so the approved default is used. */
+export const askedParam = (value: FilterValue | null, type: string | undefined): { ok: true; param: string | number | undefined } | { ok: false; message: string } => {
+  if (isEmptyValue(value)) return { ok: true, param: undefined };
+  if (Array.isArray(value) && value.length > 1) return { ok: false, message: ASK_ONE_VALUE };
+  // A date range fills one date: where it starts, or where it ends when only that is set.
+  const one = Array.isArray(value) ? value[0] : typeof value === 'object' && value !== null ? value.from || value.to : value;
+  if (one === undefined || one === null) return { ok: true, param: undefined };
+  return { ok: true, param: type === 'number' && Number.isFinite(Number(one)) ? Number(one) : one };
+};
+
+/** The type the source declares for a parameter (the definition is untrusted). */
+export const paramTypeOf = (definition: unknown, dataset: string, param: string): { type: string | undefined; agent: boolean } => {
+  const list = isPlain(definition) && Array.isArray(definition.datasets) ? definition.datasets : [];
+  const found = list.find((one) => isPlain(one) && one.id === dataset) as Record<string, unknown> | undefined;
+  const source = found !== undefined && isPlain(found.source) ? found.source : {};
+  const params = Array.isArray(source.params) ? source.params : [];
+  const one = params.find((entry) => isPlain(entry) && entry.name === param) as Record<string, unknown> | undefined;
+  return { type: typeof one?.type === 'string' ? one.type : undefined, agent: source.kind === 'agent' };
+};
+
+/** What one read of the page says about what was asked: kept, dated, or gone (its `prev` back). */
+export const settleAsked = (asked: Asked, state: string | undefined, acceptedAt: string | null): Asked | null => {
+  const back = (): Asked | null => (asked.prev === null || asked.prev.at !== acceptedAt ? null : { value: asked.prev.value, run: '', at: asked.prev.at, prev: null });
+  if (asked.at !== null) return asked.at === acceptedAt ? asked : null;
+  if (state === 'done') return acceptedAt === null ? null : { ...asked, at: acceptedAt, prev: null };
+  return state === undefined || state === 'failed' || state === 'cancelled' || state === 'held' ? back() : asked;
+};
+
+/** The stored record of what was asked (the host's storage: untrusted). */
+export const readAsked = (raw: unknown): Record<string, Asked> => {
+  const stored = isPlain(raw) && isPlain(raw.asked) ? raw.asked : {};
+  const out: Record<string, Asked> = {};
+  for (const [id, one] of Object.entries(stored).slice(0, DATA_FILTERS_MAX)) {
+    if (!DATA_ID_PATTERN.test(id) || !isPlain(one) || typeof one.run !== 'string' || (one.at !== null && typeof one.at !== 'string')) continue;
+    const value = readStoredFilters({ filters: { [id]: one.value } })[id];
+    const prev = isPlain(one.prev) && typeof one.prev.at === 'string' ? { value: readStoredFilters({ filters: { [id]: one.prev.value } })[id], at: one.prev.at } : null;
+    if (value !== undefined) out[id] = { value, run: one.run, at: one.at, prev: prev?.value === undefined ? null : { value: prev.value, at: prev.at } };
+  }
+  return out;
 };

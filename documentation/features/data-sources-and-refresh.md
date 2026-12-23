@@ -129,6 +129,8 @@ The agent writes its rows to `incoming/<source>.json` in the page's folder, with
 
 ## Held rows
 One set per source, in `.chamber/data/held/`; newer ones replace it. The signed `live.json` keeps the query they name.
+- **In the window** a source with held rows has **Review rows…**: a drawer with both queries, the differing lines marked
+  with a sign and a tone.
 - **Use these rows** needs the query you read: if other rows were held meanwhile, "Review it again." The query is approved with
   them only when it is the one the page has now.
 - **Discard** removes them. Nothing else changes.
@@ -157,7 +159,7 @@ there, nothing is said.
 Copies the page's files, saved rows, loaded rows, cache ages and history under a new name. It leaves behind `incoming/`,
 versions, comments, both chats, held rows, links and files whose names start with a dot. The copy has no approvals unless
 "Keep approvals" is ticked. Kept ones are signed again for the new name, and only ones that counted on the original are
-kept. The menu item isn't built yet (T18).
+kept. It is **Duplicate…** in the page's ⋯ menu.
 
 ## Limits and edge cases
 - **A version on show** is read from what the version holds: its layout, source files and saved rows. Rows of live sources

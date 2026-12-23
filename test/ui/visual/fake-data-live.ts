@@ -24,6 +24,12 @@ export type FakeDataLiveHooks = {
   rewrite: (slug: string, dataset: string, text: string, quiet?: boolean) => void;
   /** Another window answered. */
   decide: (slug: string, dataset: string, state: ApprovalView['state']) => void;
+  /** Rows from another query wait for review (T18). `quiet`: no event, so an open review is behind and gets a 409. */
+  held: (slug: string, dataset: string, text: string, quiet?: boolean) => void;
+  /** Make one of the page's filters ask the source for this parameter. */
+  asks: (slug: string, filter: string, dataset: string, param: string) => void;
+  /** The service restarted: its runs are gone and the sources are as they were. */
+  restart: (slug: string) => void;
   /** What an address answers. */
   answer: (url: string, text: string) => void;
   log: () => { refreshes: unknown[]; settings: unknown[]; fetched: unknown[]; reads: unknown[]; added: unknown[]; decided: unknown[]; freed: string[] };
@@ -65,7 +71,18 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
   const addFile = handlers['POST /data/:slug/sources'];
   const freeUpload = handlers['DELETE /uploads/:id'];
   const previewFile = handlers['POST /data/:slug/sources/preview'];
-  const pageOf = async (req: Req): Promise<DataPageResponse> => ({ ...live.overlay((await getPage?.(req)) as DataPageResponse), settings: settingsOf(req.params.slug ?? '') });
+  const asking = new Map<string, { filter: string; dataset: string; param: string }>();
+  const pageOf = async (req: Req): Promise<DataPageResponse> => {
+    const slug = req.params.slug ?? '';
+    const page = { ...live.overlay((await getPage?.(req)) as DataPageResponse), settings: settingsOf(slug) };
+    const ask = asking.get(slug);
+    if (ask === undefined) return page;
+    const definition = structuredClone(page.definition);
+    for (const filter of definition.filters ?? []) if (filter.id === ask.filter) filter.asksSource = { dataset: ask.dataset, param: ask.param };
+    for (const dataset of definition.datasets) if (dataset.id === ask.dataset) dataset.source = { kind: 'agent', tool: 'warehouse_query', language: 'sql', query: 'select 1', params: [{ name: ask.param, type: 'text', default: '' }] };
+    return { ...page, definition };
+  };
+  handlers['POST /data/:slug/duplicate'] = (req) => ({ slug: req.params.slug ?? '' });
   handlers['GET /data/:slug'] = pageOf;
   handlers['PATCH /data/:slug/settings'] = (req) => {
     const slug = req.params.slug ?? '';
@@ -152,7 +169,7 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
       live.seed(slug, {
         datasets: datasets.map((one) => liveDataset(one.status, one)),
         approvals,
-        runs: running.map((one, at) => liveRun('running', { id: `r_seeded${at}`, kind: one.kind, datasets: [{ id: one.id, state: 'running', message: null }] })),
+        runs: running.map((one, at) => liveRun('running', { id: `r_seeded${at}`, kind: one.kind, ...(one.kind === 'web' ? { sessionId: null } : {}), datasets: [{ id: one.id, state: 'running', message: null }] })),
         notice: notice ? 'first-live-source' : null,
       });
       emit(slug, 'rows');
@@ -169,6 +186,24 @@ export const createFakeDataLive = (handlers: Handlers, emit: (slug: string, reas
     decide: (slug, dataset, state) => {
       change(slug, dataset, { state });
       emit(slug, 'approvals');
+    },
+    held: (slug, dataset, text, quiet = false) => {
+      const page = live.pages.get(slug);
+      const view = page?.approvals.get(dataset);
+      if (page === undefined || view === undefined) return;
+      page.approvals.set(dataset, { ...view, held: { text, hash: canonicalSource({ kind: 'agent', tool: view.tool ?? '', language: 'sql', query: text }).hash, count: 42, at: new Date(Date.now() - 12 * 60_000).toISOString() } });
+      if (!quiet) emit(slug, 'held');
+    },
+    asks: (slug, filter, dataset, param) => {
+      asking.set(slug, { filter, dataset, param });
+      emit(slug, 'rows');
+    },
+    restart: (slug) => {
+      const page = live.pages.get(slug);
+      if (page === undefined) return;
+      page.runs.length = 0;
+      for (const [id, view] of page.datasets) if (view.status === 'refreshing') page.datasets.set(id, { ...view, status: 'stale' });
+      emit(slug, 'runs');
     },
     answer: (url, text) => void live.answers.set(url, text),
     log: () => structuredClone(log),

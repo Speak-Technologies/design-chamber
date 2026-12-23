@@ -44,7 +44,8 @@ import { isBusy, startExport } from '../export/export-jobs.ts';
 import { mountExportNotices } from '../export/export-notices.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
-import { addedLine, pageChip, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { addedLine, lostRuns, pageChip, RESTARTED_LINE, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { openDuplicateSheet } from './duplicate-sheet.ts';
 import { DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, parseDataExportId, type DataExportInput } from '../model/data-export-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
 import { dragCarriesData, filesOf } from './data-new.ts';
@@ -272,6 +273,22 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     stored: keptRead,
     keep: keepState,
     say: (text) => sayAgain(text),
+    // Apply and refresh: the one way a filter that asks the source runs anything.
+    onApplySource: async (dataset, params) => {
+      try {
+        const answer = await client.call('POST /data/:slug/refresh', { params: { slug }, body: { datasets: [dataset], reason: 'click', agent: null, params } });
+        const skipped = answer.skipped.find((one) => one.dataset === dataset);
+        if (skipped !== undefined) return { run: null, message: skipped.message };
+        const run = answer.runs.find((one) => one.datasets.some((entry) => entry.id === dataset));
+        const entry = run?.datasets.find((one) => one.id === dataset);
+        if (run === undefined || entry === undefined) return { run: null, message: 'The refresh didn’t start. Try again.' };
+        if (entry.state === 'failed') return { run: null, message: entry.message ?? 'The refresh didn’t start. Try again.' };
+        void load();
+        return { run: run.id, message: null };
+      } catch (error) {
+        return { run: null, message: errorText(error) };
+      }
+    },
     onChange: () => {
       clearTimeout(queryTimer);
       // The words being read are about the numbers as they were.
@@ -972,9 +989,13 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       const read = pageProblemsOf(answer.warnings);
       broken = read.blocked;
       // A data.json that can't be drawn keeps the last good page on show (dimmed); there are no numbers to ask for.
-      if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) page = answer;
+      if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) {
+        noticeLost(page, answer);
+        page = answer;
+      }
       repaintPaletteIfChanged();
       filters.setDefinition(page.definition);
+      filters.setSource(page);
       pins.setComments(answer.comments);
       phase = { kind: 'ready' };
       paintProblems();
@@ -1047,6 +1068,18 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // ---------------------------------------------------------------- sources and adding a file
   let sources: SourcesPanel | null = null;
+  /** Sources whose refresh was lost to a service restart, until they are asked again or get new rows. */
+  const lost = new Set<string>();
+  const noticeLost = (before: DataPageResponse | null, after: DataPageResponse): void => {
+    for (const id of [...lost]) {
+      const now = after.datasets.find((one) => one.id === id);
+      if (now === undefined || now.acceptedAt !== before?.datasets.find((one) => one.id === id)?.acceptedAt || after.runs.some((run) => run.datasets.some((one) => one.id === id))) lost.delete(id);
+    }
+    const gone = before === null ? [] : lostRuns(before, after);
+    if (gone.length === 0) return;
+    for (const id of gone) lost.add(id);
+    void host.toast({ kind: 'info', message: RESTARTED_LINE });
+  };
   const paintSourcesButton = (): void => {
     const line = page === null ? '' : sourcesHeadLine(page.datasets);
     sourcesButton.setAttribute('aria-label', line === '' ? 'Sources' : `Sources: ${line}`);
@@ -1056,9 +1089,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   /** A route answered the page as it is now: draw it, ask for its numbers again, and let the panel follow. */
   const pageChanged = (next: DataPageResponse): void => {
     if (disposed) return;
+    noticeLost(page, next);
     page = next;
     repaintPaletteIfChanged();
     filters.setDefinition(next.definition);
+    filters.setSource(next);
     broken = pageProblemsOf(next.warnings).blocked;
     phase = { kind: 'ready' };
     paintProblems();
@@ -1078,6 +1113,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       onChanged: pageChanged,
       onAddFile: () => pickFile(),
       locked,
+      lost: () => lost,
       onContinue: () => void continueChat(),
       onClosed: () => {
         sources = null;
@@ -1486,7 +1522,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       });
       // The comments list (a button on the full page) and the hidden parts to bring back.
       const own = showingStory ? [] : [...(compact && pins.count() > 0 ? [{ id: 'comments', label: `Comments (${pins.count()})` }] : []), ...editor.hiddenEntries()];
-      return own.length === 0 ? base : [...own, { separator: true as const }, ...base];
+      const copy = page === null ? [] : [{ separator: true as const }, { id: 'duplicate', label: 'Duplicate…' }];
+      return [...(own.length === 0 ? [] : [...own, { separator: true as const }]), ...base, ...copy];
     },
     (id) => {
       if (id === 'comments') pins.openList();
@@ -1495,6 +1532,17 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       else if (id === 'present') startPresentNow();
       else if (id === 'read-aloud') readAloud?.toggle();
       else if (id === 'sources') openSources();
+      else if (id === 'duplicate' && page !== null)
+        openDuplicateSheet({
+          host: root,
+          slug,
+          title: page.title,
+          live: page.datasets.some((one) => one.approval === 'approved'),
+          onDone: (copy, name) => {
+            void host.toast({ kind: 'success', message: `Made ${name}.` });
+            ctx.actions.onOpen(copy);
+          },
+        });
       else if (id === 'reveal') void revealDesign(slug);
       else if (id === 'path') void copyPath(slug);
       else if (id.startsWith('data-')) void startDataExport(id);

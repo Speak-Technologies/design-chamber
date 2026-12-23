@@ -169,7 +169,7 @@ test('every status of a live source has a chip in words, its own sentence and on
     ['failed', 'Try again'],
     ['not-approved', 'Review…'],
     ['query-changed', 'Review…'],
-    ['held', 'Refresh'],
+    ['held', 'Review rows…'],
     ['declined', 'Review again…'],
     ['never-loaded', 'Refresh'],
     ['changed-outside', 'Refresh'],

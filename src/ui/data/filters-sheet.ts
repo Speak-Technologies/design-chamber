@@ -14,6 +14,7 @@ import { icon } from '../components/icons.ts';
 import { btn, openSheet, type SheetHandle } from '../components/kit.ts';
 import { foldBlock } from '../components/motion.ts';
 import {
+  ASK_NOTE,
   checkRange,
   checkSearch,
   FILTER_GONE_NOTE,
@@ -321,12 +322,21 @@ export type FiltersSheetOptions = {
   /** Put the filters back to what the agent set. */
   onReset: () => void;
   canReset: () => boolean;
+  /** Apply and refresh, while a filter that asks the source waits. */
+  apply?: { waits: () => boolean; busy: () => boolean; label: () => string; run: () => void };
   onClose: () => void;
 };
 
 export type FiltersSheet = { close: () => void; sync: () => void; el: HTMLElement };
 
 /** The sheet's own sections: a name, the chip's note when there is one, and the editor. */
+/** Filled when it is the one main action, plain while Apply and refresh is. */
+export const setMain = (button: HTMLElement, main: boolean): void => {
+  button.dataset.variant = main ? 'default' : 'outline';
+  if (main) button.dataset.emphasis = 'primary';
+  else delete button.dataset.emphasis;
+};
+
 export const openFiltersSheet = (options: FiltersSheetOptions): FiltersSheet => {
   let sheet: SheetHandle | null = null;
   const editors = new Map<string, Editor>();
@@ -385,7 +395,9 @@ export const openFiltersSheet = (options: FiltersSheetOptions): FiltersSheet => 
   sheet.body.append(...sections);
   const reset = btn({ label: 'Reset filters', variant: 'ghost', size: 'sm', icon: 'reset', onClick: () => options.onReset() });
   const done = btn({ label: all ? 'Show results' : 'Done', variant: 'default', emphasis: 'primary', size: 'sm', onClick: () => close() });
-  sheet.foot.append(reset.el, done.el);
+  const send = btn({ label: 'Apply and refresh', variant: 'default', emphasis: 'primary', size: 'sm', onClick: () => options.apply?.run() });
+  send.el.hidden = true;
+  sheet.foot.append(reset.el, send.el, done.el);
   const sync = (): void => {
     const chips = options.chips();
     for (const [id, editor] of editors) {
@@ -401,10 +413,15 @@ export const openFiltersSheet = (options: FiltersSheetOptions): FiltersSheet => 
       if (note !== undefined) {
         note.hidden = chip?.note == null;
         note.textContent = chip?.note ?? '';
-        note.dataset.tone = chip?.note === FILTER_GONE_NOTE ? 'info' : 'warning';
+        note.dataset.tone = chip?.note === FILTER_GONE_NOTE || chip?.note === ASK_NOTE ? 'info' : 'warning';
       }
     }
     reset.el.hidden = !options.canReset();
+    const waits = options.apply !== undefined && list.some((def) => def.asks !== null) && options.apply.waits();
+    send.el.hidden = !waits;
+    if (waits) send.set({ disabled: options.apply?.busy() === true, label: options.apply?.label() ?? '' });
+    // One filled button at a time.
+    setMain(done.el, !waits);
   };
   sync();
   // The first control takes focus (the kit's own pick is the first button, which would be a close).

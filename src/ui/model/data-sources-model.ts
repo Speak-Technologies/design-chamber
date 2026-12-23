@@ -257,8 +257,43 @@ export const runOfSource = (runs: readonly RefreshRunView[], id: string): { run:
   return null;
 };
 
-export type LiveMainId = 'refresh' | 'stop' | 'review' | 'chat';
-export type LiveMenuId = 'show' | 'remove-approval' | 'remove';
+export type LiveMainId = 'refresh' | 'stop' | 'review' | 'chat' | 'rows' | 'wait' | 'open-chat';
+export type LiveMenuId = 'refresh' | 'show' | 'remove-approval' | 'remove';
+
+export const OPEN_CHAT = 'Open chat';
+export const KEEP_WAITING = 'Keep waiting';
+export const RESTARTED_LINE = 'Design Chamber restarted while refreshing. Refresh again.';
+export const MODEL_TURN_LINE = 'Refreshing asks your agent in a chat, so it uses a model turn.';
+
+/** The newest run that had this source. */
+const lastRunOf = (runs: readonly RefreshRunView[], id: string): RefreshRunView | null => runs.find((run) => run.datasets.some((one) => one.id === id)) ?? null;
+/** The chat of the newest run that had this source, when it has one. */
+export const chatOfSource = (runs: readonly RefreshRunView[], id: string): string | null => lastRunOf(runs, id)?.sessionId ?? null;
+
+/** Whether the user has yet to see an agent refresh on this page: rows the agent wrote while building don't count. */
+export const beforeFirstAgentRefresh = (page: Pick<DataPageResponse, 'history' | 'runs' | 'datasets'>): boolean => {
+  if (page.runs.some((run) => run.kind === 'agent')) return false;
+  const agent = new Set(page.datasets.filter((one) => one.kind === 'agent').map((one) => one.id));
+  return !page.history.some((line) => agent.has(line.dataset) && (line.what === 'refreshed' || (line.what === 'failed' && line.by !== 'agent')));
+};
+
+/**
+ * The sources whose run vanished between two reads: the service that held it restarted. One that has new rows since
+ * is not lost.
+ */
+export const lostRuns = (before: Pick<DataPageResponse, 'runs' | 'datasets'>, after: Pick<DataPageResponse, 'runs' | 'datasets'>): string[] => {
+  const known = new Set(after.runs.map((run) => run.id));
+  const out: string[] = [];
+  for (const run of before.runs) {
+    if (known.has(run.id)) continue;
+    for (const entry of run.datasets) {
+      const was = before.datasets.find((one) => one.id === entry.id);
+      const now = after.datasets.find((one) => one.id === entry.id);
+      if (!RUN_OVER.has(entry.state) && now !== undefined && now.status !== 'refreshing' && now.acceptedAt === was?.acceptedAt) out.push(entry.id);
+    }
+  }
+  return out;
+};
 export type LiveRowView = {
   id: string;
   title: string;
@@ -274,10 +309,16 @@ export type LiveRowView = {
   usedBy: string | null;
   /** The one way forward. Null on a page that can't be changed here. */
   action: { id: LiveMainId; label: string; disabled: boolean; reason: string | null } | null;
+  /** Beside the way forward, and before it: Open chat, Keep waiting. */
+  extra: { id: LiveMainId; label: string }[];
+  /** A certified query's project, and the model turn line before the first agent refresh. */
+  notes: string[];
   menu: { id: LiveMenuId; label: string; destructive: boolean }[];
 };
 export type LiveRowInput = {
-  page: AgePage & Pick<DataPageResponse, 'runs'>;
+  page: AgePage & Pick<DataPageResponse, 'runs'> & Partial<Pick<DataPageResponse, 'history' | 'datasets'>>;
+  /** Its run vanished: the service restarted. */
+  lost?: boolean;
   nowMs: number;
   online: boolean;
   /** Whether this build runs sources of this kind. */
@@ -309,7 +350,9 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
   const status = dataset.status;
   const offline = dataset.kind === 'web' && !input.online && input.runs && CAN_RUN.has(status);
 
+  const lost = input.lost === true && status !== 'refreshing';
   const say = (): string => {
+    if (lost) return `${RESTARTED_LINE}${showing}`;
     if (!input.runs) return `${reason ?? 'This kind of source can’t be refreshed yet.'}${showing}`;
     if (offline) return shows ? `${OFFLINE_WORDS}${showing}` : `${OFFLINE_WORDS} Refresh when you’re back online.`;
     switch (status) {
@@ -328,7 +371,7 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
       case 'declined':
         return `You declined this ${thing}, so it isn’t refreshed.${showing}`;
       case 'held':
-        return `New rows came from a different ${thing}, so they’re held back.${showing}`;
+        return `${reason ?? `New rows came from a different ${thing}. Review them.`}${showing}`;
       case 'never-loaded':
         return 'No data yet. Refresh to load it.';
       case 'changed-outside':
@@ -347,10 +390,28 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
     }
     if (status === 'not-approved' || status === 'query-changed') return { id: 'review', label: 'Review…', disabled: false, reason: null };
     if (status === 'declined') return { id: 'review', label: 'Review again…', disabled: false, reason: null };
+    if (status === 'held') return { id: 'rows', label: 'Review rows…', disabled: false, reason: null };
     return { id: 'refresh', label: status === 'failed' ? 'Try again' : 'Refresh', disabled: offline, reason: offline ? OFFLINE_WORDS : null };
   };
 
+  const extraOf = (): LiveRowView['extra'] => {
+    if (input.readOnly === true || !input.runs) return [];
+    const chat = chatOfSource(page.runs, dataset.id) === null ? [] : [{ id: 'open-chat' as const, label: OPEN_CHAT }];
+    if (status === 'refreshing') {
+      if (running?.state === 'waiting-user') return chat;
+      return running?.state === 'long' ? [{ id: 'wait', label: KEEP_WAITING }, ...chat] : [];
+    }
+    // A refusal or a turn without rows: the chat says why.
+    return status === 'failed' && lastRunOf(page.runs, dataset.id)?.datasets.some((one) => one.id === dataset.id && one.state === 'failed') === true ? chat : [];
+  };
+
+  const notes: string[] = [];
+  if (dataset.certifiedIn !== null) notes.push(`Certified in ${shownWords(dataset.certifiedIn.split(/[\\/]/).filter((part) => part !== '').at(-1) ?? '')}`);
+  if (dataset.kind === 'agent' && input.runs && input.readOnly !== true && status !== 'refreshing' && page.history !== undefined && beforeFirstAgentRefresh({ history: page.history, runs: page.runs, datasets: page.datasets ?? [dataset] })) notes.push(MODEL_TURN_LINE);
+
   const menu: LiveRowView['menu'] = [];
+  // Held rows wait for an answer, and a fresh run may still be what the user wants.
+  if (input.runs && input.readOnly !== true && status === 'held') menu.push({ id: 'refresh', label: 'Refresh', destructive: false });
   if (input.runs && status !== 'not-approved' && status !== 'query-changed' && status !== 'declined') menu.push({ id: 'show', label: dataset.kind === 'web' ? 'Show the address…' : 'Show the query…', destructive: false });
   if (input.readOnly !== true) {
     if (dataset.approval === 'approved') menu.push({ id: 'remove-approval', label: 'Remove approval', destructive: false });
@@ -366,7 +427,9 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
     facts: [shownWords(dataset.source.summary), dataset.rows === null ? null : shapeText(dataset.rows, dataset.columns), dataset.rows === null ? null : sizeText(dataset.bytes)].filter((part): part is string => part !== null && part !== '').join(' · '),
     chip: status === 'query-changed' && dataset.kind === 'web' ? { ...STATUS_CHIP[status], label: 'Address changed' } : (STATUS_CHIP[status] ?? STATUS_CHIP['never-loaded']),
     sentence: say(),
-    problem: input.runs && (status === 'failed' || status === 'unreadable' || status === 'held' || status === 'changed-outside'),
+    extra: extraOf(),
+    notes,
+    problem: lost || input.runs && (status === 'failed' || status === 'unreadable' || status === 'held' || status === 'changed-outside'),
     usedBy: used === 0 ? null : `Used by ${plural(used, 'part')}`,
     action: actionOf(),
     menu,

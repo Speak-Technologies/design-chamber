@@ -97,7 +97,8 @@ has rows (a chart, a donut, a table, or a part that has too many rows to draw), 
 or table in any state but loading or gone. Text parts have no picture, so no link; their ⋯ sits in the corner and
 shows on hover or focus. A part with nothing to offer has no ⋯ button. Copy as picture comes with the pictures work.
 Story has the same menu without the hand edits; Present hides it. The page's own ⋯ lists **Show "..."** for each hidden
-part and, on the rail and phone, **Comments**.
+part and, on the rail and phone, **Comments**. **Duplicate…** asks for a name and, when a source is approved, whether to
+**Keep approvals** (off to start with), then opens the copy.
 
 **Copy part link** copies `dc-part:<page folder>#<part id>` and says "Part link copied. Paste it into a chat to show this
 part in a design." If the clipboard can't be reached, the notification holds the link to copy by hand. A page whose
@@ -150,6 +151,10 @@ A page declares its filters in data.json (Region, Plan, Period, Customer). Each 
   sentence on its chip ("That value isn't allowed here.") and the page is shown as if the filter were off.
 - **No rows.** Each part says "No rows match these filters." with **Reset filters**.
 
+- **A filter that asks the source** changes nothing by itself. Its chip says "(not applied)" and **Apply and refresh**
+  appears with "Nothing changes until you press it." (and, for a query through the agent, that it uses a model turn). The
+  old numbers stay until the new rows arrive. The value stays on the chip only while the source holds the rows it brought:
+  after another refresh, or a failed one, the filter goes back.
 - **Story, Present and Read aloud** use the same filtered numbers. Exports still hold the whole page, and Present doesn't
   show which filters are on.
 
@@ -303,7 +308,7 @@ the agent can build charts from it." with Add file… as the one action.
 | Couldn't refresh | The reason, and "Showing data from 09:14." | Try again |
 | Not approved for refresh | "Approve the address and Design Chamber can refresh it." | Review… |
 | Query changed, or Address changed | "The address changed since you approved it. Review it to refresh." | Review… |
-| Rows held back | "New rows came from a different query, so they're held back." | Refresh, until held rows can be reviewed (Phase 5 T18) |
+| Rows held back | "New rows came from a different query. Review them." | Review rows… (Refresh is in **⋯**) |
 | Declined | "You declined this address, so it isn't refreshed." | Review again… |
 | Not read yet | "No data yet. Refresh to load it." | Refresh |
 | Changed outside | "This data changed outside Design Chamber. Refresh to load it again." | Refresh |
@@ -318,7 +323,17 @@ the agent can build charts from it." with Add file… as the one action.
   when I open this page**, which is off to start with and never runs a query through the agent.
 - **Nothing else starts a refresh.** Opening the panel, scrolling, filtering and a theme change ask for nothing.
 - **Once,** a page's first live source says "Rows from this source are saved in this data page's folder on this computer."
-  until **Got it** is pressed. The panel shows it when the service asks for it, which the service doesn't do yet.
+  until **Got it** is pressed.
+- **While it runs,** a card says where the run is. When the agent waits for a permission it says "The agent is waiting for
+  your OK in chat." with **Open chat** and Stop. A run that takes long adds **Keep waiting**. A refused run offers
+  **Open chat** beside Try again. If Design Chamber restarts during a run, the card and a notification say "Design Chamber
+  restarted while refreshing. Refresh again."
+- **Before the first agent refresh** on a page, the card says "Refreshing asks your agent in a chat, so it uses a model
+  turn." A query its project certifies says "Certified in <project folder>".
+- **Held rows.** **Review rows…** opens both queries, line by line: the one on the page (lines marked −) and the one the
+  rows came from (lines marked +), with **Use these rows** and **Discard**. When using them also approves the query on the
+  page, its end has to be on screen first. If the rows or the query changed meanwhile, only **Review again** and Discard
+  are left.
 - **On the page,** the chip beside As of says **Refreshing** while a source refreshes and the old numbers stay, else
   **Stale**.
 
