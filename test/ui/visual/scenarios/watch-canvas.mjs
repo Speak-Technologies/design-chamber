@@ -420,7 +420,8 @@ export const run = async ({ openPage, check, sleep, listReady, thumbsReady, wall
       await done(p);
       const said = await p.guest('win.clearInterval(win.__saidAt); return win.__said');
       const screenAt = said.findIndex((text) => text.includes('Shipping'));
-      const notesAt = said.findIndex((text) => text.includes('Adding notes to the canvas'));
+      // The last one: the bar may still say it from when the first drawings were put there.
+      const notesAt = said.findLastIndex((text) => text.includes('Adding notes to the canvas'));
       check(screenAt >= 0 && notesAt > screenAt, `${tag}: the screen is played, then one step for what was drawn (${said.join(' | ')})`);
       check((await drawn(p)).includes('From the agent'), `${tag}: and it is still there afterwards`);
       await p.shot(`${tag}-02-done`);
