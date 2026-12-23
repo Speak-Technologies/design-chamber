@@ -4,6 +4,8 @@ Plain-English descriptions of every page and feature. Updated by whoever makes t
 before any feature is marked Done. Accepted minor issues: [known-issues.md](known-issues.md). If code and these docs disagree, the code is right —
 fix the doc and note what drifted.
 
+Start here: [Using Design Chamber](using.md) (first steps, shortcuts, files on disk, privacy, troubleshooting) and [Development](development.md).
+
 ## Pages
 | Page | Route | One-liner |
 |---|---|---|
