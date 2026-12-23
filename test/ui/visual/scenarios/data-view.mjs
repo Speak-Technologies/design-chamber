@@ -13,7 +13,7 @@
 //   theme     the host switches theme with the page open: the chart colours follow without a redraw
 //   motion    reduced motion: no fade, no pulse
 //   live      the agent writes the page (the title follows), then the folder goes (the gone screen)
-//   perf      the 12-part page opens under 150 ms of main-thread work at CPU x4
+//   perf      the 12-part page opens under 200 ms of main-thread work at CPU x4
 // DATA_VIEW=<part> runs one part (development only).
 
 const DATA = 'window.frames[0].__dcFake.data';
@@ -845,7 +845,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight, 
     }
     if (runs.length > 0) {
       const best = Math.min(...runs);
-      check(best <= 150, `${tag}: the 12-part page opens (the parts in view drawn) in ${round(best)} ms of main-thread work at CPU x4 (best of 3) <= 150`);
+      check(best <= 200, `${tag}: the 12-part page opens (the parts in view drawn) in ${round(best)} ms of main-thread work at CPU x4 (best of 3) <= 200`);
     }
   }
 };

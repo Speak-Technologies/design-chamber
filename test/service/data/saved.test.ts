@@ -330,3 +330,31 @@ test('the data ledger: a hostile edits.json is read as far as it validates, neve
   assert.equal(text.before, 'ab');
   assert.equal(text.after, 'line break');
 });
+
+test('saved rows: an editable table says which file its rows are from, and names every row past its first page', async (t) => {
+  const editable = { id: 'edit', kind: 'table', title: 'Targets', dataset: 'targets', editable: true, columns: [{ column: 'region' }, { column: 'goal' }], sort: { by: 'goal', dir: 'desc' } };
+  const definition = { ...SAVED_DEFINITION(), parts: [editable, { ...editable, id: 'read', editable: false }] };
+  const ids = Array.from({ length: 150 }, (_, i) => `s_${String(i).padStart(10, '0')}`);
+  const text = fileText(ids.map((id, i) => row(id, { region: i % 3 === 0 ? 'US' : 'EU', goal: i })));
+  const rig = await rigWith(t, { 'saved/targets.json': text }, definition);
+  type Table = { rows: { id: string }[]; total: number; sha?: string; rowIds?: string[] };
+  const ask = async (clicks: unknown[] = []): Promise<Record<string, { state: string; data: Table | null }>> => {
+    const answer = await rig.call('POST', `/data/${SLUG}/query`, { filters: {}, clicks, view: 'dashboard' });
+    assert.equal(answer.status, 200, answer.text);
+    return Object.fromEntries((answer.json as { results: { part: string; state: string; data: Table | null }[] }).results.map((one) => [one.part, one]));
+  };
+  const all = await ask();
+  assert.equal(all.edit?.data?.sha, sha256(text));
+  assert.equal(all.edit?.data?.rows.length, 100);
+  assert.deepEqual(all.edit?.data?.rowIds, [...ids].reverse(), 'every row, in the order of the table');
+  assert.equal(all.read?.data?.sha, undefined);
+  assert.equal(all.read?.data?.rowIds, undefined);
+  // The sha of the answer is the one a save goes out on.
+  const set = await saved(rig, { baseSha: all.edit?.data?.sha, ops: [{ op: 'set', row: ids[0], column: 'goal', value: 7 }] });
+  assert.equal(set.status, 200, set.text);
+  assert.equal((await ask()).edit?.data?.sha, (set.json as SavedRowsResponse).sha);
+  // Under a filter only its rows are named; one page of rows needs no list.
+  const some = (await ask([{ column: 'region', value: 'US' }])).edit?.data;
+  assert.equal(some?.total, 50);
+  assert.equal(some?.rowIds, undefined);
+});

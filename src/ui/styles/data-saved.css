@@ -59,6 +59,34 @@
   overscroll-behavior: contain;
 }
 
+/* Which rows of a long table are on show, with the way to the rest; and why a row just added is there. */
+.dc-saved-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dc-s2);
+  padding-top: var(--dc-s1);
+}
+.dc-saved-foot[hidden],
+.dc-saved-pager[hidden] {
+  display: none;
+}
+.dc-saved-foot-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dc-saved-pager {
+  display: inline-flex;
+  flex: none;
+  gap: var(--dc-s1);
+}
+
 /* ---------------------------------------------------------------- the table */
 
 .dc-saved-table {
@@ -251,7 +279,7 @@
   padding: var(--dc-s4) var(--dc-s3);
   border-bottom: 0;
   color: var(--oc-muted);
-  text-align: center;
+  text-align: start;
   white-space: normal;
 }
 

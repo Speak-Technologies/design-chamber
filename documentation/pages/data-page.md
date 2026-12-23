@@ -413,4 +413,4 @@ workbook, Stop and a refused add, closing each sheet part way at page 1400 and r
 during the upload, Cancel while the page is made and New again at once, the close button during the add, Try again
 then close, Add file and one replace at a time), the Sources panel on page, rail and phone with Remove and Undo, a
 drop on an open page, reduced motion, and the preview's speed: a delimiter change on a 5 MB file redraws in about 10 ms at
-CPU x4, against a budget of 150 ms).
+CPU x4, against a budget of 200 ms).

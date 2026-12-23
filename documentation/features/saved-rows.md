@@ -30,16 +30,26 @@ Not shipped yet: data pages are off in this build (see `features/data-pages.md`)
 
 - **The table.** A table part that marks a saved dataset `editable` draws as an editable card in place of the read-only
   table: the title, a "You can edit this" chip, Add row and each column's cells. Add row saves a blank row and focuses
-  its first cell. At 5,000 rows Add row is off and says "This table is full: 5,000 rows is the limit." (a newer build's
+  its first cell. When the filters on the page would hide it, it stays on show until they change and a line says so. With
+  no rows (none yet, all deleted, or none that match) the table, Add row and Undo are still there. At 5,000 rows Add row is off and says "This table is full: 5,000 rows is the limit." (a newer build's
   page says "Read only" and does not edit).
 - **A cell by its type.** Click or press Enter on a cell to edit it: text in a box, a number in a number field (money
   with its currency mark, percent with `%`), a date in a date picker, a date and time in a date and time picker, a yes/no
   column as a box, and a column with allowed values as a list. Enter or leaving the field saves; Escape cancels. A value
   the column refuses keeps the editor open and says the service's sentence. Arrows, Home and End move between cells,
   Tab moves through the grid, and Delete is the last column (on the phone, a row opens in a sheet instead).
+- **An open field is the user's.** A save landing or the agent's write redraws the cells around it; the field keeps its
+  text, caret and focus. It saves on Enter, Tab or when the user leaves it, never because the page drew itself again.
+  The rows don't move either: the table stays where it was scrolled, and "Saving…" shows in the chip beside Add row.
+- **Only what changed is sent.** A cell opened and left as it was saves nothing; the phone's sheet sends only the fields
+  the user changed, also after a conflict. Numbers open with every digit they have. An edited date and time is written
+  back in the zone and with the seconds the cell had.
+- **What a field can't read isn't saved.** "50-0" in a number field, or half a date, keeps the field open and says why.
+- **More than 100 rows.** The table shows 100 at a time: "Rows 1 to 100 of 150", with Previous and Next.
 - **Delete with Undo.** Deleting a row removes it and offers Undo for 30 seconds; Undo puts it back where it was. After
   that the service's "That can no longer be undone." is shown.
-- **Agent edits while the window is open (409).** The user's typed value stays in the cell, the agent's version is shown
+- **Agent edits while a field is open (409).** Only a change to that row made after the user opened the field is a
+  conflict; once the agent's rows are on screen an edit goes out on them. In a conflict the user's typed value stays in the cell, the agent's version is shown
   beside it, and the status line says the agent changed these rows; Save again sends the typed value against the fresh
   file, or Use the agent's version drops the draft.
 - **Service down.** The typed value stays in the cell and a line says the service is not running. It is sent when the
@@ -118,5 +128,5 @@ guest fake), `src/shared/data/anchor.ts` (the comment anchor), `src/service/data
 `src/ui/styles/data-pins.css`; `GET /data/:slug` sends the page's comments with it. Tests:
 `test/ui/data/data-parts-model.test.ts`, `test/ui/visual/scenarios/data-edit.mjs`, `test/service/data/saved.test.ts`,
 `versions.test.ts`, `chat-prompt.test.ts`, `data-read.test.ts`, `test/shared/data/saved-ops.test.ts`,
-`edit-ops.test.ts`, `anchor.test.ts`, `test/ui/data/data-saved-model.test.ts`, the visual scenario
-`test/ui/visual/scenarios/data-saved.mjs`, and `test/guest/fake-data-parity.test.ts`.
+`edit-ops.test.ts`, `anchor.test.ts`, `test/ui/data/data-saved-model.test.ts`, the visual scenarios
+`test/ui/visual/scenarios/data-saved.mjs` and `data-saved-edits.mjs`, and `test/guest/fake-data-parity.test.ts`.
