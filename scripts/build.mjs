@@ -200,6 +200,20 @@ await copyFile(at('src', 'ui', 'attach', 'index.html'), at('dist', 'attach', 'in
 const { buildBuilderSkill, buildDesignChamberSkill } = await import('./build-skill.mjs');
 await buildDesignChamberSkill({ packageRoot: root, distDir: dist });
 
+// (10a) Design font shelf (documentation/specs/design-fonts.md): eight open-licensed families and
+// their OFL.txt copied beside the skill in dist/skills/design-chamber/fonts/, with the agent's
+// README guide. Every face is checked as a real WOFF2 before anything is copied.
+{
+  const { copyFontShelf, FontShelfError } = await import('./font-shelf.mjs');
+  try {
+    await copyFontShelf({ packageRoot: root, distDir: dist });
+  } catch (error) {
+    if (!(error instanceof FontShelfError)) throw error;
+    console.error(error.message);
+    process.exit(1);
+  }
+}
+
 // (10d) Example designs beside the skill (Phase 3 AD-18, scripts/build-examples.mjs): copied from
 // rules/examples/ after each passes its checks; a malformed one fails the build with one sentence.
 const { buildExamples, ExampleError } = await import('./build-examples.mjs');

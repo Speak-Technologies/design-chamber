@@ -9,6 +9,15 @@ import { fileURLToPath } from 'node:url';
 
 import { INCLUDE } from '../scripts/install-tree.mjs';
 import { BOARD_FACES } from '../src/shared/board/fonts/faces.ts';
+import {
+  familyHasWeight,
+  FONT_SHELF,
+  FONT_SHELF_LICENCE,
+  FONT_SHELF_MAX_BYTES,
+  fontShelfFiles,
+  fontShelfGuide,
+  readWoff2Header,
+} from '../src/shared/agent/font-shelf.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const at = (relative: string): string => path.join(root, ...relative.split('/'));
@@ -106,6 +115,33 @@ test('dist/panel/fonts holds the 16 board faces and the 4 OFL licences, and the 
   assert.deepEqual(carried, faces.map((face) => readFileSync(at(`dist/panel/fonts/${face}`)).toString('base64')).sort());
 });
 
+test('dist/skills/design-chamber/fonts ships the eight design font families, licences and guide beside the skill', () => {
+  const base = 'dist/skills/design-chamber/fonts';
+  assert.equal(read(`${base}/README.md`), fontShelfGuide());
+  const files = readdirSync(at(base), { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(at(base), path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+    .sort();
+  const expected = [...FONT_SHELF.flatMap((family) => [...fontShelfFiles(family), FONT_SHELF_LICENCE].map((name) => `${family.folder}/${name}`)), 'README.md'].sort();
+  assert.deepEqual(files, expected, 'only the shelf files and README.md');
+  let total = 0;
+  for (const family of FONT_SHELF) {
+    for (const subset of ['latin', 'latin-ext'] as const) {
+      assert.ok(familyHasWeight(family, subset, 400), `${family.id} regular ${subset}`);
+      assert.ok(familyHasWeight(family, subset, 700), `${family.id} bold ${subset}`);
+    }
+    for (const face of family.faces) {
+      const bytes = readFileSync(at(`${base}/${family.folder}/${face.file}`));
+      assert.notEqual(readWoff2Header(bytes), null, `${family.id}/${face.file} is a valid WOFF2`);
+      total += bytes.length;
+    }
+    const licence = read(`${base}/${family.folder}/${FONT_SHELF_LICENCE}`);
+    assert.match(licence, /SIL OPEN FONT LICENSE Version 1\.1/, `${family.id} ships its OFL`);
+    total += Buffer.byteLength(licence, 'utf8');
+  }
+  assert.ok(total <= FONT_SHELF_MAX_BYTES, `the shipped shelf is ${total} bytes; the limit is ${FONT_SHELF_MAX_BYTES}`);
+});
+
 test('data pages ship with their guide and example, and the guide teaches the live sources with their markers taken out', () => {
   const guide = read('dist/skills/design-chamber/reference/data.md');
   // The rules file marks the live-source lines; this build ships both kinds, so each stays and only its marker goes.
@@ -153,6 +189,7 @@ test('the install tree carries THIRD-PARTY.md, so the font and emoji licence not
   assert.ok(copied.includes('THIRD-PARTY.md'), 'release.yml install tree lacks THIRD-PARTY.md');
   const notice = read('THIRD-PARTY.md');
   assert.match(notice, /## Whiteboard fonts/);
+  assert.match(notice, /## Design fonts/);
   assert.match(notice, /## Emoji picker data/);
 });
 
