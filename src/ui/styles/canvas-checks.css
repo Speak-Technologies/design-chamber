@@ -1,0 +1,194 @@
+/*
+ * Check findings as markers on the wall (documentation/specs/borrowed-features.md, item 5a). Host tokens only: an error is
+ * --oc-error and round, a warning --oc-warning and square cornered, each with its own mark, so colour is never the only sign.
+ * Markers take two classes to outrank `.dc-app button`. Positions are set with `transform`; nothing eases it (a marker stays with its element) and nothing lifts on hover.
+ */
+
+.dc-checkmarks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.dc-checkmarks[hidden] {
+  display: none;
+}
+
+.dc-checkmarks .dc-checkmark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 var(--dc-s1);
+  border: 2px solid var(--oc-bg);
+  border-radius: var(--dc-s1);
+  background: var(--oc-error);
+  color: var(--oc-bg);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  box-shadow: var(--oc-sdk-float);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dc-checkmarks .dc-checkmark[data-severity='warning'] {
+  background: var(--oc-warning);
+}
+
+.dc-checkmarks .dc-checkmark:hover {
+  outline: 2px solid var(--oc-fg);
+  outline-offset: 0;
+}
+
+.dc-checkmarks .dc-checkmark:focus-visible,
+.dc-checkmarks .dc-checkmark[aria-expanded='true'] {
+  outline: 2px solid var(--oc-fg);
+  outline-offset: 1px;
+}
+
+/* A finger gets 44 px, as the Checks badge does. Where two targets meet, the press goes to the nearer marker (feature-check-markers.ts). */
+[data-dc-pointer='coarse'] .dc-checkmarks .dc-checkmark::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, calc(var(--dc-s4) * 2 + var(--dc-s3)));
+  height: max(100%, calc(var(--dc-s4) * 2 + var(--dc-s3)));
+  transform: translate(-50%, -50%);
+}
+
+.dc-checkmark-glyph {
+  display: inline-flex;
+}
+
+.dc-checkmark-arrow {
+  display: none;
+}
+
+/* An edge pin points at what it marks. */
+.dc-checkmarks .dc-checkmark[data-edge='true'] .dc-checkmark-arrow {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin: -4px 0 0 -3px;
+  border-block: 4px solid transparent;
+  border-inline-start: 6px solid var(--oc-fg);
+  transform: rotate(var(--dc-angle, 0rad)) translateX(13px);
+  pointer-events: none;
+}
+
+.dc-checkcard {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  width: min(280px, calc(100% - var(--dc-s4)));
+  max-height: calc(100% - var(--dc-s4));
+  padding: var(--dc-s3);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  pointer-events: auto;
+  cursor: auto;
+  text-align: start;
+}
+
+/* On the rail it docks in the half of the wall its marker is not in. */
+.dc-checkcard[data-docked='true'] {
+  width: calc(100% - var(--dc-s4));
+  max-height: calc(75% - var(--dc-s2));
+}
+
+/* The dialog takes focus so Escape and Tab work from it; the ring belongs to its buttons. */
+.dc-checkcard:focus {
+  outline: none;
+}
+
+.dc-checkcard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+}
+
+.dc-checkcard-title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.dc-checkcard-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.dc-checkcard-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s1);
+}
+
+.dc-checkcard-severity {
+  padding-inline-start: var(--dc-s2);
+  border-inline-start: 3px solid var(--oc-error);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+
+.dc-checkcard-item[data-severity='warning'] .dc-checkcard-severity {
+  border-inline-start-color: var(--oc-warning);
+}
+
+.dc-checkcard-message {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.dc-checkcard-dark {
+  display: -webkit-box;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* A note's Use --token in the Checks list: as wide as its words. */
+.dc-checks-item > .oc-sdk-btn {
+  align-self: flex-start;
+}
+
+.dc-checkcard-foot {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.dc-checks-wall {
+  margin-block-end: var(--dc-s2);
+}

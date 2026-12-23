@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import type { MenuEntry } from '../../src/ui/components/kit.ts';
-import { NARROW_RAIL_QUERY, viewerMenuEntries, withoutComputerOnly, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
+import { dataViewerMenuEntries, NARROW_RAIL_QUERY, viewerMenuEntries, withoutComputerOnly, type ViewerMenuInput } from '../../src/ui/model/viewer-menu.ts';
 
 type Action = Extract<MenuEntry, { id: string }>;
 const find = (entries: readonly MenuEntry[], id: string): Action | undefined => entries.find((entry): entry is Action => 'id' in entry && entry.id === id);
@@ -115,7 +115,7 @@ describe('Clear saved page data', () => {
   });
 });
 
-test('Add to folder… sits before Reveal in folder on every surface (Phase 2.6 F2)', () => {
+test('Add to folder… sits before Show in folder on every surface (Phase 2.6 F2)', () => {
   for (const compact of [false, true]) {
     for (const isPage of [false, true]) {
       const entries = entriesOf({ compact, isPage });
@@ -198,4 +198,55 @@ describe('picture export in the rail (Phase 3 §14)', () => {
   test('the full-screen page never lists them here (its Export button has them)', () => {
     assert.deepEqual(shape({ pictures }), ['add-to-folder', 'reveal', 'path', 'rename', '-', 'delete']);
   });
+});
+
+// ---------------------------------------------------------------- the data page's ⋯ menu (WP-D1e E2)
+
+describe('the data page menu', () => {
+  const ids = (entries: readonly MenuEntry[]): string[] => entries.map((entry) => ('id' in entry ? entry.id : '-'));
+
+  test('the full-screen page keeps only the page-level entries: its bar has Sources and Continue in chat', () => {
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: false, sourcesInMenu: false })), ['reveal', 'path']);
+  });
+
+  test('the rail adds Continue in chat; Sources joins the menu only when the bar has no room for it', () => {
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false })), ['chat', '-', 'reveal', 'path']);
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: true })), ['chat', 'sources', '-', 'reveal', 'path']);
+  });
+
+  test('a phone leaves out what acts on the computer, and the separator that leaves alone', () => {
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: true, sourcesInMenu: true })), ['chat', 'sources']);
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: true, sourcesInMenu: false })), []);
+  });
+
+  test('Present and Read aloud (WP-D6): the rail and the phone list them, the page lists Read aloud only to say it is missing', () => {
+    const present = { reason: null };
+    const yes = { support: 'yes', reading: false } as const;
+    const no = { support: 'no', reading: false } as const;
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, present, readAloud: yes })), ['chat', 'present', 'read-aloud', '-', 'reveal', 'path']);
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: true, sourcesInMenu: true, present, readAloud: yes })), ['chat', 'sources', 'present', 'read-aloud']);
+    // Still finding out whether the device speaks: no entry yet. Once it is known to be missing: the entry, off, with its sentence.
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, present, readAloud: { support: 'checking', reading: false } })), ['chat', 'present', '-', 'reveal', 'path']);
+    const off = dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, readAloud: no }).find((entry) => 'id' in entry && entry.id === 'read-aloud');
+    assert.ok(off && 'disabled' in off && off.disabled === true && off.reason === 'Read aloud isn’t available on this device.');
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: false, sourcesInMenu: false, readAloud: yes })), ['reveal', 'path']);
+    assert.deepEqual(ids(dataViewerMenuEntries({ compact: false, phone: false, sourcesInMenu: false, readAloud: no })), ['read-aloud', '-', 'reveal', 'path']);
+    // Reading now: the entry says Stop.
+    const stop = dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, readAloud: { support: 'yes', reading: true } }).find((entry) => 'id' in entry && entry.id === 'read-aloud');
+    assert.ok(stop && 'label' in stop && stop.label === 'Stop reading');
+    // Present with nothing to present: offered off, saying why.
+    const nothing = dataViewerMenuEntries({ compact: true, phone: false, sourcesInMenu: false, present: { reason: 'Nothing to present yet.' } }).find((entry) => 'id' in entry && entry.id === 'present');
+    assert.ok(nothing && 'disabled' in nothing && nothing.disabled === true && nothing.reason === 'Nothing to present yet.');
+  });
+
+  test('Show in folder and Download data are computer only', () => {
+    const entries: MenuEntry[] = [{ id: 'show-in-folder', label: 'Show in folder' }, { id: 'download-data', label: 'Download data' }, { id: 'sources', label: 'Sources' }];
+    assert.deepEqual(ids(withoutComputerOnly(entries)), ['sources']);
+  });
+});
+
+test('the Layers drawer is in the phone menu only when the view asks for it (its toolbar rows have no room for a button)', () => {
+  assert.deepEqual(shape({ compact: true, phone: true, layers: true }), ['chat', 'references', 'layers', '-', 'add-to-folder', 'rename', '-', 'delete']);
+  assert.equal(shape({ compact: true, phone: true }).includes('layers'), false);
+  assert.equal(shape({ compact: false, layers: true }).includes('layers'), false);
 });

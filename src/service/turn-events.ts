@@ -18,6 +18,8 @@
 // so the open page's own turn snapshot (docs/SPEC.md §10.6) and this one make one version.
 // Nothing of an event is logged beyond its type and the first 8 characters of its session id.
 //
+// Phase 5 T16: `onSession` listeners hear every top-level chat in `take`, before any of the above decides.
+//
 // Phase 2.5 (§8.5): a finished or failed turn also takes a turn snapshot of every design system
 // linked to that chat (`systemVersions.turn`, which reads the systems' own state). Only while this
 // root has a system at all, so a user without systems pays nothing.
@@ -26,6 +28,7 @@ import type { GuestSessionEventRequest } from '@openchamber/sdk';
 
 import { DESIGN_INDEX_TURN_WAIT_MS, TURN_EVENT_QUEUE_MAX } from '../shared/limits.ts';
 import type { ActivityTracker, ChangeHub, DesignIndex, LogFields, Logger, TurnEventType } from './context.ts';
+import type { Guard } from './guard/guard.ts';
 import type { VersionsService } from './versions.ts';
 
 /** The event types Design Chamber subscribes to; must match the manifest's `contributes.sessionEvents.events`. */
@@ -43,6 +46,8 @@ export type TurnEventsDeps = {
   versions: Pick<VersionsService, 'turn'>;
   activity: ActivityTracker;
   hub: Pick<ChangeHub, 'emit'>;
+  /** The user's edits of a turn: over when the next one starts, checked a last time before the turn version (phase-5-watch.md, part 5). None of these reject. */
+  guard?: Pick<Guard, 'begin' | 'finish' | 'empty' | 'heldBy'>;
   log: Logger;
   /** How long the worker waits for the index (test seam); `DESIGN_INDEX_TURN_WAIT_MS` outside tests. */
   indexWaitMs?: number;
@@ -53,6 +58,11 @@ export type TurnEventsDeps = {
 export type TurnEvents = {
   /** Queue an accepted event; never throws, never waits. */
   take(event: TurnEvent): void;
+  /**
+   * Hear every top-level chat's events as they come, linked to a design or not (the refresh chat is linked to none).
+   * A listener only queues its own work. Answers the way to stop.
+   */
+  onSession(listener: (event: TurnEvent) => void): () => void;
   /** Settles once the queue is empty (tests and shutdown). */
   idle(): Promise<void>;
   /** Drop pending work and stop. */
@@ -69,9 +79,10 @@ const logFieldsOf = (event: TurnEvent): LogFields => ({ type: event.type, sessio
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-export const createTurnEvents = ({ index, versions, activity, hub, log, indexWaitMs = DESIGN_INDEX_TURN_WAIT_MS, systemVersions }: TurnEventsDeps): TurnEvents => {
+export const createTurnEvents = ({ index, versions, activity, hub, guard, log, indexWaitMs = DESIGN_INDEX_TURN_WAIT_MS, systemVersions }: TurnEventsDeps): TurnEvents => {
   // Insertion order is queue order; updating an existing key keeps its place.
   const queue = new Map<string, Pending>();
+  const listeners = new Set<(event: TurnEvent) => void>();
   let disposed = false;
   let pumping = false;
   let current: Promise<void> = Promise.resolve();
@@ -103,6 +114,14 @@ export const createTurnEvents = ({ index, versions, activity, hub, log, indexWai
     }
   };
 
+  /** The turn version holds what the user did this turn: the guard's last check first, then the version, then nothing is held. */
+  const endTurn = async (event: TurnEvent, slugs: readonly string[]): Promise<void> => {
+    const guarded = [...new Set([...slugs, ...(guard?.heldBy(event.session.id) ?? [])])];
+    if (guard !== undefined) for (const slug of guarded) await guard.finish(slug);
+    await snapshot(event);
+    if (guard !== undefined) for (const slug of guarded) await guard.empty(slug);
+  };
+
   const systemSnapshot = async (event: TurnEvent): Promise<void> => {
     if (systemVersions === undefined || !systemVersions.any()) return;
     try {
@@ -125,13 +144,15 @@ export const createTurnEvents = ({ index, versions, activity, hub, log, indexWai
     if (!loaded) {
       // Cold start: no slugs known, so no activity changes; the snapshot lists the store itself.
       log.info('turn-events.index-not-ready', logFieldsOf(event));
-      if (endedTurn) await snapshot(event);
+      if (endedTurn) await endTurn(event, []);
       return;
     }
     const slugs = index.bySession(sessionId);
     if (slugs.length === 0) return; // not linked to any design: nothing touches the disk
     for (const slug of slugs) hub.emit({ slug, kind: 'activity' });
-    if (endedTurn) await snapshot(event);
+    if (endedTurn) await endTurn(event, slugs);
+    // A finish and the next start folded into one: the finish's work comes first.
+    if (guard !== undefined && event.type === 'turn-started') for (const slug of slugs) await guard.begin(slug, event.at);
   };
 
   const pump = (): void => {
@@ -163,6 +184,14 @@ export const createTurnEvents = ({ index, versions, activity, hub, log, indexWai
     take(event) {
       if (disposed) return;
       if (event.session.parentId !== null) return; // a subagent: its parent's turn-finished follows
+      // Here, not in the worker: the queue folds a chat's events into its newest, and an end must not be lost in that.
+      for (const listener of listeners) {
+        try {
+          listener(event);
+        } catch (error) {
+          log.warn('turn-events.listener-failed', { ...logFieldsOf(event), error: messageOf(error) });
+        }
+      }
       const sessionId = event.session.id;
       const waiting = queue.get(sessionId);
       if (waiting) {
@@ -182,6 +211,11 @@ export const createTurnEvents = ({ index, versions, activity, hub, log, indexWai
       pump();
     },
 
+    onSession(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+
     async idle() {
       while (pumping) await current;
     },
@@ -189,6 +223,7 @@ export const createTurnEvents = ({ index, versions, activity, hub, log, indexWai
     dispose() {
       disposed = true;
       queue.clear();
+      listeners.clear();
       cancelWait?.();
     },
   };

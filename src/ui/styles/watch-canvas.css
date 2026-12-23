@@ -1,0 +1,23 @@
+/*
+ * Watch the agent build on a canvas (documentation/specs/phase-5-watch.md, C2): a screen not reached yet keeps its
+ * placeholder, with nothing on it to press, and fades in once its frame is ready.
+ */
+.dc-board[data-held='true'] .dc-board-overlay {
+  visibility: hidden;
+}
+.dc-label[data-held='true'] :is(button, [role='button']) {
+  visibility: hidden;
+}
+.dc-board[data-arriving='true'][data-state='ready'] .dc-frame {
+  animation: dc-watch-arrive 400ms var(--dc-ease-enter) backwards;
+}
+@keyframes dc-watch-arrive {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-board[data-arriving='true'][data-state='ready'] .dc-frame {
+    animation: none;
+  }
+}

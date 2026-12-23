@@ -5,8 +5,8 @@
 
 import type { DesignDetailResponse } from '../../shared/api.ts';
 import type { FrameToPageMessage, PresentKeys } from '../../shared/bridge-protocol.ts';
-import { PRESENT_SWIPE_MAX_MS, PRESENT_SWIPE_MIN_PX } from '../../shared/limits.ts';
 import { h } from '../components/dom.ts';
+import { swipeOf } from '../model/present-model.ts';
 import { createWall, type WallHandle, type WallOptions } from '../wall/wall.ts';
 import { createPresentComment, type PresentComment } from './present-comment.ts';
 
@@ -19,7 +19,7 @@ export type PresentStageOptions = {
   neighbours: () => readonly string[];
   keys: PresentKeys;
   /** What the stage's comment card does: the same handlers the wall's card has. */
-  comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice'>;
+  comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice' | 'onOpenPart'>;
   onMessage: (message: FrameToPageMessage) => boolean;
   onCluster: (ids: readonly string[], anchor: HTMLElement) => void;
   /** A frame changed state or its pins resolved: the bar's counts may have changed. */
@@ -39,10 +39,6 @@ export type PresentStage = {
 
 /** A press that moved less than this is a tap. */
 const TAP_SLOP_PX = 8;
-
-/** A finished press on the margins as a swipe: far enough, mostly sideways, quick enough (the bridge's rule for the frame). */
-const swipeOf = (dx: number, dy: number, ms: number): 'next' | 'previous' | null =>
-  Math.abs(dx) >= PRESENT_SWIPE_MIN_PX && Math.abs(dy) < Math.abs(dx) / 2 && ms <= PRESENT_SWIPE_MAX_MS ? (dx < 0 ? 'next' : 'previous') : null;
 
 export const createPresentStage = (options: PresentStageOptions): PresentStage => {
   const wall = createWall(

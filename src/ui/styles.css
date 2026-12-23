@@ -84,7 +84,10 @@ body {
   flex-direction: column;
   height: 100%;
   min-width: 0;
+  /* Clip, not hidden: a hidden box can still be scrolled by focus(), and focusing into a sheet that is still sliding in
+     scrolled the whole app, which closed the select that had just opened. Hidden stays for engines without clip. */
   overflow: hidden;
+  overflow: clip;
   font-size: 0.875rem;
   line-height: 1.45;
   background: var(--oc-bg);
@@ -387,52 +390,10 @@ body {
   gap: 0;
 }
 
-/* Sheet entry motion: the scrim fades and the panel rises one step (--dc-s2) while it fades in (160 ms, transform and opacity only,
-   so it never reflows). The bottom dialogs on the rail and the phone slide up from the edge, a side sheet from its
-   side. The dock sits in the layout and does not animate. Entry only: closing is instant, which keeps Escape snappy. */
+/* Sheet motion, both ways, is in styles/motion.css. This fade is its scrim's and the file drop layer's. */
 @keyframes dc-sheet-fade {
   from {
     opacity: 0;
-  }
-}
-@keyframes dc-sheet-rise {
-  from {
-    opacity: 0;
-    transform: translateY(var(--dc-s2));
-  }
-}
-@keyframes dc-sheet-up {
-  from {
-    opacity: 0;
-    transform: translateY(min(100%, 48px));
-  }
-}
-@keyframes dc-sheet-in {
-  from {
-    opacity: 0;
-    transform: translateX(var(--dc-s4));
-  }
-}
-.dc-sheet:not([data-variant='dock']) .dc-sheet-scrim {
-  animation: dc-sheet-fade 160ms ease-out backwards;
-}
-.dc-sheet:not([data-variant='dock']) .dc-sheet-panel {
-  animation: dc-sheet-rise 160ms cubic-bezier(0.25, 1, 0.5, 1) backwards;
-}
-.dc-sheet[data-variant='side'] .dc-sheet-panel {
-  animation-name: dc-sheet-in;
-}
-.dc-sheet[data-variant='dialog'][data-compact='true'] .dc-sheet-panel,
-.dc-sheet[data-variant='bottom'] .dc-sheet-panel {
-  animation-name: dc-sheet-up;
-}
-.dc-sheet[data-variant='full'] .dc-sheet-panel {
-  animation-name: dc-sheet-fade;
-}
-@media (prefers-reduced-motion: reduce) {
-  .dc-sheet .dc-sheet-scrim,
-  .dc-sheet .dc-sheet-panel {
-    animation: none !important;
   }
 }
 
@@ -522,6 +483,16 @@ body {
   flex-direction: column;
   gap: var(--dc-s2);
   padding: 0 var(--dc-s3) var(--dc-s2) var(--dc-s4);
+}
+/* The search leads, with the Filters button on its line. */
+.dc-rail-searchrow {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-rail-searchrow > .dc-search {
+  flex: 1;
+  min-width: 0;
 }
 .dc-rail-filters .oc-sdk-tabs {
   display: flex;
@@ -976,8 +947,9 @@ body {
   gap: 6px;
   padding: 0 var(--dc-s3);
 }
-.dc-notices:not(:empty) {
-  padding-top: var(--dc-s2);
+/* The space above the first one is its own margin, so it closes with it (components/motion.ts). */
+.dc-notices > :first-child {
+  margin-top: var(--dc-s2);
 }
 .dc-viewing {
   display: flex;
@@ -1106,6 +1078,9 @@ body {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  /* Never scrolls, not even to reveal a focused field: the camera alone moves the content, and a scrolled wall would put
+     every press a little off what is under the pointer. It matters now that the stage gets shorter as the ask box opens. */
+  overflow: clip;
   outline: none;
   touch-action: none;
   user-select: none;
@@ -1143,7 +1118,8 @@ body {
   cursor: crosshair;
 }
 
-.dc-wall-world {
+.dc-wall-world,
+.dc-pin-world {
   position: absolute;
   left: 0;
   top: 0;
@@ -1255,7 +1231,7 @@ body {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  .dc-placeholder-inner > .oc-sdk-btn {
+  .dc-wall:not(.dc-sysscr-wall) .dc-placeholder-inner > .oc-sdk-btn {
     display: none;
   }
 }
@@ -1277,6 +1253,13 @@ body {
 .dc-board-overlay {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dc-board-pins {
+  position: absolute;
+  left: 0;
+  top: 0;
   overflow: hidden;
   pointer-events: none;
 }
@@ -1371,8 +1354,8 @@ body {
   transform: translate(-50%, -50%);
   border-radius: 50%;
 }
-.dc-board-overlay[data-pins='hidden'] .dc-pin:not(.dc-temp-pin),
-.dc-board:not([data-state='ready']) .dc-pin:not(.dc-temp-pin) {
+[data-pins='hidden'] > .dc-pin:not(.dc-temp-pin),
+:is(.dc-board, .dc-board-pins):not([data-state='ready']) .dc-pin:not(.dc-temp-pin) {
   display: none;
 }
 .dc-temp-pin {
@@ -2145,7 +2128,7 @@ body {
 /* ===== end build strip ===== */
 
 /* ===== Phase 1: ask bar (feat/ask-bar-send-pin) ===== */
-/* The prompt docked under the design (seam S3). One box holds the chip, the text and Send. */
+/* The prompt docked under the design (seam S3), hidden until asked for. One box holds the chip, the text, Send and Close. */
 .dc-ask {
   padding: var(--dc-s3) var(--dc-s4);
   border-top: 1px solid var(--dc-hair);
@@ -2309,6 +2292,123 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+/* Close sits in the box's top corner; the chips and the text keep clear of it. */
+.dc-ask-box {
+  position: relative;
+}
+.dc-ask-box > .dc-ask-close {
+  position: absolute;
+  top: var(--dc-s1);
+  right: var(--dc-s1);
+}
+.dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra) {
+  margin-right: var(--dc-s6);
+}
+.dc-ask .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  width: auto;
+  margin-right: var(--dc-s6);
+}
+[data-dc-pointer='coarse'] .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra) {
+  margin-right: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-ask .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  min-height: var(--dc-touch);
+  margin-right: var(--dc-touch);
+}
+/* The small button that opens it, over the bottom right of the canvas: a line of no height holds it just above the box. */
+.dc-ask-corner {
+  position: relative;
+  z-index: 5;
+  flex: none;
+  height: 0;
+}
+.dc-ask-corner[hidden] {
+  display: none;
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch {
+  position: absolute;
+  right: var(--dc-s3);
+  bottom: var(--dc-s3);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch[aria-expanded='true'] {
+  border-color: var(--oc-primary);
+}
+.dc-ask-corner > .oc-sdk-btn.dc-ask-launch:focus-visible {
+  box-shadow: var(--dc-ring);
+}
+[data-dc-pointer='coarse'] .dc-ask-corner > .oc-sdk-btn.dc-ask-launch {
+  min-height: var(--dc-touch);
+}
+/* The canvas's minimap shares that corner: it sits above the button. */
+.dc-design:has(.dc-ask-launch) .dc-minimap {
+  bottom: calc(var(--dc-s3) + var(--dc-s6) + var(--dc-s2));
+}
+[data-dc-pointer='coarse'] .dc-design:has(.dc-ask-launch) .dc-minimap {
+  bottom: calc(var(--dc-s3) + var(--dc-touch) + var(--dc-s2));
+}
+/* A short window (a phone on its side, a small tablet): with the box open the canvas is too low to hold the minimap,
+   which would cover the zoom controls above it. It steps aside until the box is shut. */
+@media (max-height: 620px) {
+  .dc-design:has(.dc-bottom-dock > .dc-ask:not([hidden])) .dc-minimap {
+    display: none;
+  }
+}
+/* An unsent message: a dot in the button's corner (its name says so too). */
+:is(.dc-wb-ask, .dc-syspg-askbtn)[data-draft] {
+  position: relative;
+}
+:is(.dc-ask-launch, .dc-wb-ask, .dc-syspg-askbtn)[data-draft]::after {
+  content: '';
+  position: absolute;
+  top: var(--dc-s1);
+  right: var(--dc-s1);
+  width: var(--dc-s2);
+  height: var(--dc-s2);
+  border-radius: 50%;
+  background: currentColor;
+}
+/* The small buttons' own padding would put the label under the dot. The tool bar's button has the room already. */
+.oc-sdk-btn:is(.dc-ask-launch, .dc-syspg-askbtn)[data-draft] {
+  padding-right: var(--dc-s4);
+}
+/* Short and touch screens (`data-compact`): one row. The chip and a refusal keep their own rows above it, and the
+   target line shows only when it has a reason to give, as in the rail. */
+.dc-ask[data-compact] {
+  padding: var(--dc-s1) var(--dc-s2);
+}
+.dc-ask[data-compact] .dc-ask-box {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1);
+  padding: var(--dc-s1) var(--dc-s1) var(--dc-s1) var(--dc-s2);
+}
+.dc-ask[data-compact] .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-msg) {
+  flex-basis: 100%;
+  margin-right: 0;
+}
+.dc-ask[data-compact] .dc-ask-box > .dc-ask-input.oc-sdk-input {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-right: 0;
+  order: 1;
+}
+.dc-ask[data-compact] .dc-ask-foot {
+  order: 2;
+}
+.dc-ask[data-compact] .dc-ask-target[data-reason='none'] {
+  display: none;
+}
+.dc-ask[data-compact] .dc-ask-foot:has(.dc-ask-target:not([data-reason='none'], [hidden])) {
+  flex-basis: 100%;
+}
+.dc-ask[data-compact] .dc-ask-box > .dc-ask-close {
+  position: static;
+  order: 3;
 }
 /* ===== end ask bar ===== */
 
@@ -2854,7 +2954,7 @@ summary.dc-checks-group-title:focus-visible {
 .dc-wall[data-reordering='true'] .dc-label-text {
   cursor: grabbing;
 }
-.dc-board[data-dragging='true'],
+:is(.dc-board, .dc-board-pins)[data-dragging='true'],
 .dc-label[data-dragging='true'] {
   opacity: 0.45;
 }
@@ -3369,11 +3469,30 @@ summary.dc-checks-group-title:focus-visible {
   border-right: 1px solid var(--dc-hair);
   background: var(--oc-bg);
 }
+/* Closed, it is out of the layout and off to the left, so the designs have its room at once while it slides away. */
 .dc-library-body[data-sidebar='closed'] > .dc-side {
-  display: none;
+  position: absolute;
+  z-index: 30;
+  inset: 0 auto 0 0;
+  transform: translateX(-100%);
+  visibility: hidden;
+}
+/* `data-slide`: opened or closed by hand (library-view.ts). */
+.dc-library-body[data-slide='true'] > .dc-side {
+  transition: transform var(--dc-motion-in-panel) var(--dc-ease-enter);
+}
+.dc-library-body[data-slide='true'][data-sidebar='closed'] > .dc-side {
+  transition:
+    transform var(--dc-motion-out-panel) var(--dc-ease-exit),
+    visibility 0s var(--dc-motion-out-panel);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-library-body[data-slide='true'] > .dc-side {
+    transition: none !important;
+  }
 }
 /* Under 900 px the sidebar floats over the grid instead of squeezing it. */
-.dc-library-body[data-narrow='true'][data-sidebar='open'] > .dc-side {
+.dc-library-body[data-narrow='true'] > .dc-side {
   position: absolute;
   z-index: 30;
   inset: 0 auto 0 0;
@@ -3557,7 +3676,7 @@ summary.dc-checks-group-title:focus-visible {
   padding-bottom: var(--dc-s2);
 }
 
-/* Rail: one Show select above the tabs. */
+/* Rail: the Show select, with the folder actions beside it while a folder is shown. */
 .dc-rail-show {
   display: flex;
   align-items: center;
@@ -6642,12 +6761,7 @@ button.dc-sp-value:focus-visible {
   box-shadow: none;
 }
 
-/* Rail: System and Sort side by side under the Show select; values truncate, the title never does. */
-.dc-rail-pair {
-  display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: var(--dc-s2);
-}
+/* Rail: the selects fill their cell of the Filters grid; values truncate, the title never does. */
 .dc-rail-pair-select .oc-sdk-select {
   width: 100%;
 }
@@ -7323,8 +7437,12 @@ button.dc-sp-value:focus-visible {
 
 /* ===== Rail filters: the Filters button, its compact area, and the one-line Titles view ===== */
 /* The button keeps the icon-button size of its neighbours; a dot in the corner says the list is narrowed. */
+/* It sits on the search's line, so it wears the same edge as the field beside it. */
 .dc-filters-btn {
   position: relative;
+  border: 1px solid var(--oc-sdk-edge);
+  background: var(--oc-sdk-raised-bg);
+  box-shadow: var(--oc-sdk-raised-lift);
 }
 .dc-filters-btn[aria-expanded='true'] {
   background: var(--oc-hover);
@@ -7347,10 +7465,11 @@ button.dc-sp-value:focus-visible {
   display: none;
 }
 
-/* The area: System on its own line, then Sort beside the View toggle. Hidden until the button opens it. */
+/* The area under the search: two controls to a row where there is room (a 480 px rail), one below. Hidden until the button opens it. */
 .dc-rail-filter-area {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(180px, calc(50% - var(--dc-s2)))), 1fr));
+  align-items: center;
   gap: var(--dc-s2);
   padding: var(--dc-s2);
   border-radius: calc(var(--dc-r) + 2px);
@@ -7359,11 +7478,8 @@ button.dc-sp-value:focus-visible {
 .dc-rail-filter-area[hidden] {
   display: none;
 }
-.dc-rail-filter-area .dc-rail-pair {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
 .dc-rail-view-toggle {
+  justify-self: start;
   margin-left: 0;
 }
 .dc-rail-filter-reset {
@@ -7400,12 +7516,17 @@ button.dc-sp-value:focus-visible {
   }
 }
 
-/* The chip under the header while Filters is closed and a system filter is on: the empty state's chip, with a 24 px remove target. */
+/* The chips under the search while Filters is closed and something narrows the list: the empty state's chip, with a 24 px remove target. */
+.dc-rail-chips,
 .dc-rail-chiprow {
   display: flex;
-  padding: 0 var(--dc-s3) var(--dc-s2) var(--dc-s4);
+  flex-wrap: wrap;
+  gap: var(--dc-s1);
+  min-width: 0;
 }
-.dc-rail-chiprow[hidden] {
+.dc-rail-chips[hidden],
+.dc-rail-chiprow[hidden],
+.dc-filter-chip[hidden] {
   display: none;
 }
 .dc-filter-chip {
@@ -7451,13 +7572,6 @@ button.dc-sp-value:focus-visible {
   box-shadow: var(--dc-ring);
 }
 
-/* At the narrowest rail the header and the filters start 12 px in, so the chip does too. */
-@media (max-width: 380px) {
-  .dc-rail-chiprow {
-    padding-left: var(--dc-s3);
-  }
-}
-
 /* ------------------------------------------------------------------ comments on a system's board (system-builder-depth T21) */
 
 /* Pins and cards float over the board; the layer lets clicks through to the board where it is empty. */
@@ -7473,7 +7587,8 @@ button.dc-sp-value:focus-visible {
 .dc-bc-layer > .dc-temp-pin {
   pointer-events: none;
 }
-.dc-sys-board:not([data-state='ready']) .dc-bc-layer {
+/* Pins hide while the board redraws. An open comment card stays: hiding it would drop the focus from what is being typed. */
+.dc-sys-board:not([data-state='ready']) .dc-bc-layer > :not(.dc-bc-card) {
   display: none;
 }
 .dc-bc-pin {
@@ -7948,6 +8063,9 @@ button.dc-sp-value:focus-visible {
   cursor: default;
 }
 /* The stage has the keyboard for the whole of Present: a quiet hairline says so, not a primary ring around the slide. */
+.dc-present .dc-wall[data-presentation='present']:focus-visible {
+  box-shadow: none;
+}
 .dc-present .dc-wall[data-presentation='present']:focus-visible::after {
   content: '';
   position: absolute;
@@ -8090,9 +8208,10 @@ button.dc-sp-value:focus-visible {
 /* The full-screen page: one floating line over the bottom of the stage; it fades out when idle but stays focusable. */
 .dc-present[data-surface='page'] .dc-present-foot {
   position: absolute;
-  left: 50%;
+  /* Centred without a transform: a transform moves the size list's popup off screen, which scrolls the page shut on it. */
+  inset-inline: var(--dc-s4);
   bottom: var(--dc-s4);
-  transform: translateX(-50%);
+  margin-inline: auto;
   width: max-content;
   max-width: calc(100% - 2 * var(--dc-s4));
   border: 1px solid var(--oc-sdk-float-edge);
@@ -8126,7 +8245,7 @@ button.dc-sp-value:focus-visible {
   cursor: none;
 }
 
-/* The rail and the phone: under the stage, never hiding; the name on its own muted line above the buttons. */
+/* The rail and the phone: the name on its own muted line above the buttons. A phone's bar never hides (rail.css fades the rest). */
 .dc-present[data-surface='rail'] .dc-present-foot {
   border-top: 1px solid var(--oc-border);
   background: var(--oc-elevated);

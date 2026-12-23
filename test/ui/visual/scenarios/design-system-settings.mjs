@@ -22,14 +22,25 @@ const staleBadgeFlow = async ({ openPage, check, checkSoon, listReady }, theme) 
   const p = await openPage({ width: 1400, height: 900, surface: 'page', theme, label: tag, storage: { 'library-view:page': 'tiles' } });
   await listReady(p);
   const tileFlag = (id) => p.guest(`return (doc.querySelector('.dc-sys-tile[data-system-id="${id}"] .dc-flag')?.textContent ?? '').trim()`);
-  await p.click('.dc-tabs [role=tab]', { text: 'Systems' });
-  await checkSoon(async () => (await p.guest(`return doc.querySelectorAll('.dc-sys-tile').length`)) === 5, `${tag}: the Systems tab lists the five systems`);
+  await p.click('.dc-type-select button');
+  await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the type options');
+  await p.click('.oc-sdk-popup [role=option]', { text: 'Design systems' });
+  await checkSoon(async () => (await p.guest(`return doc.querySelectorAll('.dc-sys-tile').length`)) === 5, `${tag}: the Design systems type lists the five systems`);
   check((await tileFlag('field-notes')) === '', `${tag}: Field notes starts with no badge (${await tileFlag('field-notes')})`);
 
   await p.click('.dc-library-bar .dc-iconbtn[aria-label="Settings"]');
-  await p.waitFor(`return !!doc.querySelector('${DEFAULT}')`, 'the design systems section');
+  // The project rows come with the host's project list, which rebuilds the section once: open the select after them.
+  await p.waitFor(`return !!doc.querySelector('${DEFAULT}') && !!doc.querySelector('.dc-sys-pin')`, 'the design systems section');
+  // The Settings sheet slides in from the side. Focus on something still past the edge must not scroll the app: that
+  // scroll closed a select opened while the sheet was moving.
+  const scrolled = await p.guest(`const app = doc.querySelector('.dc-app'); const past = doc.createElement('button'); past.style.cssText = 'position:absolute;top:0;left:calc(100% + 40px);width:20px;height:20px'; app.append(past); past.focus(); const at = app.scrollLeft; past.remove(); app.scrollLeft = 0; return at`);
+  check(scrolled === 0, `${tag}: focusing past the edge does not scroll the app (${scrolled} px)`);
   await p.click(DEFAULT);
   await p.waitFor(`return !!doc.querySelector('.oc-sdk-popup [role=option]')`, 'the default options');
+  // The settings are read again whenever the folder changes; with nothing new, the select the user opened stays open.
+  await p.host(`window.frames[0].__dcFake.setMissingProjects([])`);
+  await p.settle(800);
+  check(await p.guest(`return !!doc.querySelector('.oc-sdk-popup [role=option]')`), `${tag}: the default options stay open while the settings are read again`);
   await p.click('.oc-sdk-popup [role=option]', { text: 'Field notes' });
   await checkSoon(async () => ((await p.guest(`return (doc.querySelector('${DEFAULT}')?.textContent ?? '').trim()`)) === 'Field notes'), `${tag}: Settings saves Field notes as the default`);
   // The project row on the full-screen page: name and sentence on the left, the select on the right.

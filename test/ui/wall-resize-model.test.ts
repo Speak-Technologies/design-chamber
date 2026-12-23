@@ -90,3 +90,14 @@ test('a wall that grows or shrinks at the bottom only (the bar under it) moves n
   assert.deepEqual(cameraAfterResize({ camera: moved, userMoved: true, before: { w: 480, h: 600, top: 48 }, after: { w: 480, h: 540, top: 48 }, fit }), moved);
   assert.deepEqual(cameraAfterResize({ camera: SHOWN, userMoved: false, before: { w: 480, h: 600, top: 48 }, after: { w: 480, h: 540, top: 48 }, fit }), SHOWN);
 });
+
+test('a board in the hand holds the refit of a new width: the camera stays until it is let go', () => {
+  const before = { w: 320, h: 700, top: 48 };
+  const after = { w: 480, h: 650, top: 98 };
+  assert.deepEqual(cameraAfterResize({ camera: SHOWN, userMoved: false, held: true, before, after, fit }), SHOWN);
+  // Let go, the same change fits as it always did.
+  assert.deepEqual(cameraAfterResize({ camera: SHOWN, userMoved: false, held: false, before, after, fit }), FITTED);
+  // The first real size still fits, and a change of height alone still follows the top edge.
+  assert.deepEqual(cameraAfterResize({ camera: SHOWN, userMoved: false, held: true, before: null, after, fit }), FITTED);
+  assert.deepEqual(cameraAfterResize({ camera: SHOWN, userMoved: false, held: true, before, after: { w: 320, h: 650, top: 98 }, fit }), { ...SHOWN, y: SHOWN.y - 50 });
+});

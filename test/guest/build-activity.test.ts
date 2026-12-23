@@ -23,6 +23,7 @@ import {
   initialTrack,
   nextDeadline,
   phaseOf,
+  pickTool,
   reduceBuild,
   watchBuildActivity,
   type BuildActivity,
@@ -953,4 +954,63 @@ test('wiring: the tool goes when the chat is gone, the snapshot errors, or the d
   assert.notEqual(r.watcher.get().tool, null);
   r.setDetail(detailOf({ sessionId: null }));
   assert.equal(r.watcher.get().tool, null, 'unlinked');
+});
+
+// ---- watch the agent build (documentation/specs/phase-5-watch.md part 4): the file being written, and any item type ----
+
+const chat = (id: string, over: Partial<GuestSessionRecord> = {}): GuestSessionRecord => ({ ...record(id, 'running'), ...over });
+const writes = (target: string, name = 'write'): GuestSessionRecord['tool'] => ({ name, target });
+
+test('pickTool: the linked chat\'s own write first, else its newest running helper that writes, and nobody else\'s', () => {
+  const helpers = [
+    chat('ses_old', { parentId: 'ses_a', createdAt: 1, tool: writes('screens/old.html') }),
+    chat('ses_new', { parentId: 'ses_a', createdAt: 5, tool: writes('screens/new.html', 'edit') }),
+    chat('ses_reader', { parentId: 'ses_a', createdAt: 9, tool: writes('screens/read.html', 'read') }),
+    chat('ses_done', { parentId: 'ses_a', createdAt: 8, activity: 'idle', tool: writes('screens/done.html') }),
+    chat('ses_grandchild', { parentId: 'ses_new', createdAt: 10, tool: writes('screens/deep.html') }),
+    chat('ses_stranger', { createdAt: 11, tool: writes('screens/stranger.html') }),
+  ];
+  const target = (linked: GuestSessionRecord): string | null => pickTool([...helpers, linked], 'ses_a')?.target ?? null;
+  assert.equal(target(chat('ses_a', { tool: writes('screens/own.html') })), 'screens/own.html');
+  // Mutation: take the first child of the list: the older helper's file.
+  assert.equal(target(chat('ses_a', { tool: { name: 'task', target: null } })), 'screens/new.html');
+  assert.equal(target(chat('ses_a', { tool: null })), 'screens/new.html');
+  assert.equal(target(chat('ses_a', { activity: 'idle' })), null, 'the turn is over');
+  assert.equal(target(chat('ses_a', { activity: 'waiting-question', tool: null })), null, 'it is waiting on the user');
+  assert.equal(pickTool(helpers, 'ses_a'), null, 'the linked chat is not there');
+  assert.equal(pickTool([chat('ses_a', { tool: writes('a.html', 'read') })], 'ses_a'), null);
+  assert.equal(pickTool([chat('ses_a', { tool: writes('a.html', 'mcp__opencode__Write') })], 'ses_a')?.target, 'a.html', 'the name as another harness gives it');
+  assert.equal(pickTool([chat('ses_a', { tool: writes('a.html', 'not a name') })], 'ses_a'), null);
+});
+
+test('wiring: a helper\'s file is `writing`, never the strip\'s tool; it goes when the turn does', async (t) => {
+  const r = rig(t);
+  await flush();
+  const helper = chat('ses_child', { parentId: 'ses_a', tool: writes('screens/pricing.html') });
+  r.host.emitSessions('proj_shop', [chat('ses_a', { tool: { name: 'task', target: null } }), helper]);
+  assert.deepEqual([r.watcher.get().tool, r.watcher.get().writing], [{ name: 'task', target: null }, { name: 'write', target: 'screens/pricing.html' }]);
+  assert.equal(phaseOf(r.watcher.get(), T0), 'working', 'a call is not a save');
+  let heard = 0;
+  r.watcher.subscribe(() => (heard += 1));
+  r.host.emitSessions('proj_shop', [chat('ses_a', { tool: { name: 'task', target: null } }), { ...helper, updatedAt: 2 }]);
+  assert.equal(heard, 0, 'the same file again notifies nobody');
+  r.host.emitSessions('proj_shop', [chat('ses_a', { tool: { name: 'task', target: null } }), { ...helper, tool: writes('screens/home.html') }]);
+  assert.deepEqual([heard, r.watcher.get().writing?.target], [1, 'screens/home.html']);
+  r.host.emitSessions('proj_shop', [record('ses_a', 'idle', 'completed'), helper]);
+  assert.equal(r.watcher.get().writing, null);
+});
+
+test('wiring: a board or a data page passes its own small source, and the turn is followed the same way', async (t) => {
+  const host = createFakeHost({ directory: SHOP });
+  host.emitReady();
+  const feed = fakeFeed();
+  const source = { sessionId: 'ses_a', projectDirectory: SHOP, pending: true, created: new Date(T0).toISOString(), screensWritten: 0, screensTotal: 0, isCanvas: false };
+  const watcher = watchBuildActivity({ host: createGuestHost(host), feed, slug: 'ideas', detail: () => source, onDetail: () => () => undefined, now: () => T0 });
+  t.after(() => watcher.dispose());
+  await flush();
+  host.emitSessions('proj_shop', [chat('ses_a', { tool: writes('board.json') })]);
+  const track = watcher.get();
+  assert.deepEqual([track.pending, track.createdAt, track.isCanvas, track.activity, track.writing?.target], [true, T0, false, 'running', 'board.json']);
+  feed.emit({ events: [{ seq: 1, slug: 'ideas', kind: 'files', files: ['board.json'] }] });
+  assert.deepEqual([phaseOf(watcher.get(), T0), watcher.get().turnFiles], ['writing', ['board.json']]);
 });

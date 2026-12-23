@@ -16,7 +16,6 @@ import { askToSaveTweaks, mountTweaksPanel, type TweaksPanelHandle } from '../co
 import { client, feed, guestHost, store } from '../guest.ts';
 import { agentIsWorking } from '../model/edit-text-model.ts';
 import { leaveDecision, tweaksButtonLabel } from '../model/tweaks-model.ts';
-import { askBarFor } from './feature-ask-bar.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import type { FeatureMount } from './view-context.ts';
@@ -138,9 +137,9 @@ export const mount: FeatureMount = (ctx) => {
       if (disposed) return;
       if (response.edit.undoable) undoSlot.edited(response.edit.id);
       notice.saved(response.edit);
-      // The rail's full-height fallback sheet covers the notices, Undo included: close it so the notice shows
-      // (the bottom sheet and the page's dock leave the notices in view).
-      if (rail && ctx.drawers.active() === 'tweaks' && !ctx.drawers.isBottomSheet()) ctx.drawers.close();
+      // A drawer at full height covers the notices, Undo included: close it so the notice shows
+      // (a half-height drawer and the page's dock leave the notices in view).
+      if (ctx.drawers.active() === 'tweaks' && ctx.drawers.hidesNotices()) ctx.drawers.close();
     } catch {
       // The controller holds the error (`saveError`, or the stale state); the panel shows it with the values still there.
     }
@@ -173,8 +172,6 @@ export const mount: FeatureMount = (ctx) => {
   let wasOpen = false;
   const syncDrawer = (): void => {
     const open = ctx.drawers.active() === 'tweaks';
-    // One filled primary on screen: while the panel's Save is there, Send takes the outline look.
-    askBarFor(wall)?.setQuiet(open);
     paintButton();
     // A non-modal sheet gives no focus back when it closes: the button that opened it does.
     if (wasOpen && !open && (document.activeElement === document.body || document.activeElement === null)) focusOpener();

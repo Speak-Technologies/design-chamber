@@ -23,7 +23,17 @@ export type Viewport = {
   width: number;
   /** CSS px, integer `VIEWPORT_HEIGHT_MIN..MAX`. */
   height: number;
+  /** Phase 4 sizes (library and canvas AD-C7); absent = fixed. Older builds ignore it and show a fixed size. */
+  kind?: ViewportKind;
+  /** Only on a print size. */
+  paper?: PaperSize;
+  /** Only on a print size. */
+  orientation?: PaperOrientation;
 };
+
+export type ViewportKind = 'fixed' | 'responsive' | 'print';
+export type PaperSize = 'letter' | 'a4';
+export type PaperOrientation = 'portrait' | 'landscape';
 
 export type Screen = {
   /** `SCREEN_ID_PATTERN`, unique within the design. */
@@ -42,7 +52,43 @@ export type Screen = {
   flow?: FlowMark;
   /** Set only on a member of a valid row group (2..`ROW_SCREENS_MAX` members, a shared viewport, not a direction, not a flow step). */
   row?: RowMark;
+  /** The agent's wall for this screen (library and canvas AD-C4), an `AgentWall` id; absent = the first wall. */
+  wall?: string;
 };
+
+/** A wall the agent names in design.json (AD-C4). `id` follows `SCREEN_ID_PATTERN`; `name` 1..`WALL_NAME_MAX`. */
+export type AgentWall = { id: string; name: string };
+
+/** Sticky colours: names, drawn from host tokens (AD-C6), never a value the agent picks. */
+export type StickyColor = 'yellow' | 'orange' | 'pink' | 'green' | 'blue' | 'purple' | 'gray';
+/** A note's text size (library and canvas D.2). */
+export type NoteSize = 'h1' | 'h2' | 'h3' | 'body';
+
+/**
+ * A note the agent puts on the wall from design.json (AD-C6): `at` a wall point, or `above` a
+ * screen (the board holding it). Absent `at` = placed by the layout rules.
+ */
+export type AgentNote = {
+  id: string;
+  kind: 'note' | 'sticky' | 'section';
+  wall?: string;
+  text: string;
+  at?: { x: number; y: number } | { above: string };
+  color?: StickyColor;
+  size?: NoteSize;
+};
+
+/**
+ * An element as a design frame saw it (Phase 4 library and canvas AD-H1): the path of same-tag element
+ * children from `<body>` (≤ `ELEMENT_DEPTH_MAX` steps), the id (≤ `EDIT_PROBE_ID_MAX`), the raw class
+ * attribute (≤ `ELEMENT_CLASS_MAX`) and the first `ELEMENT_TEXT_HEAD_MAX` normalised characters of its
+ * text. Advisory: the service re-finds it in the file's source scan and refuses any mismatch.
+ * Each step also carries its parent's counts as the frame saw them (QA C5a #1): `of`, the parent's
+ * children with this tag, and `children`, all its element children. Where a browser re-parents the
+ * markup (a block in `<p>`, a nested `<a>`, foster parenting, `</br>`) the counts differ from the
+ * source's, so the service refuses instead of landing on an identical twin.
+ */
+export type ElementTarget = { steps: { tag: string; nth: number; of: number; children: number }[]; id: string | null; className: string; textHead: string };
 
 /** A step's flow: `key` groups steps (`flowKeyOf`), `name` is the flow's title (its first step's spelling). */
 export type FlowMark = { key: string; name: string };
@@ -149,6 +195,10 @@ export type DesignJson = {
    * by the service. Agent-owned; unknown names warn, never create. Absent on old designs.
    */
   folderRequest?: FolderRequest;
+  /** The agent's walls (library and canvas AD-C4); absent = one wall "Main". Absent stays absent. */
+  walls?: AgentWall[];
+  /** The agent's notes on the wall (AD-C6). Absent stays absent. */
+  notes?: AgentNote[];
   comments: Comment[];
 };
 
@@ -169,7 +219,7 @@ export type ServiceOwnedField =
  * rename; `screens` is shared — the service writes it for the user's screen actions and the
  * agent's later write wins (Phase 2 §5.1).
  */
-export type AgentOwnedField = 'title' | 'updated' | 'viewports' | 'screens' | 'designSystem' | 'tweaks' | 'systemChoice' | 'folderRequest';
+export type AgentOwnedField = 'title' | 'updated' | 'viewports' | 'screens' | 'designSystem' | 'tweaks' | 'systemChoice' | 'folderRequest' | 'walls' | 'notes';
 
 /**
  * `.chamber/state.json` — authoritative service-owned fields [§6.3].
@@ -280,7 +330,7 @@ export type HandEdit = HandEditBase & (
   | { kind: 'text'; file: string; screen: string | null; before: string; after: string }
   | { kind: 'tweaks'; changes: { label: string; before: string; after: string }[] }
   | { kind: 'reorder'; moved: string; above: string | null }      // exactly one screen moved
-  | { kind: 'reorder-many'; order: string[] }                     // several moved at once (≤ 40 titles)
+  | { kind: 'reorder-many'; order: string[] }                     // several moved at once (≤ `SCREENS_MAX` titles)
   | { kind: 'duplicate'; screen: string; copy: string; file: string }
   | { kind: 'trash'; screen: string; file: string }
   | { kind: 'keep'; screen: string; letter: DirectionLetter | null; name: string | null }
@@ -291,7 +341,49 @@ export type HandEdit = HandEditBase & (
   | { kind: 'system-token-remove'; name: string }
   /** `what` names the changed thing, e.g. "the note of --brand-500", ≤ 80 chars. */
   | { kind: 'system-meta'; what: string }
-  | { kind: 'system-text'; file: string });
+  | { kind: 'system-text'; file: string }
+  /** Phase 4 S2: a file of the system's `assets/` or `sources/` the user moved to the trash (its own system.json entries went with it). */
+  | { kind: 'system-file-trash'; file: string }
+  // Phase 4 library and canvas §F: the free canvas, hand styling, media, links and find. Never coordinates.
+  | { kind: 'layout'; wall: string; moved: number; resized: number; tidied: boolean }
+  | { kind: 'wall'; action: 'add' | 'rename' | 'duplicate' | 'delete' | 'move'; name: string; count: number }
+  | { kind: 'note'; action: 'add' | 'edit' | 'delete'; noteKind: 'note' | 'sticky' | 'section' | 'arrow' | 'link'; text: string; wall: string }
+  | { kind: 'size'; screen: string; action: 'add' | 'change' | 'save-width' | 'rename' | 'remove'; label: string; /** `rename` only: the old name. */ from?: string }
+  | { kind: 'style'; screen: string | null; element: string; property: string; before: string; after: string; count: number }
+  | { kind: 'element'; screen: string | null; element: string; action: 'move' | 'resize' | 'group' | 'ungroup' | 'delete' | 'lock' | 'unlock' }
+  | { kind: 'media'; screen: string | null; element: string; file: string }
+  | { kind: 'goto'; screen: string | null; element: string; target: string | null }
+  | { kind: 'replace-text'; find: string; replace: string; count: number; screens: number; /** Places of `count` in the canvas's drawings; absent when there are none. */ drawings?: number }
+  // Phase 4 whiteboard AD-20: the user's board changes on one board page, counted by `diffBoards` over the user's
+  // own ops (never Design Chamber's placement). Consecutive patches merge into the newest entry for that page.
+  | BoardHandEdit
+  // Phase 4 Data AD-D13: a data page's hand edits. `part` and `dataset` match `DATA_ID_PATTERN`; `what` (≤ 80 chars)
+  // is Design Chamber's own words, never the page's; saved rows are counts only, never values.
+  | { kind: 'data-text'; part: string; before: string; after: string }
+  | { kind: 'data-layout'; what: string }
+  | { kind: 'saved-rows'; dataset: string; added: number; changed: number; deleted: number });
+
+/** The `board` hand edit (whiteboard AD-20). Lists are capped and fold into their `...More` counts; moves and resizes are counted, never listed. */
+export type BoardHandEdit = {
+  kind: 'board';
+  page: string;
+  pageTitle: string;
+  /** ≤ 20. */
+  added: { id: string; type: string; text: string }[];
+  addedMore: number;
+  moved: number;
+  resized: number;
+  restyled: number;
+  /** ≤ 5. */
+  text: { id: string; before: string; after: string }[];
+  textMore: number;
+  /** ≤ 10. */
+  deleted: { id: string; text: string }[];
+  deletedMore: number;
+  pages: { added: string[]; renamed: [string, string][]; deleted: string[] };
+  /** The imported file's name when the change was an import (W9), else null. */
+  imported: string | null;
+};
 
 // ---- Settings [§6.5] ----
 
@@ -337,17 +429,41 @@ export type BrowserSource = 'setting' | 'detected' | 'none';
  * `references`: a file in the design's `references/` folder or its record changed (Phase 3 AD-8); it
  * refreshes the references drawer only: never agent writing, a thumbnail or a check.
  * None of these but `page-state` changes design data.
+ * `data`: a data page's service-owned state changed (Phase 4 Data AD-D11; `dataChange` says what, never a value);
+ * the guest re-reads `GET /data/:slug` and queries again.
+ * `kept`: the list of the user's edits kept while the agent works changed (Watch the agent build, part 5; no data in the
+ * event); the bar re-reads `GET /designs/:slug/kept`. The file a put-back wrote sends its own `files` event.
  */
 export type ChangeKind =
   | 'added' | 'removed' | 'design' | 'files' | 'thumb' | 'versions' | 'comments' | 'root' | 'loose' | 'checks' | 'open' | 'activity' | 'page-state'
   | 'system' | 'folders'
-  | 'references';
+  | 'references'
+  | 'data'
+  | 'kept';
+
+/** What changed on a data page (Phase 4 Data AD-D11): accepted rows, held-back rows, approvals, refresh runs or settings. */
+export type DataChangeReason = 'rows' | 'held' | 'approvals' | 'runs' | 'settings';
 
 /**
  * What changed on a system (Phase 2.5 §3.4, §3.5); `build` = BUILD.json adoption or problem, `proposal` = a new, superseded, rewritten or approved proposal, or a new preview.
  * `comments` (system-builder-depth Phase 3, T20): a board comment was created, changed, deleted or marked sent. Nothing drawn changed, so no render cache drops on it.
  */
 export type SystemChangeKind = 'added' | 'removed' | 'files' | 'state' | 'versions' | 'checks' | 'build' | 'living-page' | 'proposal' | 'comments';
+
+/**
+ * One of the user's edits that met an agent's save while a turn ran (Watch the agent build, part 5): `kept` = put back,
+ * `lost` = its place was rewritten or removed.
+ */
+export type KeptEntry = {
+  /** The hand edit's id (`EDIT_ID_PATTERN`). */
+  id: string;
+  at: IsoDate;
+  state: 'kept' | 'lost';
+  /** The slots of our own sentences: cleaned, `KEPT_WORDS_MAX` characters at most. */
+  what: { kind: 'item' | 'text' | 'style' | 'token' | 'part'; where: string; words: string; /** The user's change was taking it away. */ removed?: true };
+  /** Whether "Use the agent's" can still be done. */
+  canUseAgents: boolean;
+};
 
 export type ChangeEvent = {
   seq: number;
@@ -358,10 +474,19 @@ export type ChangeEvent = {
   files?: string[];
   /** Set only on events the edit pipeline emits for the user's own writes (Phase 2 §2.6); absent on watcher events. */
   origin?: 'user';
+  /**
+   * Phase 4 whiteboard AD-7, AD-9: on a board patch's `files` event, the surface that wrote it
+   * (`BOARD_WRITER_ID_PATTERN`), so that surface ignores its own echo and another surface merges quietly.
+   */
+  writer?: string;
+  /** Phase 4 whiteboard AD-7: on a board patch's `files` event, the sha256 of the `board.json` it wrote. */
+  sha?: string;
   /** `system` events only: the system id (`SYSTEM_ID_PATTERN`). */
   system?: string;
   /** `system` events only: what changed. */
   systemChange?: SystemChangeKind;
+  /** `data` events only: what changed (Phase 4 Data AD-D11). */
+  dataChange?: DataChangeReason;
 };
 
 // ---- Summaries and records [§7] ----
@@ -543,12 +668,81 @@ export type CheckCode =
   | 'design-json-flow'
   // Row marks (documentation/specs/row-marks-technical.md §8)
   | 'design-json-row'
-  | 'wall-picture-failed';
+  | 'wall-picture-failed'
+  // Phase 4 A1: a design against its linked system (documentation/specs/phase-4-library-and-canvas-technical.md §L)
+  | 'system-font'
+  | 'system-colour-token'
+  | 'system-off-scale'
+  // Phase 4 layout: the user's arrangement wins over the agent's (same spec, §K)
+  | 'layout-file-edited'
+  // drawings.json, what the user drew over a canvas (rail-parity-and-canvas-tools.md, Part T)
+  | 'drawings-invalid'
+  | 'drawings-type'
+  | 'drawings-case'
+  | 'drawings-not-drawn'
+  | 'wall-overruled'
+  | 'note-edited'
+  | 'placed-screen-gone'
+  // Phase 4 walls (AD-C4): a wall shows up to SCREENS_PER_WALL_MAX screens; the rest are on no wall's view
+  | 'wall-full'
+  // A grouped row offers only the sizes all its screens have, so a screen's other sizes are off the wall
+  | 'wall-hidden'
+  // Phase 4 sizes (AD-C7, WP-C4): a print artboard's text cut by a page break, and pages past PRINT_WALL_PAGES_MAX
+  | 'print-page-cut'
+  | 'print-pages-over'
+  // Phase 4 whiteboard AD-26: findings on a board (the rules are `boardFindings` in src/shared/board/check-rules.ts)
+  | 'board-invalid'
+  | 'board-problem'
+  | 'board-design-files'
+  | 'board-cap'
+  | 'board-overlap'
+  | 'board-text-clipped'
+  | 'board-text-tiny'
+  | 'board-contrast'
+  | 'board-connector-loose'
+  | 'board-connector-crosses'
+  | 'board-far'
+  | 'board-outside-section'
+  | 'board-section-small'
+  | 'board-section-empty'
+  | 'board-drawing'
+  | 'board-media-missing'
+  | 'board-media-case'
+  | 'board-media-type'
+  | 'board-media-cap'
+  | 'board-part-missing'
+  | 'board-fonts-missing'
+  | 'board-pictures-partial'
+  // Phase 4 Data AD-D20, AD-D24: findings on a data page (sentences in src/shared/checks.ts, the CLI's lines in
+  // src/service/check/report-text.ts). On a data finding `screen` is the view (`dashboard`, `step-<n>`), `viewport`
+  // the width (`full`, `beside-chat`), `params.part` the part id and `detail` the part's title (untrusted).
+  | 'data-definition'
+  | 'data-missing-dataset'
+  | 'data-missing-column'
+  | 'data-no-explain'
+  | 'data-stale'
+  | 'data-part-error'
+  | 'data-chart-empty'
+  | 'data-axis-unreadable'
+  | 'data-table-clipped'
+  | 'data-number-clipped'
+  | 'data-legend-crowded'
+  | 'data-label-cut'
+  | 'data-text-clipped'
+  | 'data-part-tall'
+  | 'data-plan-mismatch'
+  | 'data-check-partial'
+  | 'data-theme-stand-in'
+  | 'data-locale-stand-in';
 
 export type CheckSeverity = 'error' | 'warning' | 'info';
 
 /** Numbers, or ids matching their patterns: the only values a message sentence is filled from. */
 export type CheckParams = {
+  /** `wall-hidden`: the kind of grouped row. */
+  grouped?: 'row' | 'flow' | 'directions';
+  /** `wall-hidden`: the boards left off the wall, cleaned and clipped. */
+  list?: string;
   px?: number;
   width?: number;
   ratio?: number;
@@ -579,8 +773,12 @@ export type CheckParams = {
   kind?: SecretShapeKind;
   /** `system-living-secret` only: who may open the page; `dev` lowers the severity to warning. */
   access?: 'dev' | 'public';
-  /** `system-landed-differs` only: the part the agent stamped but Design Chamber did not find. */
-  part?: ProposalPartName;
+  /**
+   * `system-landed-differs`: the proposal part the agent stamped but Design Chamber did not find (a `ProposalPartName`).
+   * Phase 4 Data (AD-D24, T0-D): on a data finding, the part's id (`DATA_ID_PATTERN`). One key, read by code: the
+   * parser accepts a data id only for the data codes WP-D1g adds; until then it keeps only proposal part names.
+   */
+  part?: ProposalPartName | string;
   /** `system-choice` only: why the recorded choice was not accepted. */
   choice?: 'unknown' | 'draft';
   /** `system-living-failed` only: why the page could not be generated. */
@@ -629,6 +827,35 @@ export type CheckParams = {
    * no `depth`, which makes it a note (an older system gets no new warnings; the main agent's ruling).
    */
   pairs?: 'auto';
+  // ---- Phase 4 A1 and layout (library and canvas spec §K, §L): names cleaned and clipped, the rest shaped ----
+  /** `system-font`, `system-colour-token`, `system-off-scale`: the design or screen the sentence names (≤ 80). */
+  name?: string;
+  /** `system-font` only: the first family of the `font-family` (≤ 80). */
+  font?: string;
+  /** `system-colour-token`, and `token-hardcoded` beside a `fix`: the colour as written, a hex or an rgb()/hsl() literal. */
+  colour?: string;
+  /** `system-colour-token` only: the token names that hold it, system order, ≤ 2. */
+  tokens?: string[];
+  /**
+   * `system-colour-token` and `token-hardcoded`: the one token that is safe to use in place of `colour` (op `use-token`).
+   * Set only by the live file check. The `check.json` parser (`parseParams`) never reads it, so a forged report can't offer a fix.
+   */
+  fix?: string;
+  /**
+   * Beside `fix`: the token's value in dark, after the design's own overrides, only when it is not the light value. Design text on one
+   * line (≤ 80), a formula as written: show it, never use it as CSS. Live file check only and dropped by the parser, as `fix` is.
+   */
+  fixDark?: string;
+  /** `system-off-scale` only: which scale (`count` is how many values are off it). */
+  scale?: 'spacing' | 'radius' | 'font-size';
+  /** `system-off-scale` only: the first value off the scale, a px or rem length. */
+  example?: string;
+  /** `wall-overruled` only: the wall the agent put the screen on (≤ `WALL_NAME_MAX`). */
+  wallFrom?: string;
+  /** `wall-overruled`: the wall the user moved it to; `wall-full`: the full wall (≤ `WALL_NAME_MAX`). */
+  wallTo?: string;
+  /** `note-edited` only: the note's text (≤ 80). */
+  text?: string;
 };
 
 /** A finding as `check.json` stores it. `detail` and `selector` are untrusted design text. */
@@ -643,6 +870,27 @@ export type CheckFindingData = {
   detail?: string;
   /** ≤ `CHECK_SELECTOR_MAX`, one line, untrusted. */
   selector?: string;
+  /**
+   * Phase 4 whiteboard AD-26: where on the board a finding is. `page` and every id match `BOARD_ID_PATTERN`
+   * (checked when read back), at most 20 ids; `line` is the 1-based line in board.json. On a board finding
+   * `screen` holds the board page id and `viewport` is null.
+   */
+  board?: { page: string; ids: string[]; section?: string; line?: number };
+};
+
+/** One picture of a board check (whiteboard AD-26), as `--json` and `check.json` record it. */
+export type BoardPictureRecord = {
+  /** `.chamber/check/r-<runId>/<name>.png`, design-relative. */
+  path: string;
+  page: string;
+  section: string | null;
+  /** The pictured region in board units. */
+  region: Rect;
+  scale: number;
+  /** The scale is at least the readable floor (`LOOK_SCALE_MIN`). */
+  readable: boolean;
+  /** 1 to `BOARD_CHECK_TILES_MAX` when the region was tiled, else null. */
+  tile: number | null;
 };
 
 /** What the service answers: the stored finding plus the severity and sentence it derives from `code`. */
@@ -664,13 +912,27 @@ export type ArtboardCheck = {
   pngs: string[];
   ok: boolean;
   ms: number;
+  /**
+   * Phase 4 Data (AD-D24, T0-D): the scheme the artboard was drawn in. On a data page `screen` is the view
+   * (`dashboard`, `step:<n>`) and `viewport` is `full` or `beside-chat`. Absent on design artboards.
+   */
+  scheme?: 'light' | 'dark';
+  /**
+   * Phase 4 Data (AD-D24): the fingerprint (16 hex, `planFingerprint`) of the view plan the picture was drawn from,
+   * the same plan the window draws for the same page, width and results. Absent on design artboards.
+   */
+  plan?: string;
 };
+
+/** What a check report is about: a design kind, or a Phase 4 type that has its own check. */
+export type CheckReportKind = DesignKind | 'data' | 'whiteboard';
 
 /** `<design>/.chamber/check.json` (schema `design-chamber/check@1`). */
 export type CheckReport = {
   version: 1;
   slug: string;
-  kind: DesignKind;
+  /** Widened in Phase 4 (library and canvas A.11 item 4): a new type's report names its type here. Design code only meets `page` and `canvas`. */
+  kind: CheckReportKind;
   createdAt: IsoDate;
   tool: 'cli' | 'service';
   static: { findings: CheckFindingData[] };
@@ -684,6 +946,8 @@ export type CheckReport = {
     findings: CheckFindingData[];
     /** `.chamber/check/<runId>/wall.png`, design-relative, when the wall picture was made. */
     wall?: string;
+    /** Phase 4 whiteboard AD-26: a board's pictures (`artboards` stays empty on a board). */
+    board?: { pictures: BoardPictureRecord[] };
   } | null;
 };
 
@@ -697,7 +961,12 @@ export const CHIP_PROVIDER_ID = 'design-chamber';
  * `{ system: id }` (id `system:<id>`), a build chip `{ build: ticket }` (id `system-build:<ticket>`).
  */
 export type ChipData = DesignChipData | SystemChipData | BuildChipData;
-export type DesignChipData = { slug: string; kind: DesignKind };
+/**
+ * A design chip's data: the slug, and the kind the agent is to keep building. A whiteboard's chip says `whiteboard`
+ * (Phase 4 PR 3) and a data page's says `data` (Phase 4 PR 4), never a design kind, so the agent never reads either
+ * as a canvas to build.
+ */
+export type DesignChipData = { slug: string; kind: DesignKind | 'whiteboard' | 'data' };
 export type SystemChipData = { system: string };
 export type BuildChipData = { build: string };
 
@@ -1103,7 +1372,50 @@ export type SystemDetail = {
    */
   viewports: Viewport[];
   // ---- end system-builder-depth Phase 2 ----
+  // ---- Phase 4 S1, S5 (documentation/specs/phase-4-library-and-canvas-technical.md §L); optional so an older fake
+  // or a cached detail still reads; the service always sets both ----
+  /**
+   * The asset groups in order: `system.json` `assetGroups` as read, or, when the key is absent, a virtual "Logos" group
+   * holding the logos (nothing is written until the user changes a group). Files under `assets/logos/` and
+   * `assets/media/` that no group lists come last in a virtual "Other" group. Empty when there is nothing to show.
+   */
+  assetGroups?: SystemAssetGroup[];
+  /** The cover (S5): drawn from system data only, never from agent markup. */
+  cover?: SystemCover;
+  /**
+   * Phase 4 S4: the component groups in order, `system.json` `componentGroups` as read, then a virtual "Other" group of the
+   * components no group lists. Empty when the key is absent (the components show as one list, as before groups existed).
+   */
+  componentGroups?: SystemComponentGroup[];
 };
+
+/**
+ * One component group (Phase 4 S4). `components` are component ids in the group's order, each a component the system
+ * lists; `virtual` is the "Other" group (`_other`) of components no group lists, never written.
+ */
+export type SystemComponentGroup = { id: string; name: string; virtual: boolean; components: string[] };
+
+/** An asset group's tile size on the board and the living page (S1): small, medium, large. */
+export type AssetTile = 's' | 'm' | 'l';
+
+/**
+ * One asset group. `virtual` groups are not in `system.json`: `logos` (no `assetGroups` key yet) and `_other` (files
+ * no group lists). Saving the groups writes every group the user kept, the virtual Logos group with it.
+ */
+export type SystemAssetGroup = { id: string; name: string; tile: AssetTile; virtual: boolean; items: SystemAssetItem[] };
+
+/**
+ * One file in a group, relative to the system folder (`assets/logos/…` or `assets/media/…`). `pages` is a PDF's page
+ * count when it could be counted, else null (also for every other kind).
+ */
+export type SystemAssetItem = { file: string; kind: 'picture' | 'video' | 'pdf'; bytes: number; pages: number | null };
+
+/**
+ * The cover (S5): the system's name, one line of description (null when there is none), up to six plate colours (a
+ * colour token's name and its light value, already checked as a colour), the first picture of the Logos group (or the
+ * first logo), and when the system last changed.
+ */
+export type SystemCover = { name: string; description: string | null; plates: { name: string; value: string }[]; logo: string | null; updated: IsoDate };
 
 // ---- system-builder-depth Phase 2, Wave 0 (§13 T11, T12a) ----
 

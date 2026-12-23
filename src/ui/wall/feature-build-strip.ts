@@ -9,6 +9,7 @@ import { continueInChat } from '../components/actions.ts';
 import { driveBuildStrip, mountBuildStrip } from '../components/build-strip.ts';
 import { feed, guestHost, host } from '../guest.ts';
 import { toolDesignOf } from '../model/tool-model.ts';
+import { mountCanvasWatch } from './feature-watch.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { WallHandle } from './wall.ts';
 
@@ -29,7 +30,7 @@ export const mount: FeatureMount = (ctx) => {
 
   const watcher = watchBuildActivity({ host: guestHost, feed, slug: ctx.slug, detail: ctx.detail, onDetail: ctx.onDetail });
   watchers.set(ctx.wall, watcher);
-  const strip = mountBuildStrip(ctx.slots.overlay, {
+  const actions = {
     compact,
     onOpenChat: () => void continueInChat(ctx.slug),
     onDismiss: () => {
@@ -37,7 +38,10 @@ export const mount: FeatureMount = (ctx) => {
       // The focused button has just left the strip; keep the keyboard on the design.
       ctx.wall.focus();
     },
-  });
+  };
+  // A canvas plays the agent's saves back, and its bar is the strip with controls. A page design keeps the strip.
+  const watch = ctx.isPage ? null : mountCanvasWatch(ctx, watcher, actions);
+  const strip = watch?.bar ?? mountBuildStrip(ctx.slots.overlay, actions);
 
   // ---- paint ----
 
@@ -95,6 +99,7 @@ export const mount: FeatureMount = (ctx) => {
     undetail();
     stopPaint();
     clearRecent();
+    watch?.dispose();
     strip.dispose();
     watcher.dispose();
   };

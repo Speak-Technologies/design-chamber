@@ -9,6 +9,9 @@ import { HOST_CLIPBOARD_MAX, PAGE_FILL_VIEWPORT_ID } from '../../shared/limits.t
 import { confirmDelete, continueInChat, copyHtml, copyPath, exportDesign, renameDesign, renameDialog, reveal, revealDesign, toast, type ActionContext } from '../components/actions.ts';
 import { mountComments, type CommentsHandle } from '../components/comments-drawer.ts';
 import { currentDevice } from '../components/device.ts';
+import { openHelp } from '../model/device-model.ts';
+import { mountDrawerDock, type DrawerSize } from '../components/drawer-dock.ts';
+import { railDocksDrawers } from '../model/surface-model.ts';
 import { createScope, debounce, errorText, h, replace } from '../components/dom.ts';
 import { openAddToFolder } from '../components/folder-actions.ts';
 import { mountDesignWarnings } from '../components/design-warnings.ts';
@@ -20,22 +23,33 @@ import { createRestoreFlow } from '../components/restore-flow.ts';
 import { mountVersions, type VersionsHandle } from '../components/versions-drawer.ts';
 import type { Camera } from '../../guest/camera.ts';
 import { renderSourceKey } from '../../guest/store.ts';
-import { askSelfContained, host, isServiceError, store } from '../guest.ts';
+import { askSelfContained, client, guestHost, host, isServiceError, store } from '../guest.ts';
+import { openInRail } from '../../guest/flows.ts';
+import { createPartOpener, partOpenNotice } from '../../guest/open-part.ts';
 import { inputWords } from '../model/input-words.ts';
 import { askRequestToast } from '../model/ask-bar-model.ts';
 import { viewportLabel, viewportSize, zoomPercent } from '../model/format.ts';
 import { readDirectionViewports } from '../model/directions-model.ts';
 import { createListeners } from '../model/listeners.ts';
 import { ASK_FOR_TWEAKS_TEXT, TWEAKS_SUBTITLE, TWEAKS_TITLE, tweaksSheetVariant } from '../model/tweaks-model.ts';
-import { NARROW_RAIL_QUERY, viewerMenuEntries } from '../model/viewer-menu.ts';
+import { NARROW_RAIL_QUERY, RAIL_WORDS_QUERY, viewerMenuEntries } from '../model/viewer-menu.ts';
 import { viewingBanner } from '../model/versions-model.ts';
 import { pageViewOptions, remoteBannerHidden, remoteNotice, resolvePageView, shortUrl } from '../model/wall-model.ts';
+import * as arrangeFeature from './feature-arrange.ts';
 import * as askBar from './feature-ask-bar.ts';
+import * as drawFeature from './feature-draw.ts';
+import { drawingSeamFor } from './drawing-seam.ts';
+import * as linkCardsFeature from './feature-link-cards.ts';
+import * as sizesFeature from './feature-sizes.ts';
+import * as wallsFeature from './feature-walls.ts';
+import { createWallsState } from './walls-state.ts';
+import { includeWallsEntry, openTab, presentScope, presentTitle, wallPrefsKey } from '../model/walls-model.ts';
 import { askBarFor } from './feature-ask-bar.ts';
 import * as references from './feature-references.ts';
 import * as buildStrip from './feature-build-strip.ts';
 import { easeShift } from './shift-ease.ts';
 import * as checks from './feature-checks.ts';
+import * as checkMarkers from './feature-check-markers.ts';
 import * as directions from './feature-directions.ts';
 import * as editText from './feature-edit-text.ts';
 import * as findability from './feature-findability.ts';
@@ -43,7 +57,13 @@ import { createPageData } from './feature-page-state.ts';
 import * as screens from './feature-screens.ts';
 import * as system from './feature-system.ts';
 import * as tweaks from './feature-tweaks.ts';
-import type { DrawerContent, DrawerKind, FeatureMount, ViewContext } from './view-context.ts';
+import * as find from './feature-find.ts';
+import * as layers from './feature-layers.ts';
+import * as links from './feature-links.ts';
+import * as guides from './feature-guides.ts';
+import * as measure from './feature-measure.ts';
+import * as properties from './feature-properties.ts';
+import type { DrawerContent, DrawerKind, FeatureMount, FilledDrawerKind, ViewContext } from './view-context.ts';
 import type { DirectionKeepPress } from './wall-types.ts';
 import { createWall, type WallHandle, type WallOptions } from './wall.ts';
 import { presentStorageKey, presentSurfaceOf, readPresentChoice, type PresentChoice } from '../../shared/present-sequence.ts';
@@ -116,8 +136,10 @@ const savedChoice = (saved: Record<string, string>, key: string): string | undef
 export const mountDesignView = (options: DesignViewOptions): DesignViewHandle => {
   const { slug } = options;
   const compact = options.surface === 'panel';
+  /** The rail of a computer or tablet: its drawers dock under the wall and its header has everything the page's has. */
+  const fullRail = railDocksDrawers(currentDevice().form, options.surface);
   const scope = createScope();
-  const el = h('div', { class: 'dc-design', 'data-surface': options.surface });
+  const el = h('div', { class: 'dc-design', 'data-surface': options.surface, 'data-docks': fullRail ? 'true' : null });
   let disposed = false;
   let built: Built | null = null;
   let building = false;
@@ -143,7 +165,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
 
   const build = async (first: DesignDetailResponse): Promise<void> => {
     building = true;
-    const [rawPrefs, rawPresent] = await Promise.all([host.storage.get(`view:${slug}`), host.storage.get(presentStorageKey(presentSurface, slug))]);
+    const [rawPrefs, rawPresent, rawWalls] = await Promise.all([host.storage.get(`view:${slug}`), host.storage.get(presentStorageKey(presentSurface, slug)), host.storage.get(wallPrefsKey(slug))]);
     const prefs = readPrefs(rawPrefs);
     building = false;
     if (disposed) return;
@@ -151,6 +173,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     let data = first;
     const design = (): DesignDetailResponse['design'] => data.design;
     const isPage = first.design.kind === 'page';
+    // Which wall is open and the camera of each (Phase 4 AD-C4); inert on a page.
+    const walls = createWallsState({ slug, isPage, raw: rawWalls, first });
 
     let mode: 'edit' | 'play' = isPage && !wantComment ? 'play' : 'edit';
     let hidden = new Set(prefs.hidden.filter((id) => first.design.viewports.some((viewport) => viewport.id === id)));
@@ -190,6 +214,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       tweaksSlot: h('span', { class: 'dc-tweaks-slot' }),
       railTools: h('span', { class: 'dc-rail-tools' }),
       referencesSlot: h('span', { class: 'dc-references-slot' }),
+      wallBar: h('div', { class: 'dc-wall-bar' }),
+      railRowSlot: h('span', { class: 'dc-rail-row-slot' }),
     };
     // Set once the drawers exist; on a narrow page the dock is laid over the wall (styles.css).
     let dockEl: HTMLElement | null = null;
@@ -197,7 +223,9 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     const pageData = createPageData({ slug, wall: () => wall, dialogHost: options.actions.host, title: () => design().title, viewing: () => viewing !== null });
     // What a comment card does, on the wall and on the Present stage alike.
     let present: PresentHandle | null = null;
-    const commentHandlers: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onExternal' | 'onNotice'> = {
+    // A click on an embedded data part (AD-D18): one opener per view, so its one-at-a-time rule holds across frames.
+    const openPart = createPartOpener({ client, open: (target) => openInRail({ client, host: guestHost.client }, target, 'view') });
+    const commentHandlers: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onExternal' | 'onNotice' | 'onOpenPart'> = {
       createComment: async (body) => {
         await store.addComment(slug, body);
       },
@@ -217,21 +245,38 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           },
         }),
       onNotice: (message) => toast('info', message),
+      onOpenPart: (ref) => {
+        openPart(ref).then(
+          (outcome) => {
+            const notice = partOpenNotice(outcome, openHelp(currentDevice(), false).notHere);
+            if (notice !== null) toast('info', notice);
+          },
+          (error: unknown) => toast('error', `Couldn’t open that data page. ${errorText(error)}`),
+        );
+      },
     };
+    /** Px the canvas's bottom row covers. The wall asks while it is being made, before there is a row. */
+    let rowHeight = (): number => 0;
     const wall: WallHandle = createWall(
       {
         slug,
         compact,
         presentation: isPage ? 'page' : 'wall',
         initialPageView: pageView,
-        coveredRight: () => (dockEl && !dockEl.hidden && getComputedStyle(dockEl).position === 'absolute' ? dockEl.offsetWidth : 0),
+        coveredRight: () => (!fullRail && dockEl && !dockEl.hidden && getComputedStyle(dockEl).position === 'absolute' ? dockEl.offsetWidth : 0),
         // The rail's Tweaks sheet sits over the bottom of the view; what it covers of the wall is where the sheet's top meets the stage.
         coveredBottom: () => {
-          if (drawer?.sheet.el.dataset.variant !== 'bottom') return 0;
+          const row = rowHeight();
+          if (drawer?.sheet.el.dataset.variant !== 'bottom') return row;
           const panel = drawer.sheet.el.querySelector('.dc-sheet-panel');
-          return panel ? Math.max(0, stage.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) : 0;
+          return panel ? Math.max(row, stage.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) : row;
         },
-        initialCamera: isPage ? null : prefs.camera,
+        initialCamera: isPage ? null : walls.initialCamera(prefs.camera),
+        openWall: () => walls.open(),
+        screenCounts: () => {
+          const current = walls.view();
+          return current === null ? null : { all: data.design.screens.length, open: openTab(current).total };
+        },
         directionViewport: (of) => savedChoice(directionViewport, of),
         onDirectionViewport: (of, viewportId) => {
           directionViewport = { ...directionViewport, [of]: viewportId };
@@ -250,7 +295,10 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         onKeepDirection: keepListeners.emit,
         onDragFiles: dragFilesListeners.emit,
         onScale: (next) => zoomLabel.set({ label: zoomPercent(next) }),
-        onCameraSettled: (camera) => savePrefs(camera),
+        onCameraSettled: (camera) => {
+          savePrefs(camera);
+          walls.cameraSettled(camera);
+        },
         ...commentHandlers,
         // Seam S6: "Send this" on a thread card (checks the comment is still open, saves an edited text, sends it alone).
         onSendComment: (id, body) => sendOneComment(slug, id, body, wall.anchorStates()),
@@ -261,8 +309,10 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           if (drawer?.kind === 'comments') (drawer.handle as CommentsHandle).refresh();
         },
       },
-      first,
+      walls.scoped(first),
     );
+    walls.bind(wall, () => data);
+    rowHeight = () => drawingSeamFor(wall)?.rowHeight() ?? 0;
     stage.append(wall.el, slots.overlay);
     wall.setMode(mode);
     wall.setShowPins(showPins);
@@ -287,11 +337,12 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
     modeHost.title = 'Edit: click an element to comment. Play: use the design like a prototype.';
     bscope.add(() => modeTabs.dispose());
 
-    const pinsToggle = btn({ label: 'Pins', variant: 'ghost', size: 'xs', icon: 'comment', pressed: showPins, title: 'Show comment pins while playing', onClick: () => {
+    const togglePins = (): void => {
       showPins = !showPins;
       pinsToggle.set({ pressed: showPins });
       wall.setShowPins(showPins);
-    } });
+    };
+    const pinsToggle = btn({ label: 'Pins', variant: 'ghost', size: 'xs', icon: 'comment', pressed: showPins, title: 'Show comment pins while playing', onClick: togglePins });
     pinsToggle.el.hidden = mode !== 'play' || isPage;
 
     const commentMode = btn({ label: 'Comment', variant: 'outline', size: 'sm', icon: 'cursor', pressed: false, title: 'Click an element to pin a comment to it', onClick: () => setMode(mode === 'edit' ? 'play' : 'edit') });
@@ -313,41 +364,59 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       presentRaw = choice;
       void host.storage.set(presentStorageKey(presentSurface, slug), choice);
     };
-    const presentReason = (): string | null => presentOffReason(data, presentChoice());
-    const PRESENT_TITLE = 'Present one screen at a time (P)';
+    const presentWalls = () => {
+      const current = walls.view();
+      return current === null ? null : presentScope(current, walls.includeOthers());
+    };
+    const presentReason = (): string | null => presentOffReason(data, presentChoice(), presentWalls());
+    const presentTitleNow = (): string => presentTitle(walls.view(), walls.includeOthers());
     // The full-screen page: Present with a chevron for the size and Include directions. The rail: an icon in the tools row
     // (the ⋯ menu carries it under 360 px and on a phone, viewer-menu.ts).
-    const presentButton = btn({ label: 'Present', variant: 'outline', size: 'sm', icon: 'present', title: PRESENT_TITLE, onClick: () => startPresent() });
+    const presentButton = btn({ label: 'Present', variant: 'outline', size: 'sm', icon: 'present', title: presentTitleNow(), onClick: () => startPresent() });
     const presentChevron = iconBtn({ icon: 'chevron', label: 'Present options', size: 'sm', onClick: () => undefined });
-    attachMenu(
-      presentChevron,
-      () => {
-        const choice = presentChoice();
-        return presentStartEntries({ viewports: design().viewports, viewport: choice?.viewport ?? '', canvas: !isPage, hasDirections: design().screens.some((screen) => screen.direction !== undefined), includeDirections: choice?.includeDirections ?? false });
-      },
-      (id) => {
-        const choice = presentChoice();
-        if (!choice) return toast('info', NOTHING_TO_PRESENT);
-        if (id === 'directions') {
-          savePresentChoice({ ...choice, includeDirections: !choice.includeDirections });
-          toast('info', choice.includeDirections ? 'Present will show Current only.' : 'Present will include directions.');
-          return;
-        }
-        if (id.startsWith('size:')) startPresent({ viewport: id.slice('size:'.length) });
-      },
-    );
+    const presentEntries = (): MenuEntry[] => {
+      const choice = presentChoice();
+      const current = walls.view();
+      return [
+        ...presentStartEntries({ viewports: design().viewports, viewport: choice?.viewport ?? '', canvas: !isPage, hasDirections: design().screens.some((screen) => screen.direction !== undefined), includeDirections: choice?.includeDirections ?? false }),
+        ...(current === null ? [] : includeWallsEntry(current, walls.includeOthers())),
+      ];
+    };
+    const pickPresent = (id: string): void => {
+      const choice = presentChoice();
+      if (!choice) return toast('info', NOTHING_TO_PRESENT);
+      if (id === 'directions') {
+        savePresentChoice({ ...choice, includeDirections: !choice.includeDirections });
+        toast('info', choice.includeDirections ? 'Present will show Current only.' : 'Present will include directions.');
+        return;
+      }
+      if (id === 'walls') {
+        walls.setIncludeOthers(!walls.includeOthers());
+        toast('info', walls.includeOthers() ? 'Present will go through every wall.' : 'Present will show the open wall only.');
+        return;
+      }
+      if (id.startsWith('size:')) startPresent({ viewport: id.slice('size:'.length) });
+    };
+    attachMenu(presentChevron, presentEntries, pickPresent);
     const presentGroup = h('div', { class: 'dc-present-entry dc-split', role: 'group', 'aria-label': 'Present' }, presentButton.el, presentChevron);
     const railPresent = iconBtn({ icon: 'present', label: 'Present', size: 'sm', onClick: () => startPresent() });
-    railPresent.classList.add('dc-present-entry');
+    // From 400 px the rail's Present is the page's split button: its chevron holds the size and direction choices.
+    const railChevron = iconBtn({ icon: 'chevron', label: 'Present options', size: 'sm', onClick: () => undefined });
+    railChevron.setAttribute('aria-haspopup', 'menu');
+    attachMenu(railChevron, presentEntries, pickPresent);
+    const railPresentGroup = fullRail ? h('div', { class: 'dc-present-entry dc-rail-present', role: 'group', 'aria-label': 'Present' }, railPresent, railChevron) : railPresent;
+    if (!fullRail) railPresent.classList.add('dc-present-entry');
     // Hand off (Phase 3 item 16) sits beside Present on the full-screen page; the button is made with the notices below.
     const handoffSlot = h('span', { class: 'dc-handoff-slot' });
     const paintPresentEntry = (): void => {
       const reason = presentReason();
-      presentButton.set({ disabled: reason !== null, title: reason ?? PRESENT_TITLE });
+      presentButton.set({ disabled: reason !== null, title: reason ?? presentTitleNow() });
       railPresent.disabled = reason !== null;
-      railPresent.title = reason ?? PRESENT_TITLE;
+      railPresent.title = reason ?? presentTitleNow();
       railPresent.setAttribute('aria-label', reason === null ? 'Present' : `Present. ${reason}`);
     };
+
+    bscope.add(walls.onChange(paintPresentEntry));
 
     /** The view's own parts that Present covers; inert while it is up, so Tab never reaches behind the stage. */
     let coveredByPresent: HTMLElement[] = [];
@@ -367,6 +436,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         onDetail: detailListeners.add,
         viewing: viewing ? { id: viewing.id } : null,
         choice,
+        walls: presentWalls,
         startScreen: wall.selectedScreen(),
         comments: { ...commentHandlers, onSendComment: (id, body) => sendOneComment(slug, id, body, present?.anchorStates() ?? {}) },
         build: buildStrip.buildActivityFor(wall),
@@ -378,6 +448,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           for (const part of coveredByPresent) part.inert = false;
           coveredByPresent = [];
           delete el.dataset.presenting;
+          wall.setCovered(false);
           paintPresentEntry();
           wall.focus();
         },
@@ -388,10 +459,25 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       coveredByPresent = [...el.children].filter((child): child is HTMLElement => child instanceof HTMLElement && !child.inert);
       for (const part of coveredByPresent) part.inert = true;
       el.dataset.presenting = 'true';
+      wall.setCovered(true);
       el.append(handle.el);
     };
 
     const chipHost = h('div', { class: 'dc-chips', role: 'group', 'aria-label': 'Device sizes shown' });
+    const toggleSize = (id: string): void => {
+      const next = new Set(hidden);
+      if (!next.delete(id)) {
+        if (design().viewports.length - next.size <= 1) {
+          toast('info', 'Keep at least one device size visible.');
+          return;
+        }
+        next.add(id);
+      }
+      hidden = next;
+      wall.setHiddenViewports([...hidden]);
+      savePrefs(wall.getCamera());
+      paintChips();
+    };
     const paintChips = (): void => {
       chipHost.replaceChildren();
       for (const viewport of design().viewports) {
@@ -402,25 +488,19 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           size: 'xs',
           pressed: on,
           title: `${viewportLabel(viewport)}. ${on ? 'Click to hide' : 'Click to show'}`,
-          onClick: () => {
-            const next = new Set(hidden);
-            if (on) {
-              if (design().viewports.length - next.size <= 1) {
-                toast('info', 'Keep at least one device size visible.');
-                return;
-              }
-              next.add(viewport.id);
-            } else next.delete(viewport.id);
-            hidden = next;
-            wall.setHiddenViewports([...hidden]);
-            savePrefs(wall.getCamera());
-            paintChips();
-          },
+          onClick: () => toggleSize(viewport.id),
         });
         chip.el.dataset.chip = on ? 'on' : 'off';
         chipHost.append(chip.el, h('span', { class: 'dc-chip-size' }, viewportSize(viewport)));
       }
     };
+    // The rail has one Sizes button with the same choices in its menu.
+    const railSizes = fullRail && !isPage ? btn({ label: 'Sizes', variant: 'ghost', size: 'xs', chevron: true, title: 'Device sizes shown', onClick: () => undefined }) : null;
+    if (railSizes !== null) {
+      railSizes.el.classList.add('dc-rail-sizes');
+      railSizes.el.setAttribute('aria-haspopup', 'menu');
+      attachMenu(railSizes.el, () => design().viewports.map((viewport): MenuEntry => ({ id: viewport.id, label: viewport.label, hint: viewportSize(viewport), checked: !hidden.has(viewport.id) })), toggleSize);
+    }
 
     // Page "View": Full width like a browser tab, or one of the design's viewports at its width.
     const viewportHost = h('div', { class: 'dc-viewport-select', title: 'Full width fills the viewer. A device size shows the page at that width.' });
@@ -477,8 +557,16 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       return button && !button.hidden ? (button.getAttribute('aria-label') ?? 'Tweaks') : null;
     };
 
+    const menuFeatures: Array<{ entries: () => readonly MenuEntry[]; select: (id: string) => void }> = [];
+    /** Features' entries go before the menu's first divider (or first, with a divider after, when there is none). */
+    const withFeatureEntries = (base: MenuEntry[]): MenuEntry[] => {
+      const extra = menuFeatures.flatMap((feature) => feature.entries());
+      if (extra.length === 0) return base;
+      const at = base.findIndex((entry) => 'separator' in entry);
+      return at < 0 ? [...extra, { separator: true }, ...base] : [...base.slice(0, at), ...extra, ...base.slice(at)];
+    };
     const moreEntries = (): MenuEntry[] =>
-      viewerMenuEntries({
+      withFeatureEntries(viewerMenuEntries({
         compact,
         isPage,
         copyHtmlTooLarge: htmlChars !== null && htmlChars > HOST_CLIPBOARD_MAX,
@@ -488,11 +576,21 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         phone: currentDevice().form === 'phone',
         // Present is in the rail's menu at every width (the header adds its icon from 360 px, a phone has only this).
         present: compact ? { reason: presentReason() } : null,
+        presentChoices: fullRail && presentReason() === null && window.matchMedia(RAIL_WORDS_QUERY).matches === false ? presentEntries() : [],
+        pins: fullRail && !isPage && mode === 'play' ? { on: showPins } : null,
         pictures: compact ? pictures.railEntries() : undefined,
         handoff: compact ? handoff.entry() : undefined,
-      });
+        layers: currentDevice().form === 'phone',
+      }));
 
     const onMore = (id: string): void => {
+      for (const feature of menuFeatures) {
+        if (feature.entries().some((entry) => 'id' in entry && entry.id === id)) {
+          feature.select(id);
+          return;
+        }
+      }
+      if (id.startsWith('size:')) return pickPresent(id);
       switch (id) {
         case 'chat':
           void continueInChat(slug);
@@ -500,11 +598,21 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         case 'present':
           startPresent();
           return;
+        case 'pins':
+          togglePins();
+          return;
+        case 'directions':
+        case 'walls':
+          pickPresent(id);
+          return;
         case 'tweaks':
           toggleDrawer('tweaks');
           return;
         case 'references':
           toggleDrawer('references');
+          return;
+        case 'layers':
+          toggleDrawer('layers');
           return;
         case 'ask-tweaks': {
           // Words for the ask bar, not sent: the user adds what they want and presses Send.
@@ -552,18 +660,17 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       }
     };
     attachMenu(moreButton, moreEntries, onMore);
-    attachMenu(
-      exportMenu.el,
-      () => [...pictures.menu(), { separator: true }, handoff.entry()],
-      (id) => {
-        if (id === 'zip') void doExport('zip');
-        else if (id === 'html') {
-          if (isPage) void doExport('html');
-          else pickScreenThenExport(exportMenu.el);
-        } else if (id === 'png' || id === 'pdf' || id === 'pptx') pictures.pick(id);
-        else if (id === 'handoff') handoff.open();
-      },
-    );
+    // The page's Export button, and the rail's from 440 px: one menu.
+    const exportEntries = (): MenuEntry[] => [...pictures.menu(), { separator: true }, handoff.entry()];
+    const pickExport = (anchor: HTMLElement) => (id: string): void => {
+      if (id === 'zip') void doExport('zip');
+      else if (id === 'html') {
+        if (isPage) void doExport('html');
+        else pickScreenThenExport(anchor);
+      } else if (id === 'png' || id === 'pdf' || id === 'pptx') pictures.pick(id);
+      else if (id === 'handoff') handoff.open();
+    };
+    attachMenu(exportMenu.el, exportEntries, pickExport(exportMenu.el));
     attachMenu(
       copyMenu.el,
       () => {
@@ -589,16 +696,34 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         titleInput.value = design().title;
       }
     };
-    titleInput.addEventListener('blur', () => void commitTitle());
+    titleInput.addEventListener('blur', () => {
+      void commitTitle();
+      endRename();
+    });
     titleInput.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') titleInput.blur();
-      else if (event.key === 'Escape') {
-        titleInput.value = design().title;
-        titleInput.blur();
-      }
+      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      event.preventDefault();
+      if (event.key === 'Escape') titleInput.value = design().title;
+      const inRail = titleButton !== null;
+      titleInput.blur();
+      if (inRail) titleButton.focus();
     });
 
-    const titleText = h('h1', { class: 'dc-title-text', title: first.design.title }, first.design.title);
+    // The rail has no room for a field beside its title: pressing the title opens the same field across the header row.
+    const titleButton = fullRail ? h('button', { type: 'button', class: 'dc-title-btn', title: 'Rename this design' }, first.design.title) : null;
+    const titleText = h('h1', { class: 'dc-title-text', title: first.design.title }, titleButton ?? first.design.title);
+    const endRename = (): void => {
+      if (titleButton === null) return;
+      delete titleText.parentElement?.dataset.renaming;
+      titleInput.remove();
+    };
+    titleButton?.addEventListener('click', () => {
+      titleInput.value = design().title;
+      titleText.after(titleInput);
+      if (titleText.parentElement) titleText.parentElement.dataset.renaming = 'true';
+      titleInput.focus();
+      titleInput.select();
+    });
 
     // ---------------------------------------------------------------- toolbar layout
     const back = btn({ label: compact ? 'Designs' : 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: options.onBack });
@@ -610,8 +735,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         h('div', { class: 'dc-toolbar-row' }, iconBtn({ icon: 'back', label: 'Back to designs', onClick: options.onBack }), titleText, slots.compactActions, moreButton),
         // A page never pans or zooms, so its second row has no zoom group.
         isPage
-          ? h('div', { class: 'dc-toolbar-row dc-toolbar-tools' }, viewportHost, commentMode.el, slots.railTools, railPresent)
-          : h('div', { class: 'dc-toolbar-row dc-toolbar-tools' }, modeHost, slots.railTools, zoomGroup, railPresent),
+          ? h('div', { class: 'dc-toolbar-row dc-toolbar-tools' }, viewportHost, commentMode.el, slots.railTools, railPresentGroup)
+          : h('div', { class: 'dc-toolbar-row dc-toolbar-tools' }, modeHost, slots.railTools, zoomGroup, railSizes?.el ?? null, railPresentGroup),
       );
     } else if (isPage) {
       toolbar = h(
@@ -627,14 +752,15 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         'header',
         { class: 'dc-toolbar' },
         h('div', { class: 'dc-toolbar-group' }, back.el, titleInput),
-        h('div', { class: 'dc-toolbar-group' }, modeHost, pinsToggle.el, chipHost, zoomGroup, presentGroup, handoffSlot),
+        // Pins is last: it shows only in Play, and switching modes must not move the rest.
+        h('div', { class: 'dc-toolbar-group' }, modeHost, chipHost, zoomGroup, presentGroup, handoffSlot, pinsToggle.el),
         slots.statusSlot,
         h('div', { class: 'dc-toolbar-group' }, commentsButton.el, slots.referencesSlot, slots.tweaksSlot, versionsButton.el, exportMenu.el, chatButton.el, moreButton),
       );
     }
 
     // ---------------------------------------------------------------- notices
-    const notices = createNotices();
+    const notices = createNotices({ still: true });
     // Problems the service found in what the agent wrote (a folder or design system it could not apply); fed by `apply`.
     const warningsBand = mountDesignWarnings();
     bscope.add(() => warningsBand.dispose());
@@ -654,6 +780,11 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       // "Run check" after nothing could be rendered opens the Checks badge, where the check runs.
       onRunCheck: () => el.querySelector<HTMLElement>('.dc-checks-badge')?.click(),
       focusWall: () => wall.focus(),
+      openWall: () => {
+        const current = walls.view();
+        const tab = current?.walls.find((one) => one.id === current.open);
+        return current !== null && current.several && tab ? { id: tab.id, name: tab.name } : null;
+      },
     });
     // Hand off to a coding chat (Phase 3 item 16): the toolbar button, the Export menu and the rail's ⋯, the sheet, and its notice.
     const handoff: DesignHandoff = createDesignHandoff({
@@ -709,7 +840,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         notice.more > 0 ? h('li', { class: 'dc-remote-more' }, `+ ${notice.more} more`) : null,
       );
       // data-actions="stack": in the rail both buttons get their own row under the list (styles.css).
-      const wrap = h('div', { class: 'dc-banner dc-remote', 'data-actions': 'stack' });
+      const wrap = h('div', { class: 'dc-banner dc-remote', 'data-actions': 'stack', 'data-notice': 'remote' });
       wrap.append(...bannerWithActions('warning', notice.title, ['They’re blocked here because designs run offline:', list], [askButton.el, hide.el]));
       return wrap;
     };
@@ -752,7 +883,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       restoreBtn.el.dataset.restore = current.id;
       const backBtn = btn({ label: 'Back to current', variant: 'default', size: 'xs', onClick: () => leaveVersion() });
       const listBtn = compact ? btn({ label: 'Versions', variant: 'ghost', size: 'xs', onClick: () => toggleDrawer('versions') }) : null;
-      return h('div', { class: 'dc-viewing', role: 'status' }, icon_(), h('span', { class: 'dc-viewing-text' }, viewingBanner(number, current.compare)), h('span', { class: 'dc-viewing-actions' }, compareBtn.el, restoreBtn.el, listBtn?.el ?? null, backBtn.el));
+      return h('div', { class: 'dc-viewing', role: 'status', 'data-notice': 'viewing' }, icon_(), h('span', { class: 'dc-viewing-text' }, viewingBanner(number, current.compare)), h('span', { class: 'dc-viewing-actions' }, compareBtn.el, restoreBtn.el, listBtn?.el ?? null, backBtn.el));
     };
 
     const icon_ = (): HTMLElement => h('span', { class: 'dc-viewing-dot', 'aria-hidden': 'true' });
@@ -766,8 +897,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       notices,
       onRestored: () => {
         if (viewing) leaveVersion();
-        // The rail's Versions sheet covers the notice: close it so the Undo shows.
-        if (compact && drawer?.kind === 'versions') closeDrawer();
+        // A Versions sheet that covers the notice closes, so the Undo shows.
+        if (covering() && drawer?.kind === 'versions') closeDrawer();
       },
       onBusy: () => {
         (drawer?.kind === 'versions' ? (drawer.handle as VersionsHandle) : null)?.refresh();
@@ -814,12 +945,16 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       current.stop?.();
     };
     // Tweaks fills its own sheet (feature-tweaks.ts registers the filler); the view only opens it.
-    const fills: Partial<Record<'tweaks' | 'references', (sheet: SheetHandle) => DrawerContent>> = {};
+    const fills: Partial<Record<FilledDrawerKind, (sheet: SheetHandle) => DrawerContent>> = {};
+    /** A drawer that hides the wall: a sheet in the rail (a phone), or a docked one at full height. The page's dock never does. */
+    const covering = (): boolean => compact && (!fullRail || main.dataset.drawer === 'full');
+    const drawerSize: DrawerSize = { wanted: null };
     const closeDrawer = (): void => {
       const current = drawer;
       drawer = null;
-      if (current) release(current);
+      // The sheet goes first, so what shrinks away still has its content in it.
       current?.sheet.close();
+      if (current) release(current);
       commentsButton.set({ pressed: false });
       versionsButton.set({ pressed: false });
       dock.hidden = true;
@@ -832,19 +967,23 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         closeDrawer();
         return;
       }
-      if ((kind === 'tweaks' || kind === 'references') && !fills[kind]) return;
+      if ((kind === 'tweaks' || kind === 'references' || kind === 'properties' || kind === 'layers') && !fills[kind]) return;
       if (drawer) {
         const previous = drawer;
         drawer = null;
+        // A docked drawer is copied for its way out at the size it has, so it goes before its height is let go.
+        if (fullRail) previous.sheet.close();
         release(previous);
-        previous.sheet.close();
+        if (!fullRail) previous.sheet.close();
       }
-      const title = kind === 'comments' ? 'Comments' : kind === 'versions' ? 'Versions' : kind === 'references' ? REFS_COPY.title : TWEAKS_TITLE;
+      const title = kind === 'comments' ? 'Comments' : kind === 'versions' ? 'Versions' : kind === 'references' ? REFS_COPY.title : kind === 'properties' ? 'Properties' : kind === 'layers' ? 'Layers' : TWEAKS_TITLE;
       // The rail's Tweaks is a bottom sheet with the wall live above it when the rail is tall enough; Comments and Versions stay full height.
-      const variant: SheetVariant = !compact ? 'dock' : kind === 'tweaks' ? tweaksSheetVariant(options.actions.host.clientHeight) : 'full';
-      const sheet = openSheet(compact ? options.actions.host : dock, {
+      // The rail of a computer or tablet docks every drawer under the wall, as the page docks it beside.
+      const variant: SheetVariant = !compact ? 'dock' : fullRail ? 'bottom' : kind === 'tweaks' || kind === 'properties' || kind === 'layers' ? tweaksSheetVariant(options.actions.host.clientHeight) : 'full';
+      const sheet = openSheet(compact && !fullRail ? options.actions.host : dock, {
         title,
         variant,
+        docked: fullRail,
         ...(kind === 'tweaks' ? { subtitle: TWEAKS_SUBTITLE } : {}),
         onClose: () => {
           if (drawer?.sheet === sheet) {
@@ -863,13 +1002,17 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         handle = (fills.tweaks ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
       } else if (kind === 'references') {
         handle = (fills.references ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
+      } else if (kind === 'properties') {
+        handle = (fills.properties ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
+      } else if (kind === 'layers') {
+        handle = (fills.layers ?? ((): DrawerContent => ({ dispose: () => undefined })))(sheet);
       } else if (kind === 'comments') {
         const comments = mountComments({
           slug,
           detached: () => wall.detachedIds(),
           anchorStates: () => wall.anchorStates(),
           onLocate: (id) => {
-            if (compact) closeDrawer();
+            if (covering()) closeDrawer();
             if (viewing) leaveVersion();
             if (isPage && mode !== 'edit') setMode('edit');
             wall.focusComment(id);
@@ -884,11 +1027,11 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
           viewing: () => viewing,
           onView: (id) => {
             viewVersion(id, false);
-            if (compact) closeDrawer();
+            if (covering()) closeDrawer();
           },
           onCompare: (id) => {
             viewVersion(id, true);
-            if (compact) closeDrawer();
+            if (covering()) closeDrawer();
           },
           onBackToCurrent: () => leaveVersion(),
           restoring: restoreFlow.busyId,
@@ -900,17 +1043,20 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
               : (kind, version) =>
                   // Once it starts, the rail's Versions sheet goes: it covers the notice that shows the progress.
                   pictures.openForVersion(kind, version, () => {
-                    if (compact && drawer?.kind === 'versions') closeDrawer();
+                    if (covering() && drawer?.kind === 'versions') closeDrawer();
                   }),
         });
         sheet.body.append(versions.el);
         handle = versions;
         void store.loadVersions(slug);
       }
-      drawer = { kind, sheet, handle, stop: variant === 'bottom' ? trackBottomSheet(options.actions.host, sheet, () => wall.refit()) : null };
-      paintCommentsNote(wall.externalRefs().length > 0);
       // The bottom sheet lives in the rail's own host and leaves the wall live above it: an empty dock beside the wall would squeeze it.
-      dock.hidden = variant === 'bottom';
+      dock.hidden = !fullRail && variant === 'bottom';
+      const stop = fullRail
+        ? mountDrawerDock({ sheet, main, wallCol, dock, size: drawerSize, onResize: () => wall.refit() })
+        : variant === 'bottom' ? trackBottomSheet(options.actions.host, sheet, () => wall.refit()) : null;
+      drawer = { kind, sheet, handle, stop };
+      paintCommentsNote(wall.externalRefs().length > 0);
       wall.refit();
       commentsButton.set({ pressed: kind === 'comments' });
       versionsButton.set({ pressed: kind === 'versions' });
@@ -931,9 +1077,12 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
 
     const apply = (next: DesignDetailResponse): void => {
       data = next;
-      wall.setDetail(next);
+      // A wall deleted while it was open: the first wall opens, with the camera kept for it.
+      const reopened = walls.sync(next);
+      wall.setDetail(walls.scoped(next));
+      if (reopened) walls.restoreCamera();
       if (document.activeElement !== titleInput) titleInput.value = next.design.title;
-      titleText.textContent = next.design.title;
+      (titleButton ?? titleText).textContent = next.design.title;
       titleText.title = next.design.title;
       const count = openCount();
       commentsButton.set({ label: count > 0 ? `Comments · ${count}` : 'Comments' });
@@ -964,9 +1113,10 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       }),
     );
 
-    const main = h('div', { class: 'dc-design-main' }, h('div', { class: 'dc-wall-col' }, stage, slots.bottomDock), dock);
+    const wallCol = h('div', { class: 'dc-wall-col' }, slots.wallBar, stage, slots.bottomDock);
+    const main = h('div', { class: 'dc-design-main' }, wallCol, dock);
     replace(el, toolbar, warningsBand.el, notices.el, main, compact && options.hint ? h('footer', { class: 'dc-hint' }, options.hint) : null);
-    bscope.add(easeShift([warningsBand.el, notices.el], wall.el, [dock]));
+    bscope.add(easeShift([warningsBand.el, notices.el], wall.el, [dock], [slots.wallBar]));
     apply(first);
     refreshHtmlSize();
     if (isPage) {
@@ -988,6 +1138,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       viewing: () => viewing,
       onViewing: viewingListeners.add,
       wall,
+      walls,
       slots,
       drawers: {
         toggle: toggleDrawer,
@@ -1003,6 +1154,22 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         },
         close: closeDrawer,
         isBottomSheet: () => drawer?.sheet.el.dataset.variant === 'bottom',
+        hidesNotices: () => (fullRail ? main.dataset.drawer === 'full' : drawer?.sheet.el.dataset.variant === 'full'),
+      },
+      menu: {
+        register: (entries, select) => {
+          const feature = { entries, select };
+          menuFeatures.push(feature);
+          return () => {
+            const at = menuFeatures.indexOf(feature);
+            if (at >= 0) menuFeatures.splice(at, 1);
+          };
+        },
+      },
+      play: (screenId, viewport) => {
+        setMode('play');
+        wall.focusScreen(screenId, viewport);
+        wall.focus();
       },
       onKeepDirection: keepListeners.add,
       onDragFiles: dragFilesListeners.add,
@@ -1047,10 +1214,41 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('directions', directions.mount),
       // After the build strip (its phase is the panel's agent-working hint), the ask bar (Send goes quiet while the panel is open) and Edit text (they share one undo slot).
       mountFeature('tweaks', tweaks.mount),
+      // Before references: a file dropped on a picture is taken by Replace first (its capture listener runs before the references layer's); after Edit text (one undo slot).
+      mountFeature('layers', layers.mount),
       mountFeature('references', references.mount),
+      // After Layers (its button sits beside Layers) and Edit text (the replace notice shares the one undo slot).
+      mountFeature('find', find.mount),
+      // Edit text's toolbar asks for the Links seam when a part is picked, so the order against it doesn't matter.
+      mountFeature('links', links.mount),
+      mountFeature('guides', guides.mount),
+      // After Edit text (its toolbar opens the panel; one undo slot) and the ask bar (Ask the agent fills it).
+      mountFeature('properties', properties.mount),
+      mountFeature('free canvas', arrangeFeature.mount),
+      // After Edit text (it reads the picked part) and the free canvas (its board gaps show when no part is picked).
+      mountFeature('measure', measure.mount),
+      // Link cards are notes, and their entry is in the row's + menu.
+      mountFeature('link cards', linkCardsFeature.mount),
+      // After the free canvas (the notes the row adds leave through its one pipeline), the ask bar (the row has its button) and Edit text (one undo slot).
+      mountFeature('drawing', drawFeature.mount),
+      // After the free canvas: its Move to wall button joins the arrange bar, and the edit notices share the one undo slot.
+      mountFeature('walls', wallsFeature.mount),
+      // After the free canvas (its width and height edits leave through the one pipeline) and the screens feature (its ⋯ menu opens ours).
+      mountFeature('sizes', sizesFeature.mount),
+      // After the checks badge (it reads its answer) and Layers (a marker selects its part the same way).
+      mountFeature('check markers', checkMarkers.mount),
       // Last: the notices it shows land after the ones the other features raise (their order is fixed by the notices region).
       mountFeature('saved page data', pageData.mount),
     ];
+
+    // The rail's two most used actions come out of ⋯: Versions (findability) and, from 440 px, Export right after it.
+    if (fullRail) {
+      const railExport = iconBtn({ icon: 'download', label: 'Export', size: 'sm', onClick: () => undefined });
+      railExport.classList.add('dc-rail-export');
+      railExport.setAttribute('aria-haspopup', 'menu');
+      attachMenu(railExport, exportEntries, pickExport(railExport));
+      slots.compactActions.querySelector('.dc-versions-btn')?.after(railExport);
+    }
 
     if (wantPresent) {
       wantPresent = false;

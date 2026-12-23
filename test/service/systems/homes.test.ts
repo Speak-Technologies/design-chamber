@@ -9,6 +9,7 @@ import { lstat, mkdir, readdir, readFile, symlink, writeFile } from 'node:fs/pro
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
+import { BUILD_PROBLEM_VALUE_MAX } from '../../../src/shared/limits.ts';
 import { buildProblemSentence } from '../../../src/shared/system-json.ts';
 import type { BuildProblemReason, SystemState } from '../../../src/shared/types.ts';
 import { createBuildTickets, type BuildTickets } from '../../../src/service/systems/builds.ts';
@@ -266,7 +267,8 @@ test('repo-outside-project: outside the project, above it (monorepo), a drive ro
   ];
   for (const [id, build, value] of cases) {
     const state = await rig.agent(id, build);
-    assert.deepEqual(state.buildProblem, { reason: 'repo-outside-project', value }, id);
+    // The state keeps the first BUILD_PROBLEM_VALUE_MAX characters; macOS' own temp folder is long enough to reach it.
+    assert.deepEqual(state.buildProblem, { reason: 'repo-outside-project', value: value.slice(0, BUILD_PROBLEM_VALUE_MAX) }, id);
   }
   // A link inside the repo that leads out of it: the folder resolves outside, so it is refused.
   const inner = await rig.issue();
@@ -353,7 +355,7 @@ test('verifyRepoHome refuses a link at the living-page path without reading thro
 test('code-outside-project: a code folder outside the ticket project stops adoption', async (t) => {
   const rig = await setup(t);
   const state = await rig.agent('acme', repoBuild(rig, await rig.issue(), { code: { directory: rig.base } }));
-  assert.deepEqual(state.buildProblem, { reason: 'code-outside-project', value: rig.base });
+  assert.deepEqual(state.buildProblem, { reason: 'code-outside-project', value: rig.base.slice(0, BUILD_PROBLEM_VALUE_MAX) });
   assert.equal(state.build, undefined);
   assert.deepEqual(rig.calls.scans, []);
 });

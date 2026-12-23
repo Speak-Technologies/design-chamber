@@ -2,8 +2,8 @@
 
 What Design Chamber does differently per OS, why, and the evidence. Hand-test guides:
 [FEDORA.md](FEDORA.md) (also the reference for Ubuntu) and [MACOS.md](MACOS.md).
-CI runs `npm run check` on ubuntu-latest, windows-latest and a `fedora:latest` container
-(`.github/workflows/ci.yml`). macOS is not in CI (runner cost) — run `npm run check` on a Mac.
+CI runs `npm run check` on ubuntu-latest, windows-latest, macos-latest and a `fedora:latest` container
+(`.github/workflows/ci.yml`).
 
 ## 1. Which runtime runs the extension service (`runtime: "host"`)
 
@@ -81,10 +81,11 @@ Flatpak browser needs access to the designs folder (`flatpak override --user
 `--headless=new` needs no display (no DISPLAY is passed anyway). `--no-sandbox` is added only on
 Linux when the service runs as root (containers); never otherwise.
 
-**Thumbnail size on Linux is 640×400, not 320×200.** Chromium on Linux clamps
+**Thumbnail size on Linux and macOS is 640×400, not 320×200.** Chromium on Linux clamps
 `--force-device-scale-factor` at 0.5 (measured, Chromium 156 on Fedora 44: 0.25 → 640×400, 0.5 →
 640×400, 1 → 1280×800; Chrome 156 on Windows gives 320×200). The list shows the image scaled to
-its card, so only the bytes grow (4× pixels, still tens of kB). Tests accept 640×400 on Linux only.
+its card, so only the bytes grow (4× pixels, still tens of kB). Chrome on macOS also gives 640×400 (seen on the
+macos-26 CI image). Tests accept 640×400 on Linux and macOS only.
 
 Tests: a Snap/Flatpak browser cannot read the OS temp folder the tests create designs in; on
 such a machine set `DC_TEST_CHROME` to a native install or let the browser tests skip.

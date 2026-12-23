@@ -15,6 +15,7 @@ import type { SystemComment, SystemDetail, SystemSection } from '../../shared/ty
 import { isBoardEntryKey } from '../../shared/system-board.ts';
 import { toast } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
+import { boxOf, enterMotion, leaveMotion } from '../components/motion.ts';
 import { banner, btn, iconBtn, loadingRow, type BtnHandle } from '../components/kit.ts';
 import { client } from '../guest.ts';
 import {
@@ -22,6 +23,7 @@ import {
   DAMAGED_COUNT,
   DAMAGED_NONE,
   DAMAGED_TITLE,
+  COMPOSED_NOTICE,
   EMPTY_COMMENTS,
   boardCommentCounts,
   boardCommentRows,
@@ -38,10 +40,12 @@ import {
   entriesOf,
   entryInSystem,
   entrySpot,
+  markSentLabel,
   sendAllState,
   sendOneProblem,
   splitRows,
   unsavedText,
+  waitingForSend,
   type BoardCommentRow,
 } from '../model/board-comments-model.ts';
 import { entryLabel } from '../model/system-page-model.ts';
@@ -100,6 +104,9 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
   let showResolved = false;
   let sendingAll = false;
   let sendError: string | null = null;
+  /** Comments whose message sits in a busy chat's message box: still open until the user says they sent it there (KI-43). */
+  let waiting: string[] = [];
+  let marking = false;
   const inFlight = new Set<string>();
   let missTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
@@ -257,7 +264,8 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
     card = null;
     if (closing.kind === 'new') drafts.keep(boardComposerKey(id, closing.entry), unsavedText(closing.area.value));
     else drafts.keep(boardThreadKey(id, closing.id), unsavedText(closing.area.value, comments.find((comment) => comment.id === closing.id)?.body ?? ''));
-    closing.el.remove();
+    if (options.compact) closing.el.remove();
+    else leaveMotion(closing.el, 'card');
     tempPin.hidden = true;
     paintPins();
     if (returnTo === null) return;
@@ -367,6 +375,8 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
     if (options.compact) cardEl.scrollIntoView({ block: 'nearest' });
     trackEntries();
     placeCard();
+    // A docked card is part of the column; a floating one grows out of its pin.
+    if (!options.compact) enterMotion(cardEl, 'card', boxOf(tempPin));
     area.focus();
     area.setSelectionRange(area.value.length, area.value.length);
   }
@@ -536,6 +546,7 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
     cardHost().append(cardEl);
     if (options.compact) cardEl.scrollIntoView({ block: 'nearest' });
     placeCard();
+    if (!options.compact) enterMotion(cardEl, 'card', boxOf(spot));
     area.focus();
   }
 
@@ -562,6 +573,7 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
       const result = await sendSystemComments(id, options.chat(), ids);
       const copy = boardSendResult({ outcome: result.outcome, sent: result.commentIds.length, omitted: result.omitted.length, number, markFailed: result.markFailed });
       toast(copy.kind, copy.message);
+      waiting = result.outcome === 'composed' ? result.commentIds : [];
       options.afterSend();
       await refresh();
       if (card?.kind === 'thread') {
@@ -570,6 +582,27 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
       }
     } finally {
       for (const candidate of ids) inFlight.delete(candidate);
+      paintList();
+    }
+  };
+
+  /** "Mark sent": the user sent the text from the message box, so the comments in it read Sent. */
+  const markWaitingSent = async (): Promise<void> => {
+    const ids = waitingForSend(waiting, comments);
+    if (ids.length === 0 || marking) return;
+    marking = true;
+    sendError = null;
+    paintList();
+    try {
+      await client.systemComments.markSent(id, ids);
+      waiting = [];
+      toast('success', ids.length === 1 ? 'Comment marked sent.' : `${ids.length} comments marked sent.`);
+      await refresh();
+      options.afterSend();
+    } catch (error) {
+      sendError = `Couldn’t mark them sent. ${errorText(error)} They are still open.`;
+    } finally {
+      marking = false;
       paintList();
     }
   };
@@ -763,6 +796,9 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
       );
       if (showResolved) scroller.append(h('ul', { class: 'dc-comment-items dc-bc-list', 'data-resolved': 'true' }, ...split.resolved.map(rowEl)));
     }
+    waiting = waitingForSend(waiting, comments);
+    const waitingButton = waiting.length === 0 ? null : btn({ label: markSentLabel(waiting.length), variant: 'outline', size: 'sm', loading: marking, disabled: marking, onClick: () => void markWaitingSent() });
+    waitingButton?.el.setAttribute('aria-label', waiting.length === 1 ? 'Mark the comment in the message box as sent' : `Mark the ${waiting.length} comments in the message box as sent`);
     const state = sendAllState(comments, options.chat().sessionId !== null, options.locked());
     const submit = btn({ label: state.label, variant: 'default', size: 'sm', icon: 'send', loading: sendingAll, disabled: !state.enabled || sendingAll, onClick: () => void sendAll() });
     submit.el.dataset.focusKey = 'send-all';
@@ -772,6 +808,7 @@ export const mountBoardComments = (options: BoardCommentsOptions): BoardComments
         'div',
         { class: 'dc-bc-foot' },
         sendError === null ? null : h('p', { class: 'dc-form-error', role: 'alert' }, sendError),
+        waitingButton === null ? null : h('div', { class: 'dc-bc-waiting' }, h('p', { class: 'dc-foot-note' }, COMPOSED_NOTICE), waitingButton.el),
         submit.el,
         state.reason === null ? null : h('p', { class: 'dc-foot-note' }, state.reason),
       ),

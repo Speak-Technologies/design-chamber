@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { chipMarkerInUrl, chipMarkerOf } from '../../src/shared/agent/chip.ts';
+import { assertHostAcceptsChip } from '../helpers/host-accepts-chip.ts';
 import {
   buildSystemBuildChip,
   buildSystemBuildChipText,
@@ -52,6 +53,7 @@ test('the build chip: id, title, data and the ticket marker on the rules URL', (
   // Issue #54: OpenChamber 2.10 and newer refuse a file: URL on a chip; the rules file is named in the text instead.
   assert.equal(chip.url, `https://design-chamber.invalid/system-build/${TICKET}#dc-created=${chipMarkerOf(created)}`);
   assert.ok(chip.text.includes('/d/x.md'));
+  assertHostAcceptsChip(chip, 'a build chip');
 });
 
 test('the ticket header fits SYSTEM_BUILD_HEADER_MAX even with the longest paths', () => {

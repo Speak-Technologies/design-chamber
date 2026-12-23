@@ -22,6 +22,7 @@ import type {
   Comment,
   DesignFiles,
   DesignJson,
+  DataChangeReason,
   DesignKind,
   DesignSummary,
   DesignWarning,
@@ -34,6 +35,7 @@ import type {
   SystemChangeKind,
   ThumbState,
 } from '../shared/types.ts';
+import type { Guard } from './guard/guard.ts';
 import { ApiError } from './http.ts';
 
 // ---- Logging ----
@@ -133,9 +135,17 @@ export type DesignStore = {
    * The user's screen-list write (Phase 2 §5.1): under the per-slug lock, refuse a missing or
    * unparseable design.json and a stamp mismatch, apply `mutate` to the raw `screens` value and
    * merge it into design.json. Throws 409 `conflict` after the 5th lost attempt (never a false
-   * success); answers the new stamp and the bytes written.
+   * success); answers the new stamp and the bytes written. `viewports` (Phase 4 sizes, AD-C7), when
+   * given, is applied to the raw `viewports` value in the same write (a list replaces it, null removes
+   * the key) and may throw to refuse; it re-runs on every attempt, like `mutate`.
    */
-  writeScreens(slug: string, expectStamp: string, mutate: (raw: JsonValue | undefined) => JsonValue[], hooks?: WriteHooks): Promise<{ stamp: string; bytes: Uint8Array }>;
+  writeScreens(
+    slug: string,
+    expectStamp: string,
+    mutate: (raw: JsonValue | undefined) => JsonValue[],
+    hooks?: WriteHooks,
+    viewports?: (raw: JsonValue | undefined) => JsonValue[] | null,
+  ): Promise<{ stamp: string; bytes: Uint8Array }>;
   /** Move comments between screens under the store lock (Phase 2 §6.2); `bytes` is the design.json mirror written, or null when it was skipped. */
   moveComments(slug: string, moves: { from: string; to: string; ids?: string[] }[], hooks?: WriteHooks): Promise<{ moved: { id: string; from: string; to: string }[]; bytes: Uint8Array | null }>;
   /** WP3 registers one hook that writes `.chamber/RULES.md`. A failing hook is logged, never undoes the create. */
@@ -152,8 +162,12 @@ export type DesignStore = {
 
 // ---- WP1: change hub (§9.4) ----
 
-/** What a module hands the hub; the hub adds `seq`. */
-export type ChangeEmit = { slug: string | null; kind: ChangeKind; files?: string[]; origin?: 'user'; system?: string; systemChange?: SystemChangeKind };
+/**
+ * What a module hands the hub; the hub adds `seq`. `writer` and `sha` travel on a board patch's `files` event
+ * (whiteboard AD-7, AD-9): the surface that wrote board.json and the sha256 it wrote. The hub keeps them only when they
+ * match `BOARD_WRITER_ID_PATTERN` and `SHA256_PATTERN`.
+ */
+export type ChangeEmit = { slug: string | null; kind: ChangeKind; files?: string[]; origin?: 'user'; writer?: string; sha?: string; system?: string; systemChange?: SystemChangeKind; dataChange?: DataChangeReason };
 
 export type ChangeHub = {
   /** Same as `ServiceContext.epoch`. */
@@ -241,7 +255,24 @@ export type HostCalls = {
    * `TOO_MANY_MARKS`; `unavailable` and `refused` as for `setInstructions`. Never throws.
    */
   setMark(target: SessionMarkTarget, mark: ServiceMark | null): Promise<SetMarkResult>;
+  // The refresh chat (phase-5-data-plan.md §4.4, §5.3). This is the only way to the host's `sessions.*` calls: never
+  // throws, never logs the text, the session id or the token.
+  /** Start a chat in `directory` with `prompt` as its first message; `agent` null leaves the host's default. */
+  startSession(input: { prompt: string; directory: string; title: string; agent: string | null }): Promise<StartSessionResult>;
+  /** Send to a chat. The caller has checked it is `idle`: sending to a waiting chat closes the question it asked. */
+  sendToSession(sessionId: string, prompt: string): Promise<'sent' | HostSessionProblem>;
+  sessionStatus(sessionId: string): Promise<'idle' | 'busy' | 'waiting' | HostSessionProblem>;
+  /** Stop the running turn. `not-running`: there was none. A stopped turn sends no `turn-finished`. */
+  stopSession(sessionId: string): Promise<'stopped' | 'not-running' | HostSessionProblem>;
 };
+
+/**
+ * Why a session call didn't work. `gone`: OpenChamber says there is no such chat (the only answer that allows a new
+ * one). `limited`: past the host's 60 messages an hour. `refused`: the host said no. `no-answer`: the call went out and
+ * nothing came back in time, so it may have worked: never repeat it. `unavailable`: no call was made.
+ */
+export type HostSessionProblem = 'gone' | 'limited' | 'refused' | 'no-answer' | 'unavailable';
+export type StartSessionResult = { code: 'started'; sessionId: string } | { code: Exclude<HostSessionProblem, 'gone'> };
 
 /** The one `ServiceMarkTarget` shape Design Chamber uses: a chat's row. */
 export type SessionMarkTarget = Extract<ServiceMarkTarget, { sessionId: string }>;
@@ -311,6 +342,8 @@ export type ServiceContext = {
   activity: ActivityTracker;
   /** Shared by the watcher (echo filter) and the edit service (records its writes); one registry per process. */
   selfWrites: SelfWrites;
+  /** Keeps the user's edits while the agent's turn runs (guard/guard.ts). Set by `composeService`; without one nothing is held. */
+  guard?: Guard;
   /** Quiet mode for the resident service; `routes/changes.ts` touches it. */
   pace: Pace;
   /** Register teardown (watchers, timers, child processes); run on shutdown in reverse order. */

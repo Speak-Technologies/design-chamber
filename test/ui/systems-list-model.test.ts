@@ -205,8 +205,8 @@ test('the delete confirm says it goes to the trash and what the designs using it
 
 test('the row menu: Make default for a ready system, why it is off for a draft, Remove as default for the default, only Reveal and Delete when unreadable', () => {
   const entries = (menu: ReturnType<typeof systemMenu>): string[] => menu.map((entry) => ('separator' in entry ? '-' : entry.id));
-  assert.deepEqual(entries(systemMenu({ status: 'ready', isDefault: false, unreadable: null })), ['open', 'make-default', 'reveal', 'rename', '-', 'delete']);
-  assert.deepEqual(entries(systemMenu({ status: 'ready', isDefault: true, unreadable: null })), ['open', 'remove-default', 'reveal', 'rename', '-', 'delete']);
+  assert.deepEqual(entries(systemMenu({ status: 'ready', isDefault: false, unreadable: null })), ['open', 'chat', 'make-default', 'reveal', 'rename', '-', 'delete']);
+  assert.deepEqual(entries(systemMenu({ status: 'ready', isDefault: true, unreadable: null })), ['open', 'chat', 'remove-default', 'reveal', 'rename', '-', 'delete']);
   const draft = systemMenu({ status: 'draft', isDefault: false, unreadable: null }).find((entry) => 'id' in entry && entry.id === 'make-default');
   assert.ok(draft && 'id' in draft && draft.disabled === true && draft.reason === 'Mark it ready first.');
   assert.deepEqual(entries(systemMenu({ status: 'draft', isDefault: false, unreadable: 'x' })), ['reveal', '-', 'delete']);

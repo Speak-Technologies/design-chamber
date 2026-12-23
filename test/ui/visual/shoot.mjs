@@ -28,6 +28,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { guestFramePolicy } from '@openchamber/sdk';
 import { build } from 'esbuild';
 
 import { parseSystemQuestions } from '../../../src/shared/agent/system-questions.ts';
@@ -150,7 +151,13 @@ const server = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
-  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);
+  // ?frames=no-blob: the frame's own page forbids `blob:` and `data:` child frames, as the Android app's WebView does in
+  // effect (issue #54): such a frame fires `load` and never runs its script. A srcdoc frame is not a `frame-src` matter.
+  const noBlob = url.pathname === '/panel/index.html' && url.searchParams.get('frames') === 'no-blob';
+  // DC_GUEST_CSP=1: the panel's document gets the policy OpenChamber gives a guest frame, which every design frame inside inherits (plus the live proxy, which stands for the host bridge).
+  const policy = process.env.DC_GUEST_CSP === '1' && url.pathname === '/panel/index.html' ? { 'content-security-policy': guestFramePolicy(`${base}/live/`) } : {};
+  const csp = noBlob ? { 'content-security-policy': "frame-src 'self'" } : policy;
+  response.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store', ...csp }).end(body);
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -162,7 +169,7 @@ const profile = path.join(tmpdir(), `dc-visual-${process.pid}`);
 // `<profile>/DevToolsActivePort`, first line. A stale file from an earlier run that had this pid is removed first.
 const portFile = path.join(profile, 'DevToolsActivePort');
 rmSync(portFile, { force: true });
-const chrome = spawn(chromePath, [`--remote-debugging-port=0`, `--user-data-dir=${profile}`, '--headless=new', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--force-color-profile=srgb', '--disable-extensions', 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(chromePath, [`--remote-debugging-port=0`, `--user-data-dir=${profile}`, '--headless=new', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars', '--force-color-profile=srgb', '--disable-lcd-text', '--disable-extensions', 'about:blank'], { stdio: 'ignore' });
 // However the run ends (a crash while Chrome starts, Ctrl+C, the normal path), the browser must not outlive it: a headless Chrome
 // left running keeps this process's event loop alive (the child handle) and leaks a browser per run.
 process.on('exit', () => chrome.kill('SIGKILL'));
@@ -271,8 +278,16 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await sleep(ms);
     },
     async waitFor(code, what, timeout) {
-      return until(() => guest(code).catch(() => null), what ?? code, timeout);
+      const value = await until(() => guest(code).catch(() => null), what ?? code, timeout);
+      await api.landed();
+      return value;
     },
+    /**
+     * Wait (a second at most) for the interface's opening and closing motion to end (components/motion.ts): what a
+     * scenario measures or looks for next is then what is there to stay, without the inert copy of what just closed.
+     */
+    landed: () =>
+      until(() => guest('return !doc.querySelector("[data-dc-ghost], [data-dc-motion]")').catch(() => null), 'the motion to end', 1000).catch(() => undefined),
     /**
      * Do `action`, then wait up to `wait` ms for `condition` (an async boolean) to hold; do it again, up to `attempts` times.
      * For synthesized input a loaded browser drops or lands on a node that was just replaced (headless Chrome loses a key or a
@@ -288,10 +303,28 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
     async move(x, y) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
     },
+    /** Press at one point, move there in `steps`, let go: a drag the page sees as pointer events (a resize handle). */
+    async drag(x0, y0, x1, y1, { steps = 6, shift = false } = {}) {
+      const modifiers = shift ? 8 : 0;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0 });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: x0, y: y0, button: 'left', buttons: 1, clickCount: 1, modifiers });
+      for (let step = 1; step <= steps; step += 1) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0 + ((x1 - x0) * step) / steps, y: y0 + ((y1 - y0) * step) / steps, button: 'left', buttons: 1, modifiers });
+        await sleep(30);
+      }
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: x1, y: y1, button: 'left', buttons: 0, clickCount: 1, modifiers });
+      await sleep(120);
+    },
     async clickAt(x, y) {
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       await mouse('mousePressed', x, y);
       await mouse('mouseReleased', x, y);
+    },
+    /** A finger: a real touch start and end at one point (touch emulation is on for a coarse `device`), as a phone sends it. */
+    async tap(x, y) {
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, radiusX: 4, radiusY: 4, force: 1, id: 1 }] });
+      await sleep(40);
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     },
     async click(selector, opts = {}) {
       let r = await until(() => rect(selector, opts.nth ?? 0, opts.text ?? null), `element ${selector}${opts.text ? ` "${opts.text}"` : ''}`);
@@ -310,6 +343,7 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await api.dismissToastsAt(x, y);
       await api.clickAt(x, y);
       await sleep(opts.wait ?? 120);
+      await api.landed();
     },
     /** The mock host's toasts sit over the frame's bottom right for 4 s; one left over from the last step must not swallow a click or sit in a picture. Harness only: the product keeps its toasts. */
     dismissToasts: () => host(`document.getElementById('toasts')?.replaceChildren()`),
@@ -321,19 +355,27 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
       await api.move(r.x + r.w / 2, r.y + r.h / 2);
       await sleep(120);
     },
+    /** The ask box is shut until asked for: press this view's Ask button (the toolbar's, the header's or the small one), unless it is open already. */
+    async openAsk() {
+      if (await guest('return [...doc.querySelectorAll(".dc-ask:not([data-dc-ghost])")].some((n) => !n.hidden)')) return;
+      const button = await until(() => guest('return [".dc-wb-ask", ".dc-syspg-askbtn", ".dc-ask-launch"].find((s) => [...doc.querySelectorAll(s)].some((n) => n.getClientRects().length > 0)) ?? null'), 'an Ask button');
+      await api.click(button);
+      await until(() => guest('return doc.activeElement?.classList.contains("dc-ask-input") || doc.querySelector(".dc-ask-input")?.disabled === true'), 'the ask box to open');
+    },
     async type(selector, text) {
       await guest(`const el = doc.querySelector(${JSON.stringify(selector)}); el.focus(); if (el.select) el.select();`);
       await send('Input.insertText', { text });
       await sleep(80);
     },
     // Headless Chrome drops guest focus after a synthesized key, so a keyboard test names the element to refocus first.
-    async key(key, { code = key, shift = false, ctrl = false, focus = null } = {}) {
+    async key(key, { code = key, shift = false, ctrl = false, alt = false, focus = null } = {}) {
       if (focus) await guest(`doc.querySelector(${JSON.stringify(focus)}).focus()`);
-      const modifiers = (shift ? 8 : 0) | (ctrl ? 2 : 0);
+      const modifiers = (shift ? 8 : 0) | (ctrl ? 2 : 0) | (alt ? 1 : 0);
       const text = key.length === 1 ? key : undefined;
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, modifiers, text, windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : { Escape: 27, Enter: 13, ArrowRight: 39, ArrowLeft: 37, ArrowDown: 40, ArrowUp: 38, Tab: 9, PageUp: 33, PageDown: 34, End: 35, Home: 36 }[key] });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, modifiers });
       await sleep(80);
+      await api.landed();
     },
     async wheel(x, y, deltaX, deltaY, { ctrl = false } = {}) {
       await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX, deltaY, modifiers: ctrl ? 2 : 0 });
@@ -344,6 +386,8 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
     clearRoutes: () => host('window.frames[0].__dcFake.clearRoutes()'),
     /** How many requests a route has had since the page opened. */
     routeHits: (key) => host(`window.frames[0].__dcFake.routeHits(${JSON.stringify(key)})`),
+    /** The parsed body of a route's latest request (or null). */
+    routeLastBody: (key) => host(`window.frames[0].__dcFake.routeLastBody(${JSON.stringify(key)})`),
     /** A block frame's new call (or `null`), as the host sends it. */
     setBlock: (call) => host(`window.__host.setBlock(${JSON.stringify(call)})`),
     async shot(name) {
@@ -361,7 +405,10 @@ const openPage = async ({ width, height, surface, theme, label, query = '', rout
   };
   openPages.add(api);
   const mounted = mount ?? (surface === 'status' || surface === 'block' ? '#root' : '.dc-app');
-  await api.waitFor(`return !!doc.querySelector(${JSON.stringify(mounted)})`, 'the app to mount');
+  // A status or block frame's `#root` is in its HTML before its script has run: wait for the fake the script installs
+  // too, or a scenario's first `host` call can fail without a word.
+  const scripted = mount === null && (surface === 'status' || surface === 'block') ? '!!win.__dcFake && ' : '';
+  await api.waitFor(`return ${scripted}!!doc.querySelector(${JSON.stringify(mounted)})`, 'the app to mount');
   return api;
 };
 
@@ -389,6 +436,8 @@ const wallReady = (p, n = 1) =>
     console.log('  state:', await p.guest('return JSON.stringify({ title: doc.querySelector(".dc-title-text, .dc-title-input")?.textContent || doc.querySelector(".dc-title-input")?.value, app: doc.querySelector(".dc-app")?.innerHTML.slice(0, 300), sheets: [...doc.querySelectorAll(".dc-sheet")].map((n) => n.dataset.variant + ":" + n.querySelector(".dc-sheet-title")?.textContent), active: doc.activeElement?.outerHTML.slice(0, 120), boards: [...doc.querySelectorAll(".dc-board")].map((b) => b.dataset.state) })'));
     throw error;
   });
+// The UI writes curly apostrophes; a scenario compares against the straight ones it is easier to type.
+const straight = (value) => (typeof value === 'string' ? value.replace(/[\u2018\u2019]/g, "'") : value);
 const menuItem = (p, text) => p.click('.dc-popup [role="menuitem"]', { text });
 const scaleLabel = (p) => p.guest('return doc.querySelector(".dc-zoom-label")?.textContent?.trim() ?? null');
 
@@ -402,14 +451,25 @@ const railScenario = async (width, theme) => {
   check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth'), `${tag}: no horizontal overflow in the list`);
   await p.shot(`${tag}-1-list`);
 
-  const selectedTab = () => p.guest('return doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id ?? null');
+  // The Type select lives in Filters on the rail (Phase 4 V1).
+  const selectedType = () => p.guest('return doc.querySelector(".dc-type-select button")?.getAttribute("aria-label") ?? null');
   const rowCount = () => p.guest('return doc.querySelectorAll(".dc-row[data-slug]").length');
+  const pickType = async (text) => {
+    await p.click('.dc-type-select button');
+    await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the type options');
+    await p.click('.oc-sdk-popup [role=option]', { text });
+    await p.settle(250);
+  };
   const allRows = await rowCount();
-  await p.click('.dc-tabs [role=tab]', { text: 'Canvases' });
-  await checkSoon(async () => (await selectedTab()) === 'canvas', `${tag}: clicking Canvases selects it`);
+  await p.click('.dc-filters-btn');
+  await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
+  await pickType('Canvases');
+  await checkSoon(async () => (await selectedType()) === 'Type: Canvases', `${tag}: choosing Canvases selects it`);
   await checkSoon(() => p.guest('return [...doc.querySelectorAll(".dc-row[data-slug]")].every((n) => n.querySelector(".dc-row-meta")?.textContent.startsWith("Canvas"))'), `${tag}: Canvases lists only canvases`);
-  await p.click('.dc-tabs [role=tab]', { text: 'All' });
-  await checkSoon(async () => (await selectedTab()) === 'all' && (await rowCount()) === allRows, `${tag}: clicking All goes back to all designs`);
+  await pickType('All types');
+  await checkSoon(async () => (await selectedType()) === 'Type: All types' && (await rowCount()) === allRows, `${tag}: All types goes back to all designs`);
+  await p.click('.dc-filters-btn');
+  await p.settle(200);
 
   await p.hover('.dc-row[data-slug="coffee-subscription"]');
   await p.click('.dc-row[data-slug="coffee-subscription"] .dc-iconbtn');
@@ -515,7 +575,7 @@ const pageScenario = async (width, theme) => {
   await p.shot(`${tag}-4-composer`);
   await p.key('Enter', { ctrl: true });
   await p.waitFor('return !doc.querySelector(".dc-composer")', 'composer to close');
-  await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-board[data-board=\\"home@laptop\\"] .dc-pin:not(.dc-temp-pin)").length')) >= 3, `${tag}: the new comment appears as a pin`);
+  await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-board-pins[data-board=\\"home@laptop\\"] .dc-pin:not(.dc-temp-pin)").length')) >= 3, `${tag}: the new comment appears as a pin`);
   await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
   await p.settle(400);
   await p.shot(`${tag}-5-pins`);
@@ -524,7 +584,7 @@ const pageScenario = async (width, theme) => {
   await p.guest('doc.querySelector(".dc-wall").focus()');
   for (let i = 0; i < 6; i += 1) await p.key('-', { focus: '.dc-wall' });
   await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-pin-cluster").length')) > 0, `${tag}: overlapping pins fold into a count when zoomed far out`);
-  check(await p.guest('const pins = [...doc.querySelectorAll(".dc-board-overlay[data-pins=shown] .dc-pin")].filter((n) => !n.hidden).map((n) => n.getBoundingClientRect()); return pins.every((a, i) => pins.every((b, j) => i === j || Math.hypot(a.x - b.x, a.y - b.y) >= Math.min(a.width, b.width) - 1))'), `${tag}: no two visible pins overlap`);
+  check(await p.guest('const pins = [...doc.querySelectorAll("[data-pins=shown] .dc-pin")].filter((n) => !n.hidden).map((n) => n.getBoundingClientRect()); return pins.every((a, i) => pins.every((b, j) => i === j || Math.hypot(a.x - b.x, a.y - b.y) >= Math.min(a.width, b.width) - 1))'), `${tag}: no two visible pins overlap`);
   await p.shot(`${tag}-5b-pins-clustered`);
   const zoomedOut = await scaleLabel(p);
   await p.click('.dc-pin-cluster');
@@ -532,7 +592,7 @@ const pageScenario = async (width, theme) => {
   await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
 
   // thread popover
-  await p.click('.dc-board[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin)');
+  await p.click('.dc-board-pins[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin)');
   await p.waitFor('return !!doc.querySelector(".dc-thread")', 'the thread popover');
   await p.shot(`${tag}-6-thread`);
   await p.key('Escape');
@@ -680,7 +740,7 @@ const PHONE = { width: 390, height: 844, device: { formFactor: 'phone', pointer:
 
 // What the scenario modules (test/ui/visual/scenarios) use.
 // `debugPort`: a scenario that must look inside a sandboxed frame (its own process) attaches to that frame's DevTools target.
-const helpers = { PHONE, openPage, check, checkSoon, listReady, thumbsReady, wallReady, menuItem, scaleLabel, sleep, outDir, root, debugPort };
+const helpers = { PHONE, straight, openPage, check, checkSoon, listReady, thumbsReady, wallReady, menuItem, scaleLabel, sleep, outDir, root, debugPort };
 
 const plan = [];
 for (const theme of ['dark', 'light']) {

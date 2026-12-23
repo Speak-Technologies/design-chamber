@@ -1,8 +1,9 @@
-// Phase 1 feature mount (seam S9): the docked ask bar. It fills the bottom dock (S3), listens to
+// Phase 1 feature mount (seam S9): the ask bar and the button that opens it. It fills the bottom dock (S3), listens to
 // the wall's element selection (S4) for the chip, and sends through `flows.ask`.
 
 import { createAskBar, type AskBarHandle } from '../components/ask-bar.ts';
 import { flows, guestHost } from '../guest.ts';
+import { drawingSeamFor } from './drawing-seam.ts';
 import type { FeatureMount } from './view-context.ts';
 import type { WallHandle } from './wall.ts';
 
@@ -11,10 +12,18 @@ const bars = new WeakMap<WallHandle, AskBarHandle>();
 export const askBarFor = (wall: WallHandle): AskBarHandle | undefined => bars.get(wall);
 
 export const mount: FeatureMount = (ctx) => {
+  // A canvas with its bottom row has Ask there (feature-draw.ts, mounted later); a page and a phone keep the small button.
+  const inRow = !ctx.isPage && ctx.wall.notes?.editable === true;
+  const drawings = () => drawingSeamFor(ctx.wall);
   const bar = createAskBar({
     surface: ctx.surface,
-    onSend: async (text, selection) => (await flows.ask(ctx.slug, { text, element: selection?.element ?? null })).outcome,
-    onChipRemoved: () => ctx.wall.clearSelection(),
+    onSend: async (text, selection) => (await flows.ask(ctx.slug, { text, element: selection?.element ?? null, drawings: drawings()?.picked() ?? [] })).outcome,
+    onChipRemoved: () => {
+      ctx.wall.clearSelection();
+      drawings()?.clear();
+    },
+    launcher: !inRow,
+    ...(inRow ? { button: () => drawings()?.askButton() ?? null, onState: (state) => drawings()?.askChanged(state) } : {}),
     onLeave: () => ctx.wall.focus(),
   });
 
@@ -31,6 +40,14 @@ export const mount: FeatureMount = (ctx) => {
       ctx.wall.clearSelection();
     }
   };
+
+  // One filled primary on screen: while Tweaks (Save) or Properties (Apply) is open, Send takes the outline look. Decided
+  // here alone: two panels each setting it would undo one another.
+  const syncQuiet = (): void => {
+    const open = ctx.drawers.active();
+    bar.setQuiet(open === 'tweaks' || open === 'properties');
+  };
+  const offDrawers = ctx.drawers.onChange(syncQuiet);
 
   const offSelection = ctx.wall.onSelection((event) => {
     if (event.type === 'selected') bar.setSelection(event.selection);
@@ -55,6 +72,8 @@ export const mount: FeatureMount = (ctx) => {
   const offViewing = ctx.onViewing(syncViewing);
   syncLink();
   syncViewing();
+  syncQuiet();
+  if (bar.launcher) ctx.slots.bottomDock.append(bar.launcher);
   ctx.slots.bottomDock.append(bar.el);
   bars.set(ctx.wall, bar);
 
@@ -65,6 +84,7 @@ export const mount: FeatureMount = (ctx) => {
     offDetail();
     offSession();
     offViewing();
+    offDrawers();
     bar.dispose();
   };
 };

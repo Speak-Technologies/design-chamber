@@ -10,7 +10,8 @@
 // accepts only messages from `window.parent` that pass `parsePageMessage` with its own
 // artboard id and nonce. Phase 3 (§9): present mode is Play plus the present keys, the `activity`
 // and `swipe` reports, and in every mode a bare `drag-files` notice; the rules are pure, in
-// `present.ts`.
+// `present.ts`. Phase 4 Data (AD-D18): a click on an embedded part in Play or Present asks the page to open
+// its data page (`open-part`, the ref only, throttled; rules in `parts.ts`).
 
 import {
   BRIDGE_PROTOCOL_VERSION,
@@ -24,16 +25,20 @@ import {
   type PresentKeys,
   type TokenVar,
 } from '../../shared/bridge-protocol.ts';
-import { BRIDGE_SIZE_THROTTLE_MS, BRIDGE_TITLE_MAX, PRESENT_ACTIVITY_THROTTLE_MS } from '../../shared/limits.ts';
+import { BRIDGE_COORD_MAX, BRIDGE_SIZE_THROTTLE_MS, BRIDGE_TITLE_MAX, PRESENT_ACTIVITY_THROTTLE_MS } from '../../shared/limits.ts';
 import { isBoardEntryKey } from '../../shared/system-board.ts';
 import type { Rect } from '../../shared/types.ts';
 import { elementText, openingTag, resolveAnchor } from './anchor.ts';
-import { editProbeOf } from './edit-probe.ts';
+import { editProbeOf, elementTargetOf } from './edit-probe.ts';
+import { createStylePreview, inspectReportOf, type InspectEnv, type SheetRule } from './inspect.ts';
+import { paintEnvOf } from './inspect-dom.ts';
 import { readInit } from './init.ts';
 import { classifyGoto, classifyLink, type LinkAction } from './links.ts';
+import { PART_OPEN_INTERVAL_MS, routeClick } from './parts.ts';
 import { createDigitWatch, createThrottle, dragHasFiles, keyDecision, presentTouchMove, scrollsSideways, swipeOf, type PresentTouch, type TouchPoint } from './present.ts';
 import { buildSelector, tagNameOf } from './selector.ts';
 import { installStorage } from './storage-shim.ts';
+import { createVideoControls } from './video-controls.ts';
 
 type FrameMessageBody = FrameToPageMessage extends infer M ? (M extends unknown ? Omit<M, 'dc' | 'artboardId' | 'nonce'> : never) : never;
 
@@ -96,6 +101,10 @@ const start = (init: BridgeInit): void => {
 
   if (!framed) return;
 
+  // ---- Videos: the player's controls while the frame plays, never in Edit and never in the file ----
+  const videoControls = createVideoControls(document);
+  videoControls.set(mode !== 'edit');
+
   const docSize = (): { docWidth: number; docHeight: number } => {
     const root = document.documentElement;
     const body = document.body;
@@ -123,18 +132,30 @@ const start = (init: BridgeInit): void => {
     return value !== null && isBoardEntryKey(value) ? value : null;
   };
 
+  /** The parent's box, for the gaps shown while Alt is held. `<body>` and `<html>` are no useful container; a box too big for the page to accept is left out, so the rest of the hit still arrives. */
+  const containerOf = (element: Element): Rect | null => {
+    const parent = element.parentElement;
+    if (!parent || parent === document.body || parent === document.documentElement) return null;
+    const box = docRect(parent);
+    return [box.x, box.y, box.w, box.h].every((n) => Number.isFinite(n) && Math.abs(n) <= BRIDGE_COORD_MAX) ? box : null;
+  };
+
   const describe = (element: Element): HitElement => ({
     entry: entryOf(element),
     selector: buildSelector(element, document),
     text: elementText(element),
-    html: openingTag(element),
+    // Saved with a comment and sent to the chat agent: what the design wrote, not the controls we lend a video.
+    html: openingTag(element, videoControls.added(element) ? 'controls' : null),
     rect: docRect(element),
+    container: containerOf(element),
     tag: tagNameOf(element).slice(0, 64) || 'element',
   });
 
   // ---- Highlight overlay (drawn in document coordinates, never intercepts input) ----
   let overlay: HTMLDivElement | null = null;
+  let highlighted: string | null = null;
   const highlight = (selector: string | null): void => {
+    highlighted = selector;
     let target: Element | null = null;
     if (selector) {
       try {
@@ -161,6 +182,70 @@ const start = (init: BridgeInit): void => {
     );
     if (!overlay.isConnected) document.documentElement.append(overlay);
   };
+  // The box is in px: a narrower frame moves what it marks, and a stale box would make the page scroll sideways.
+  window.addEventListener('resize', () => {
+    if (overlay) highlight(highlighted);
+  });
+
+  // ---- Properties panel: inspect and the live preview (AD-H3, AD-H4) ----
+  const preview = createStylePreview();
+  const hasInlineStyle = (element: Element): element is Element & ElementCSSInlineStyle =>
+    'style' in element && typeof (element as Partial<ElementCSSInlineStyle>).style?.setProperty === 'function';
+
+  /** Every style rule of the frame's sheets in order, out of grouping rules; a sheet that can't be read is skipped. */
+  function* sheetRules(): Generator<SheetRule> {
+    const walk = function* (list: CSSRuleList, src: string | null): Generator<SheetRule> {
+      for (let at = 0; at < list.length; at += 1) {
+        const rule = list[at];
+        if (rule instanceof CSSStyleRule) yield { selectorText: rule.selectorText, cssText: rule.style.cssText, src };
+        else if (rule instanceof CSSGroupingRule) yield* walk(rule.cssRules, src);
+      }
+    };
+    for (let at = 0; at < document.styleSheets.length; at += 1) {
+      const sheet = document.styleSheets[at];
+      if (!sheet) continue;
+      const owner = sheet.ownerNode;
+      const src = owner instanceof Element ? owner.getAttribute('data-dc-src') : null;
+      let list: CSSRuleList;
+      try {
+        list = sheet.cssRules;
+      } catch {
+        continue;
+      }
+      yield* walk(list, src);
+    }
+  }
+
+  const sourceKind = (url: string): 'file' | 'data' | 'remote' | 'none' =>
+    url === '' ? 'none' : /^data:/i.test(url) ? 'data' : /^(?:https?:)?\/\//i.test(url) ? 'remote' : 'file';
+
+  const inspectEnv: InspectEnv<Element> = {
+    computed: (element, prop) => getComputedStyle(element).getPropertyValue(prop),
+    parentDisplay: (element) => (element.parentElement ? getComputedStyle(element.parentElement).display : ''),
+    rules: sheetRules,
+    matches: (element, selector) => {
+      try {
+        return element.matches(selector);
+      } catch {
+        return false;
+      }
+    },
+    count: (selector) => {
+      try {
+        return document.querySelectorAll(selector).length;
+      } catch {
+        return 0;
+      }
+    },
+    media: (element) => {
+      if (element instanceof HTMLImageElement) return { tag: 'img', source: sourceKind(element.currentSrc), width: element.naturalWidth, height: element.naturalHeight };
+      if (element instanceof HTMLVideoElement) return { tag: 'video', source: sourceKind(element.currentSrc), width: element.videoWidth, height: element.videoHeight };
+      return null;
+    },
+    parent: (element) => element.parentElement,
+    rect: docRect,
+    ...paintEnvOf(document),
+  };
 
   // ---- Page → frame ----
   const handle = (message: PageToFrameMessage): void => {
@@ -171,6 +256,7 @@ const start = (init: BridgeInit): void => {
       case 'set-mode':
         mode = message.mode;
         keys = message.mode === 'present' ? message.keys : undefined;
+        videoControls.set(mode !== 'edit');
         return;
       case 'hit-test': {
         const element = usableAt(message.x, message.y);
@@ -181,7 +267,9 @@ const start = (init: BridgeInit): void => {
         const element = usableAt(message.x, message.y);
         const counts = element ? editProbeOf(element, document) : null;
         const probe = element && counts ? { ...counts, dir: getComputedStyle(element).direction === 'rtl' ? ('rtl' as const) : ('ltr' as const), rect: docRect(element) } : null;
-        post({ type: 'edit-probe-result', x: message.x, y: message.y, probe });
+        // Phase 4 AD-H1: the element's path for style and element edits, beside a probe only.
+        const target = element && probe ? elementTargetOf(element) : null;
+        post({ type: 'edit-probe-result', x: message.x, y: message.y, probe, ...(target ? { target } : {}) });
         return;
       }
       case 'set-tokens':
@@ -206,6 +294,18 @@ const start = (init: BridgeInit): void => {
         return;
       case 'highlight':
         highlight(message.selector);
+        return;
+      // Phase 4 (library and canvas AD-H3, AD-H4): the selected element's report, and its live preview.
+      case 'inspect': {
+        const element = usableAt(message.x, message.y);
+        preview.select(element && hasInlineStyle(element) ? element : null);
+        const report = element ? inspectReportOf(element, inspectEnv, element.getAttribute('style') ?? '') : null;
+        post({ type: 'inspect-result', x: message.x, y: message.y, report });
+        return;
+      }
+      case 'preview-style':
+        if ('clear' in message) preview.clear();
+        else preview.show(message.decls);
         return;
     }
   };
@@ -300,13 +400,19 @@ const start = (init: BridgeInit): void => {
     }
   };
 
+  const partAllowed = createThrottle(PART_OPEN_INTERVAL_MS, () => Date.now());
   document.addEventListener(
     'click',
     (event) => {
       const origin = event.target instanceof Element ? event.target : null;
-      const target = origin?.closest('a[href], area[href], [data-dc-goto]') ?? null;
-      if (!target) return;
+      const route = routeClick(origin, mode, partAllowed);
+      if (route.kind === 'none') return;
       event.preventDefault();
+      if (route.kind === 'part') {
+        if (route.action === 'send') post({ type: 'open-part', ref: route.ref });
+        return;
+      }
+      const target = route.target;
       const goto = target.getAttribute('data-dc-goto');
       if (goto !== null) {
         act(classifyGoto(goto));

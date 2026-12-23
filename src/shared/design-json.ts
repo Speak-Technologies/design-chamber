@@ -7,6 +7,7 @@
 // whatever the agent wrote (even fields this version cannot read) survives a service write.
 
 import {
+  AGENT_NOTES_MAX,
   ANCHOR_HTML_MAX,
   ANCHOR_SELECTOR_MAX,
   ANCHOR_TEXT_MAX,
@@ -23,6 +24,7 @@ import {
   FOLDER_NAME_MAX,
   FOLDER_REQUEST_NAMES_MAX,
   PRESET_ID_PATTERN,
+  NOTE_TEXT_MAX,
   PROJECT_DIRECTORY_MAX,
   ROW_COLUMNS_MAX,
   ROW_SCREENS_MAX,
@@ -30,8 +32,10 @@ import {
   SCREEN_DESCRIPTION_MAX,
   SCREEN_ID_PATTERN,
   SCREENS_MAX,
+  SECTION_TITLE_MAX,
   SESSION_ID_MAX,
   STATE_JSON_VERSION,
+  STICKY_TEXT_MAX,
   TITLE_MAX,
   TWEAK_CHOICE_LABEL_MAX,
   TWEAK_CHOICE_VALUE_PATTERN,
@@ -51,10 +55,15 @@ import {
   VIEWPORT_WIDTH_MAX,
   VIEWPORT_WIDTH_MIN,
   VIEWPORTS_MAX,
+  WALL_NAME_MAX,
+  WALLS_MAX,
+  WORLD_HALF,
 } from './limits.ts';
 import { isBalancedQuotes } from './tokens-css.ts';
 import type {
+  AgentNote,
   AgentOwnedField,
+  AgentWall,
   Comment,
   CommentAnchor,
   CommentStatus,
@@ -69,17 +78,22 @@ import type {
   IsoDate,
   JsonObject,
   JsonValue,
+  NoteSize,
+  PaperOrientation,
+  PaperSize,
   Rect,
   RelPoint,
   RowProblem,
   Screen,
   ServiceOwnedField,
   ServiceState,
+  StickyColor,
   SystemChoiceProblem,
   Tweak,
   TweakChoice,
   TweakNumber,
   Viewport,
+  ViewportKind,
 } from './types.ts';
 
 export const DESIGN_SCHEMA = 'design-chamber/design@1';
@@ -97,12 +111,16 @@ export const defaultViewports = (kind: DesignKind): Viewport[] =>
 export const SERVICE_OWNED_FIELDS: readonly ServiceOwnedField[] = [
   'version', 'kind', 'created', 'brief', 'sessionId', 'projectDirectory', 'preset', 'entry', 'comments',
 ];
-export const AGENT_OWNED_FIELDS: readonly AgentOwnedField[] = ['title', 'updated', 'viewports', 'screens', 'designSystem', 'tweaks', 'systemChoice', 'folderRequest'];
+export const AGENT_OWNED_FIELDS: readonly AgentOwnedField[] = ['title', 'updated', 'viewports', 'screens', 'designSystem', 'tweaks', 'systemChoice', 'folderRequest', 'walls', 'notes'];
 
-/** Canonical key order for files the service creates. `systemChoice` (Phase 2.5 §2.7) follows `tweaks`; `folderRequest` (Phase 2.6 AD-16) follows it. */
+/**
+ * Canonical key order for files the service creates. `systemChoice` (Phase 2.5 §2.7) follows `tweaks`; `folderRequest`
+ * (Phase 2.6 AD-16) follows it; `walls` and `notes` (Phase 4 AD-C4, AD-C6) follow that. The service never creates the
+ * last four, so a new design's bytes are unchanged.
+ */
 const CANONICAL_ORDER: readonly (keyof DesignJson)[] = [
   'version', 'kind', 'title', 'created', 'updated', 'brief', 'sessionId', 'projectDirectory', 'preset', 'entry',
-  'viewports', 'screens', 'designSystem', 'tweaks', 'systemChoice', 'folderRequest', 'comments',
+  'viewports', 'screens', 'designSystem', 'tweaks', 'systemChoice', 'folderRequest', 'walls', 'notes', 'comments',
 ];
 const KNOWN_FIELDS: ReadonlySet<string> = new Set<string>(CANONICAL_ORDER);
 const COMMENT_STATUSES: readonly CommentStatus[] = ['open', 'sent', 'resolved'];
@@ -211,7 +229,38 @@ const parseViewport = (value: unknown, index: number, warnings: Warnings): Viewp
     if (has(value, 'label')) warnings.add('invalid-viewport-label', `${field}.label`, `Viewport "${id}" has an unusable label; its id is shown instead.`);
     label = id;
   }
-  return { id, label, width: value.width, height: value.height };
+  const viewport: Viewport = { id, label, width: value.width, height: value.height };
+  readViewportKind(value, viewport, field, warnings);
+  return viewport;
+};
+
+const VIEWPORT_KINDS: readonly ViewportKind[] = ['fixed', 'responsive', 'print'];
+const PAPER_SIZES: readonly PaperSize[] = ['letter', 'a4'];
+const PAPER_ORIENTATIONS: readonly PaperOrientation[] = ['portrait', 'landscape'];
+
+/**
+ * Phase 4 sizes (library and canvas AD-C7): `kind`, and for a print size `paper` and
+ * `orientation`. Each key is set only when the agent wrote a usable value, so a viewport without
+ * them reads exactly as before. A bad value is dropped with a warning and the size stays fixed.
+ */
+const readViewportKind = (value: Rec, viewport: Viewport, field: string, warnings: Warnings): void => {
+  const { id } = viewport;
+  if (has(value, 'kind')) {
+    const kind = VIEWPORT_KINDS.find((one) => one === value.kind);
+    if (kind === undefined) warnings.add('invalid-viewport-kind', `${field}.kind`, `Viewport "${id}" has a kind Design Chamber can't read (fixed, responsive or print), so it shows as a fixed size.`);
+    else viewport.kind = kind;
+  }
+  const print = viewport.kind === 'print';
+  if (has(value, 'paper')) {
+    const paper = PAPER_SIZES.find((one) => one === value.paper);
+    if (!print || paper === undefined) warnings.add('invalid-viewport-paper', `${field}.paper`, `Viewport "${id}" has a paper size that is ignored: it needs kind "print" and letter or a4.`);
+    else viewport.paper = paper;
+  }
+  if (has(value, 'orientation')) {
+    const orientation = PAPER_ORIENTATIONS.find((one) => one === value.orientation);
+    if (!print || orientation === undefined) warnings.add('invalid-viewport-orientation', `${field}.orientation`, `Viewport "${id}" has an orientation that is ignored: it needs kind "print" and portrait or landscape.`);
+    else viewport.orientation = orientation;
+  }
 };
 
 const normalizeFilePath = (value: string): string => value.replace(/\\/g, '/').replace(/^(\.\/)+/, '');
@@ -278,6 +327,12 @@ const parseScreen = (value: unknown, index: number, viewportIds: ReadonlySet<str
     } else {
       screen.row = { key: flowKeyOf(name), name };
     }
+  }
+  // Phase 4 walls (AD-C4): only the id's shape is read here; a wall the design does not list is
+  // the wall resolver's `unknown-wall` (the screen goes to the first wall). `null` means none.
+  if (has(value, 'wall') && value.wall !== null) {
+    if (typeof value.wall === 'string' && SCREEN_ID_PATTERN.test(value.wall)) screen.wall = value.wall;
+    else warnings.add('invalid-screen-wall', `${field}.wall`, `Screen "${id}" names a wall Design Chamber can't read, so it shows on the first wall.`);
   }
   return screen;
 };
@@ -929,6 +984,128 @@ const parseFolderRequest = (raw: Rec, warnings: Warnings): FolderRequest | null 
   };
 };
 
+/**
+ * `systemChoice` and `folderRequest` read by design.json's rules from any agent contract object
+ * (`artifact.json` uses the same fields, library and canvas §A.2).
+ */
+export const readAgentFilingFields = (record: Record<string, unknown>): { systemChoice: string | null; folderRequest: FolderRequest | null; warnings: DesignWarning[] } => {
+  const warnings = new Warnings();
+  const systemChoice = parseSystemChoice(record, warnings);
+  const folderRequest = parseFolderRequest(record, warnings);
+  return { systemChoice, folderRequest, warnings: warnings.list };
+};
+
+// ---- Phase 4: the agent's walls and notes (library and canvas AD-C4, AD-C6) ----
+
+/**
+ * design.json `walls`: `[{ id, name }]`, ids as screen ids, names by the flow-name rules. A bad
+ * entry is dropped with a warning; past `WALLS_MAX` the rest are not shown. Absent stays absent
+ * (one wall "Main"); a value that is not a list is ignored with a warning.
+ */
+const parseWalls = (raw: Rec, warnings: Warnings): AgentWall[] | null => {
+  if (!has(raw, 'walls')) return null;
+  if (!Array.isArray(raw.walls)) {
+    warnings.add('invalid-walls', 'walls', 'The wall list is not a list, so the design shows one wall.');
+    return null;
+  }
+  const result: AgentWall[] = [];
+  const seen = new Set<string>();
+  raw.walls.forEach((entry: unknown, index) => {
+    const field = `walls[${index}]`;
+    const id = isRec(entry) && typeof entry.id === 'string' && SCREEN_ID_PATTERN.test(entry.id) ? entry.id : null;
+    const name = isRec(entry) ? parseFlowName(entry.name) : null;
+    if (id === null || name === null || name.length > WALL_NAME_MAX) {
+      warnings.add('invalid-wall', field, `Wall ${index + 1} needs an id (lower-case letters, digits and -) and a name of 1 to ${WALL_NAME_MAX} characters, so it is not shown.`);
+      return;
+    }
+    if (seen.has(id)) {
+      warnings.add('duplicate-wall', field, `Wall "${id}" is listed twice; only the first is shown.`);
+      return;
+    }
+    seen.add(id);
+    result.push({ id, name });
+  });
+  if (result.length > WALLS_MAX) {
+    warnings.add('too-many-walls', 'walls', `Only the first ${WALLS_MAX} walls are shown.`);
+    result.length = WALLS_MAX;
+  }
+  return result;
+};
+
+const NOTE_KINDS: readonly AgentNote['kind'][] = ['note', 'sticky', 'section'];
+const STICKY_COLORS: readonly StickyColor[] = ['yellow', 'orange', 'pink', 'green', 'blue', 'purple', 'gray'];
+const NOTE_SIZES: readonly NoteSize[] = ['h1', 'h2', 'h3', 'body'];
+const noteTextMax = (kind: AgentNote['kind']): number => (kind === 'sticky' ? STICKY_TEXT_MAX : kind === 'section' ? SECTION_TITLE_MAX : NOTE_TEXT_MAX);
+const isWorldNum = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= WORLD_HALF;
+
+/**
+ * Note text: line breaks allowed, every other character the flow-name rules forbid refused (no
+ * control, invisible or bidi character can reorder or hide what the user reads), not blank, within
+ * the kind's cap. A section's text is its title: one line.
+ */
+const noteText = (value: unknown, kind: AgentNote['kind']): string | null => {
+  if (typeof value !== 'string' || value.trim().length < 1 || value.length > noteTextMax(kind)) return null;
+  const body = kind === 'section' ? value : value.replace(/\r?\n/g, '');
+  return FLOW_NAME_FORBIDDEN.test(body) ? null : value;
+};
+
+/**
+ * design.json `notes` (AD-C6): `{ id, kind, text, wall?, at?, color?, size? }`. A note without a
+ * usable id, kind or text is dropped with a warning; a bad optional field is dropped alone, with a
+ * warning. Past `AGENT_NOTES_MAX` the rest are not shown. Absent stays absent.
+ */
+const parseNotes = (raw: Rec, warnings: Warnings): AgentNote[] | null => {
+  if (!has(raw, 'notes')) return null;
+  if (!Array.isArray(raw.notes)) {
+    warnings.add('invalid-notes', 'notes', 'The note list is not a list, so no notes are shown.');
+    return null;
+  }
+  const result: AgentNote[] = [];
+  const seen = new Set<string>();
+  raw.notes.forEach((entry: unknown, index) => {
+    const field = `notes[${index}]`;
+    const id = isRec(entry) && typeof entry.id === 'string' && SCREEN_ID_PATTERN.test(entry.id) ? entry.id : null;
+    const kind = isRec(entry) ? NOTE_KINDS.find((one) => one === entry.kind) : undefined;
+    const text = isRec(entry) && kind !== undefined ? noteText(entry.text, kind) : null;
+    if (!isRec(entry) || id === null || kind === undefined || text === null) {
+      warnings.add('invalid-note', field, `Note ${index + 1} needs an id, a kind (note, sticky or section) and text within its length, so it is not shown.`);
+      return;
+    }
+    if (seen.has(id)) {
+      warnings.add('duplicate-note', field, `Note "${id}" is listed twice; only the first is shown.`);
+      return;
+    }
+    seen.add(id);
+    const note: AgentNote = { id, kind, text };
+    if (has(entry, 'wall') && entry.wall !== null) {
+      if (typeof entry.wall === 'string' && SCREEN_ID_PATTERN.test(entry.wall)) note.wall = entry.wall;
+      else warnings.add('invalid-note-wall', `${field}.wall`, `Note "${id}" names a wall Design Chamber can't read, so it shows on the first wall.`);
+    }
+    if (has(entry, 'at') && entry.at !== null) {
+      const at = entry.at;
+      if (isRec(at) && isWorldNum(at.x) && isWorldNum(at.y) && !has(at, 'above')) note.at = { x: at.x, y: at.y };
+      else if (isRec(at) && typeof at.above === 'string' && SCREEN_ID_PATTERN.test(at.above) && !has(at, 'x') && !has(at, 'y')) note.at = { above: at.above };
+      else warnings.add('invalid-note-at', `${field}.at`, `Note "${id}" has a place Design Chamber can't read ({ "x", "y" } or { "above": a screen id }), so it is placed for you.`);
+    }
+    if (has(entry, 'color')) {
+      const color = STICKY_COLORS.find((one) => one === entry.color);
+      if (color === undefined) warnings.add('invalid-note-color', `${field}.color`, `Note "${id}" has a colour that is not one of ${STICKY_COLORS.join(', ')}, so it shows the default.`);
+      else note.color = color;
+    }
+    if (has(entry, 'size')) {
+      const size = NOTE_SIZES.find((one) => one === entry.size);
+      if (size === undefined) warnings.add('invalid-note-size', `${field}.size`, `Note "${id}" has a text size that is not one of ${NOTE_SIZES.join(', ')}, so it shows as body text.`);
+      else note.size = size;
+    }
+    result.push(note);
+  });
+  if (result.length > AGENT_NOTES_MAX) {
+    warnings.add('too-many-notes', 'notes', `Only the first ${AGENT_NOTES_MAX} notes are shown.`);
+    result.length = AGENT_NOTES_MAX;
+  }
+  return result;
+};
+
 // ---- normalise ----
 
 export type NormalizeOptions = {
@@ -1018,6 +1195,8 @@ export const normalizeDesign = (raw: unknown, options: NormalizeOptions): Normal
   const tweaks = parseTweaks(record, warnings);
   const systemChoice = parseSystemChoice(record, warnings);
   const folderRequest = parseFolderRequest(record, warnings);
+  const walls = parseWalls(record, warnings);
+  const notes = parseNotes(record, warnings);
   const comments = parseComments(record, warnings);
 
   const extra: JsonObject = Object.fromEntries(
@@ -1044,6 +1223,8 @@ export const normalizeDesign = (raw: unknown, options: NormalizeOptions): Normal
       // Absent stays absent, so a design without the key normalises exactly as before.
       ...(systemChoice !== null ? { systemChoice } : {}),
       ...(folderRequest !== null ? { folderRequest } : {}),
+      ...(walls !== null ? { walls } : {}),
+      ...(notes !== null ? { notes } : {}),
       comments,
     },
     extra,
@@ -1229,7 +1410,11 @@ export const serviceFieldsDiffer = (raw: JsonObject, state: ServiceState): boole
  * writes, and the screen list for the user's screen actions (Phase 2 §5.1; the agent's later
  * write of the list still wins).
  */
-export type ServiceWrite = { title?: string; updated?: IsoDate; screens?: JsonValue[] };
+/**
+ * The agent fields the service writes for the user. `viewports` (Phase 4 sizes, AD-C7): a list replaces
+ * the key, `null` removes it (an Undo back to a design that never listed its sizes).
+ */
+export type ServiceWrite = { title?: string; updated?: IsoDate; screens?: JsonValue[]; viewports?: JsonValue[] | null };
 
 /**
  * design.json with state.json's service-owned fields merged into the agent's raw object.
@@ -1242,6 +1427,7 @@ export const mergeServiceFields = (raw: JsonObject, state: ServiceState, write: 
   if (write.title !== undefined) replacements.set('title', write.title);
   if (write.updated !== undefined) replacements.set('updated', write.updated);
   if (write.screens !== undefined) replacements.set('screens', write.screens);
+  if (write.viewports !== undefined) replacements.set('viewports', write.viewports ?? undefined);
 
   const entries: [string, JsonValue][] = [];
   for (const [key, value] of Object.entries(raw)) {

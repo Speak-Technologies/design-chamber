@@ -8,6 +8,9 @@ import {
   DESCRIPTION_MAX,
   MAKE_LABEL,
   MISSED_LINE,
+  OTHER_THEMES_SHOWN,
+  PICTURE_ROLES,
+  REFERENCE_NOTE,
   NO_CANDIDATES,
   REGISTER_LABEL,
   SOURCES,
@@ -21,6 +24,8 @@ import {
   filesReadLabel,
   filesReadMore,
   folderPathProblem,
+  guessPickedRole,
+  isPictureFile,
   forAgentLine,
   leftForAgentLine,
   locationLabel,
@@ -28,6 +33,10 @@ import {
   missedLine,
   nextSources,
   nudgeLine,
+  otherThemesLine,
+  otherThemesOf,
+  pickedKindLabel,
+  pictureRoleOf,
   resultClause,
   resultHeadline,
   resultToast,
@@ -36,6 +45,7 @@ import {
   skippedLine,
   systemNameProblem,
   takeBrandFiles,
+  withPictureRole,
   type DraftInput,
   type PickedFile,
   type SourceId,
@@ -68,7 +78,7 @@ test('a brand file is refused by name with the reason: a type nobody uses, too l
   assert.deepEqual(classifyBrandFile('.env', 400), { ok: false, reason: '.env isn’t a file type design systems use.' });
   assert.deepEqual(classifyBrandFile('big.woff2', 5 * MB + 1), { ok: false, reason: 'big.woff2 is too large (the limit is 5 MB).' });
   assert.deepEqual(classifyBrandFile('big.png', 10 * MB + 1), { ok: false, reason: 'big.png is too large (the limit is 10 MB).' });
-  assert.deepEqual(classifyBrandFile('big.pdf', 20 * MB + 1), { ok: false, reason: 'big.pdf is too large (the limit is 20 MB).' });
+  assert.deepEqual(classifyBrandFile('big.pdf', 32 * MB + 1), { ok: false, reason: 'big.pdf is too large (the limit is 32 MB).' });
   assert.deepEqual(classifyBrandFile('empty.txt', 0), { ok: false, reason: 'empty.txt is empty.' });
   assert.equal(classifyBrandFile('edge.woff2', 5 * MB).ok, true, 'exactly the limit is fine');
 });
@@ -99,7 +109,7 @@ test('picking past the file count or total size refuses the rest by name', () =>
   const heavy: PickedFile[] = [{ key: 'h', name: 'h.pdf', bytes: SYSTEM_BYTES_MAX - 10, kind: 'source' }];
   const overSize = takeBrandFiles([{ key: 'y', name: 'y.pdf', bytes: 11 }], heavy);
   assert.deepEqual(overSize.added, []);
-  assert.equal(overSize.refused[0]?.reason, 'y.pdf wasn’t added: a design system holds up to 100 MB of files.');
+  assert.equal(overSize.refused[0]?.reason, 'y.pdf wasn’t added: a design system holds up to 256 MB of files.');
 });
 
 test('a folder path must be a full path: a drive, a share or a root', () => {
@@ -307,6 +317,12 @@ test('the missed line says what Design Chamber never parses, leaving out zero co
   assert.equal(missedLine(scan({ missed: { pages: 0, components: 0, codeThemes: 2 } })), `${MISSED_LINE} It saw 2 themes in code.`);
 });
 
+test('the missed line leaves out themes in code when the themes line already names them', () => {
+  const named = (missed: ScanSummary['missed']): ScanSummary => ({ ...scan({ missed }), otherThemes: ['ocean', 'contrast'] }) as ScanSummary;
+  assert.equal(missedLine(named({ pages: 0, components: 0, codeThemes: 2 })), MISSED_LINE);
+  assert.equal(missedLine(named({ pages: 2, components: 0, codeThemes: 2 })), `${MISSED_LINE} It saw 2 pages.`);
+});
+
 const locationView = (over: Partial<LocationView['read']> = {}): LocationView => ({
   path: 'design-system',
   marks: ['contract', 'page', 'tokens', 'docs', 'components'],
@@ -345,4 +361,58 @@ test('an incomplete contract says what is missing and offers Make instead', () =
 test('the footer button follows the choice: Make design system or Register design system', () => {
   assert.equal(MAKE_LABEL, 'Make design system');
   assert.equal(REGISTER_LABEL, 'Register design system');
+});
+
+// ---------------------------------------------------------------- logo or reference (A4)
+
+test('only pictures have a role: a logo goes as a logo, a reference goes as a source, and fonts and documents have none', () => {
+  const picture = (name: string, kind: PickedFile['kind']): PickedFile => ({ key: name, name, bytes: 10, kind });
+  assert.deepEqual(['a.svg', 'a.PNG', 'a.jpg', 'a.jpeg', 'a.webp'].map(isPictureFile), [true, true, true, true, true]);
+  assert.deepEqual(['a.woff2', 'a.pdf', 'a.md', 'a.txt', 'png', ''].map(isPictureFile), [false, false, false, false, false, false]);
+  assert.equal(pictureRoleOf(picture('a.png', 'logo')), 'logo');
+  assert.equal(pictureRoleOf(picture('a.png', 'source')), 'reference');
+  assert.equal(pictureRoleOf(picture('a.woff2', 'font')), null);
+  assert.equal(pictureRoleOf(picture('guide.pdf', 'source')), null, 'a document is not a reference');
+  assert.deepEqual(withPictureRole(picture('a.png', 'logo'), 'reference'), picture('a.png', 'source'));
+  assert.deepEqual(withPictureRole(picture('a.png', 'source'), 'logo'), picture('a.png', 'logo'));
+  assert.deepEqual(withPictureRole(picture('guide.pdf', 'source'), 'logo'), picture('guide.pdf', 'source'), 'a document keeps its kind');
+  assert.deepEqual(['logo', 'reference'].map((role) => PICTURE_ROLES.some((entry) => entry.id === role)), [true, true]);
+});
+
+test('a picked picture is labelled Logo, Reference, Font or Document', () => {
+  assert.equal(pickedKindLabel({ name: 'a.png', kind: 'logo' }), 'Logo');
+  assert.equal(pickedKindLabel({ name: 'a.png', kind: 'source' }), 'Reference');
+  assert.equal(pickedKindLabel({ name: 'a.woff2', kind: 'font' }), 'Font');
+  assert.equal(pickedKindLabel({ name: 'guide.pdf', kind: 'source' }), 'Document');
+  assert.ok(!/—/.test(REFERENCE_NOTE));
+});
+
+test('the sheet starts a picture on the role the service would give it: an SVG, a small squarish picture and an unreadable one are logos', () => {
+  assert.equal(guessPickedRole('mark.svg', { width: 4000, height: 100 }), 'logo');
+  assert.equal(guessPickedRole('mark.png', { width: 512, height: 512 }), 'logo');
+  assert.equal(guessPickedRole('mark.png', { width: 513, height: 513 }), 'reference');
+  assert.equal(guessPickedRole('home.png', { width: 1440, height: 900 }), 'reference');
+  assert.equal(guessPickedRole('banner.png', { width: 301, height: 100 }), 'reference');
+  assert.equal(guessPickedRole('mark.png', null), 'logo');
+});
+
+// ---------------------------------------------------------------- other themes (A8)
+
+test('the themes line names up to five themes and counts the rest; it is silent when there are none', () => {
+  const withThemes = (otherThemes: unknown): ScanSummary => ({ ...scan(), otherThemes }) as ScanSummary;
+  assert.equal(otherThemesLine(withThemes(['ocean', 'contrast'])), 'Found 2 other themes (ocean, contrast). Design Chamber reads light and dark; tell the agent if they matter.');
+  assert.equal(otherThemesLine(withThemes(['ocean'])), 'Found 1 other theme (ocean). Design Chamber reads light and dark; tell the agent if it matters.');
+  assert.equal(OTHER_THEMES_SHOWN, 5);
+  assert.equal(otherThemesLine(withThemes(['a', 'b', 'c', 'd', 'e'])), 'Found 5 other themes (a, b, c, d, e). Design Chamber reads light and dark; tell the agent if they matter.');
+  assert.equal(otherThemesLine(withThemes(['a', 'b', 'c', 'd', 'e', 'f', 'g'])), 'Found 7 other themes (a, b, c, d, e and 2 more). Design Chamber reads light and dark; tell the agent if they matter.');
+  assert.equal(otherThemesLine(scan()), null, 'a summary with no field says nothing');
+  assert.equal(otherThemesLine(withThemes([])), null);
+});
+
+test('the themes field is read from the service by name and anything but a list of names is no themes', () => {
+  const withThemes = (otherThemes: unknown): ScanSummary => ({ ...scan(), otherThemes }) as ScanSummary;
+  assert.deepEqual(otherThemesOf(withThemes(['ocean', 4, '', null, 'sky'])), ['ocean', 'sky']);
+  assert.deepEqual(otherThemesOf(withThemes('ocean')), []);
+  assert.deepEqual(otherThemesOf(withThemes({ 0: 'ocean' })), []);
+  assert.deepEqual(otherThemesOf(scan()), []);
 });

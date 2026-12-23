@@ -237,11 +237,11 @@ depth (**3 levels**), layout (**both sides**). Uses: whiteboard, page, png, pdf.
 
 **R17 Brainstorm.** They say: "brainstorm names", "ideas for the campaign". Make: whiteboard from the Brainstorm
 template (a question, three idea sections, a parked area), the agent's ideas as stickies, a few per section. They
-can then: add stickies, vote, cluster. Way out: PDF, PNG. Ask first: the question, the sections (**template's**),
+can then: add stickies, cluster. Way out: PDF, PNG. Ask first: the question, the sections (**template's**),
 ideas to seed (**8**). Uses: whiteboard, pdf, png.
 
 **R18 Retro.** They say: "a retro board", "sprint retro". Make: whiteboard, Retro template (went well, didn't go well,
-actions, dot voting). Seed only when the user gives notes; otherwise leave it empty with clear headings. Uses:
+actions). Seed only when the user gives notes; otherwise leave it empty with clear headings. Uses:
 whiteboard.
 
 **R19 Integration or architecture plan.** They say: "how our systems connect", "the Stripe and HubSpot integration",
@@ -437,7 +437,7 @@ With no Phase 4 type shipped, the chooser drops the whiteboard and data lines an
 | `see.md` | ≤ 3,500 | new, PB-1 after PB-3's grammar |
 | `whiteboard.md` | ≤ 11,500; **10,211 measured** (whiteboard technical §14.4: the ten-heading B.2 outline, four worked examples) | WP-W1-G, ships when whiteboard ships |
 | `data.md` | ≤ 10,000; **9,675 measured** (data technical §12.3), **7,174** in a build without live sources (`[data-web]` and `[data-agent]` lines dropped) | WP-D1f, ships when data ships |
-| **Total, everything shipped** | **about 83,100** at the targets above (data.md at 9,675); **about 81,800** with whiteboard.md at its measured 10,211; about 79,300 with that and no live data sources | ≤ 90,000 |
+| **Total, everything shipped** | **about 83,100** at the targets above (data.md at 9,675); **about 81,800** with whiteboard.md at its measured 10,211; about 79,300 with that and no live data sources (**this is the Phase 4 total**: live data moved to Phase 5 on 2026-12-21) | ≤ 90,000 |
 
 ### B.4 How the build makes it (backend, PB-2)
 

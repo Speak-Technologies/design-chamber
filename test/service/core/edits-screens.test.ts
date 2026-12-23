@@ -473,7 +473,7 @@ describe('flow rows: duplicate', () => {
     assert.equal(byId.get('account')?.flow, 'Solo');
   });
 
-  test('at 12 steps the copy is refused with the cap sentence and nothing is written; a 13th step copies as a plain screen', async (t) => {
+  test('at the cap (20 steps) the copy is refused with the cap sentence and nothing is written; a 21st step copies as a plain screen', async (t) => {
     const rig = await setup(t);
     await writeFlow(rig, stepsJson(FLOW_STEPS_MAX + 1));
     const text = await rig.read('shop/design.json');
@@ -488,10 +488,10 @@ describe('flow rows: duplicate', () => {
     const answer = await duplicate(rig, extra);
     assert.equal(answer.created?.id, `${extra}-copy`);
     const copy = ((await rawOf(rig)).screens as JsonObject[]).find((entry) => entry.id === `${extra}-copy`);
-    assert.equal(copy !== undefined && 'flow' in copy, false, 'the parser left step 13 out of the flow, so its copy is plain');
+    assert.equal(copy !== undefined && 'flow' in copy, false, 'the parser left the step past the cap out of the flow, so its copy is plain');
   });
 
-  test('at 11 steps one more copy fits; at 40 screens the screen cap sentence wins over the flow cap', async (t) => {
+  test('one under the cap, one more copy fits; at 40 screens the screen cap sentence wins over the flow cap', async (t) => {
     const rig = await setup(t);
     await writeFlow(rig, stepsJson(FLOW_STEPS_MAX - 1));
     await duplicate(rig, 'step-1');
@@ -688,14 +688,14 @@ describe('row marks: duplicate', () => {
     assert.deepEqual((await rowsNow(rig)).filter((one) => one.endsWith(':Home')), ['home-a:Home', 'home-b:Home'], 'no copy joined the Home row');
   });
 
-  test('at 12 members the copy is refused with the row cap sentence and nothing is written; a 13th member copies as a plain screen', async (t) => {
+  test('at the cap (20 members) the copy is refused with the row cap sentence and nothing is written; a 21st member copies as a plain screen', async (t) => {
     const rig = await setup(t);
     await writeFlow(rig, membersJson(ROW_SCREENS_MAX + 1));
     const text = await rig.read('shop/design.json');
     const files = (await readdir(rig.at('shop/screens'))).sort();
     await assert.rejects(duplicate(rig, 'home-1'), rejectsWith('invalid', ROW_CAP_MESSAGE));
     await assert.rejects(duplicate(rig, `home-${ROW_SCREENS_MAX}`), rejectsWith('invalid', ROW_CAP_MESSAGE));
-    assert.equal(ROW_CAP_MESSAGE, 'A row holds up to 12 screens.');
+    assert.equal(ROW_CAP_MESSAGE, 'A row holds up to 20 screens.');
     assert.equal(await rig.read('shop/design.json'), text);
     assert.deepEqual((await readdir(rig.at('shop/screens'))).sort(), files);
     assert.deepEqual(await versionsOf(rig), [], 'no version for a refused edit');
@@ -704,10 +704,10 @@ describe('row marks: duplicate', () => {
     const answer = await duplicate(rig, extra);
     assert.equal(answer.created?.id, `${extra}-copy`);
     const copy = ((await rawOf(rig)).screens as JsonObject[]).find((entry) => entry.id === `${extra}-copy`);
-    assert.equal(copy !== undefined && 'row' in copy, false, 'the parser left member 13 out of the row, so its copy is plain');
+    assert.equal(copy !== undefined && 'row' in copy, false, 'the parser left the member past the cap out of the row, so its copy is plain');
   });
 
-  test('a paused row counts toward the cap too; at 11 members one more copy fits', async (t) => {
+  test('a paused row counts toward the cap too; one under the cap, one more copy fits', async (t) => {
     const rig = await setup(t);
     const json = membersJson(ROW_SCREENS_MAX);
     await writeFlow(rig, { ...json, screens: [...(json.screens as JsonObject[]), { id: 'home-1-b', title: 'Home 1 B', direction: { of: 'home-1', letter: 'B', name: 'Bold' } }] });

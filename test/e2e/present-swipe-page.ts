@@ -18,6 +18,10 @@ const DESIGN = `<!doctype html>
 <script>
   var carousel = document.getElementById('carousel');
   carousel.addEventListener('scroll', function () { parent.postMessage({ test: 'carousel', left: carousel.scrollLeft }, '*'); }, { passive: true });
+  // What the design saw of each touch, and when: a swipe that never reached the stage is explained by the log.
+  ['touchstart', 'touchend', 'touchcancel'].forEach(function (type) {
+    addEventListener(type, function (event) { parent.postMessage({ test: 'touch', type: type, at: Math.round(event.timeStamp) }, '*'); }, { passive: true });
+  });
 </script>
 </body></html>`;
 

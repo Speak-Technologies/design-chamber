@@ -29,7 +29,7 @@ const SLUG = 'coffee-subscription';
 const PLAIN = 'invoice-template';
 
 export const run = async (helpers) => {
-  const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep } = helpers;
+  const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep, straight } = helpers;
   const only = process.env.DC_TWEAKS_ONLY ? new RegExp(process.env.DC_TWEAKS_ONLY) : null;
 
   for (const [kind, width, height, theme] of VARIANTS) {
@@ -58,7 +58,8 @@ export const run = async (helpers) => {
     const value = (name) => text(`${ROW(name)} .dc-knob-value`);
     const SAVE = '.dc-tweaks-foot .oc-sdk-btn[data-emphasis="primary"]';
     const RESET = '.dc-tweaks-foot .oc-sdk-btn[data-variant="ghost"]';
-    const sheetOpen = () => visible('.dc-tweaks-rows');
+    // Not the inert copy of a sheet that is still shrinking away (components/motion.ts).
+    const sheetOpen = () => visible('.dc-sheet:not([data-dc-ghost]) .dc-tweaks-rows');
     const back = () => p.click(rail ? '.dc-toolbar-row .dc-iconbtn[aria-label="Back to designs"]' : '.dc-toolbar .oc-sdk-btn', rail ? {} : { text: 'Library' });
     const openDesign = async (slug, boards) => {
       await p.click(rail ? `.dc-row[data-slug="${slug}"] .dc-row-main` : `.dc-card[data-slug="${slug}"] .dc-card-main`);
@@ -76,6 +77,11 @@ export const run = async (helpers) => {
       }
       await checkSoon(sheetOpen, `${tag}: the panel opens`);
       await p.settle(250);
+      // The short variants use the drawer at full height (the rail keeps the height for the next time it opens).
+      if (rail && short && (await p.guest(`return doc.querySelector('.dc-design-main')?.dataset.drawer !== 'full'`))) {
+        await p.click('.dc-drawer-toggle');
+        await p.settle(400);
+      }
     };
     const closePanel = async () => {
       await p.click('.dc-sheet:has(.dc-tweaks-rows) .dc-sheet-head .dc-iconbtn');
@@ -108,7 +114,8 @@ export const run = async (helpers) => {
       await p.guest(
         rail
           ? `const a = [...doc.querySelectorAll('.dc-compact-actions > *')].map((n) => n.className + ' ' + (n.getAttribute('aria-label') ?? '')); const t = a.findIndex((s) => s.includes('dc-tweaks-btn')); return t > 0 && a[t + 1].includes('dc-versions-btn')`
-          : `const a = [...doc.querySelectorAll('.dc-toolbar-group > *')].map((n) => n.textContent.trim()); const t = a.indexOf('Tweaks'); return t > 0 && (a[t - 1].startsWith('Comments') || a[t - 1].startsWith('References')) && a[t + 1] === 'Versions'`,
+          : // Layers, References and Find may stand between Comments and Tweaks; nothing else, and Versions follows at once.
+            `const a = [...doc.querySelectorAll('.dc-toolbar-group button')].filter((n) => n.getClientRects().length > 0).map((n) => n.textContent.trim()); const c = a.findIndex((s) => s.startsWith('Comments')); const t = a.indexOf('Tweaks'); return c >= 0 && t > c && a[t + 1] === 'Versions' && a.slice(c + 1, t).every((s) => ['Layers', 'References', 'Find'].includes(s))`,
       ),
       `${tag}: it sits between Comments and Versions`,
     );
@@ -136,19 +143,19 @@ export const run = async (helpers) => {
       const host = await box('.dc-app');
       const stage = await box('.dc-stage');
       const bottom = !short;
-      check((await attr('.dc-sheet:has(.dc-tweaks-rows)', 'data-variant')) === (bottom ? 'bottom' : 'full'), `${tag}: the rail opens a ${bottom ? 'bottom' : 'full-height'} sheet`);
+      check((await attr('.dc-sheet:has(.dc-tweaks-rows)', 'data-variant')) === 'bottom' && (await p.guest(`return doc.querySelector('.dc-design-main').dataset.drawer`)) === (bottom ? 'part' : 'full'), `${tag}: the drawer docks ${bottom ? 'under the wall' : 'at full height'}`);
       if (bottom) {
         check(panel.h <= host.h / 2 + 1, `${tag}: the sheet is at most half the rail (${Math.round(panel.h)} of ${Math.round(host.h)})`);
-        check(Math.abs(panel.b - host.b) < 2, `${tag}: it is pinned to the bottom of the rail`);
+        check(Math.abs(panel.b - (await box('.dc-design-main')).b) < 2, `${tag}: it is pinned to the bottom of the view`);
         check(stage.h > 0 && stage.y + stage.h > host.y && panel.y > stage.y + 60, `${tag}: the wall is visible above it`);
         check(await p.guest(`const p = doc.querySelector(${q(PANEL)}); return p.getAttribute('role') === 'region' && !p.hasAttribute('aria-modal')`), `${tag}: it is a region, not a modal`);
         check(await p.guest(`const body = doc.querySelector('.dc-tweaks-body'); return getComputedStyle(body).overflowY === 'auto'`), `${tag}: the rows scroll inside the sheet`);
-        check(await p.guest(`return doc.querySelector('.dc-dock')?.hidden !== false`), `${tag}: the empty side dock stays shut (it would squeeze the wall)`);
+        check((await box('.dc-dock')).y >= stage.y + stage.h - 0.5, `${tag}: the dock is under the wall, not beside it`);
         // Fit uses the part of the wall still visible: the boards sit above the sheet's top edge
         await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
         await p.settle(300);
         check(await p.guest(`const top = doc.querySelector(${q(PANEL)}).getBoundingClientRect().top; const bs = [...doc.querySelectorAll('.dc-board[data-board]')].map((n) => n.getBoundingClientRect()); return Math.max(...bs.map((r) => r.bottom)) <= top + 2`), `${tag}: Fit keeps every artboard above the sheet`);
-      } else check(await p.guest(`return doc.querySelector(${q(PANEL)}).getAttribute('role') === 'dialog'`), `${tag}: at this height it is the modal full sheet`);
+      } else check(Math.abs(panel.h - (await box('.dc-design-main')).h) < 2, `${tag}: at full height it covers the view`);
     } else {
       const panel = await box(PANEL);
       check(Math.abs(panel.w - 360) < 2, `${tag}: the page's panel is a 360 px dock`);
@@ -215,7 +222,7 @@ export const run = async (helpers) => {
     await p.route('POST /designs/:slug/edits', { status: 422, body: { error: 'invalid', message: "This file is a link, so Design Chamber can't edit it here. Ask the agent instead." } });
     await nudge('--accent-h', 'ArrowRight', 5);
     await p.click(SAVE);
-    await checkSoon(async () => (await text('.dc-tweaks-note'))?.startsWith("Couldn't save your tweaks.") === true, `${tag}: a refused save says so under the values`);
+    await checkSoon(async () => straight(await text('.dc-tweaks-note'))?.startsWith("Couldn't save your tweaks.") === true, `${tag}: a refused save says so under the values`);
     check((await text('.dc-tweaks-note'))?.endsWith('Your values are still here.') === true, `${tag}: and that they are kept`);
     check((await attr('.dc-tweaks-note', 'role')) === 'alert', `${tag}: the refusal is announced`);
     check((await p.guest(`return Number(doc.querySelector(${q(SLIDER('--accent-h'))}).value)`)) > 17, `${tag}: the slider still holds the user's value`);
@@ -306,7 +313,7 @@ export const run = async (helpers) => {
     await p.click('.dc-sheet .oc-sdk-btn', { text: 'View' }).catch(() => undefined);
     await checkSoon(() => visible('.dc-viewing'), `${tag}: an old version is on show`, 8000);
     await openPanel();
-    check((await text('.dc-tweaks-banners .oc-sdk-banner-title')) === "You're viewing an old version.", `${tag}: the panel says so`);
+    check(straight(await text('.dc-tweaks-banners .oc-sdk-banner-title')) === "You're viewing an old version.", `${tag}: the panel says so`);
     check(await p.guest(`return [...doc.querySelectorAll('.dc-knob input[type=range]')].every((n) => n.disabled) && doc.querySelector(${q(SAVE)}).disabled`), `${tag}: the rows and Save are off`);
     // A choice row that is off is announced as off, like the sliders (not `inert`, which would hide its options from a screen reader)
     check(
@@ -326,7 +333,7 @@ export const run = async (helpers) => {
     await openDesign(SLUG, rail ? 2 : 6);
     await openPanel();
     await checkSoon(() => visible('.dc-tweaks-error'), `${tag}: a failed read says so`, 8000);
-    check((await text('.dc-tweaks-error'))?.startsWith("Couldn't read tokens.css.") === true, `${tag}: "Couldn't read tokens.css. …" (${await text('.dc-tweaks-error')})`);
+    check(straight(await text('.dc-tweaks-error'))?.startsWith("Couldn't read tokens.css.") === true, `${tag}: "Couldn't read tokens.css. …" (${await text('.dc-tweaks-error')})`);
     check(await p.guest(`return [...doc.querySelectorAll('.dc-knob input[type=range]')].every((n) => n.disabled) && doc.querySelector(${q(SAVE)}).disabled && doc.querySelector(${q(RESET)}).disabled`), `${tag}: every knob and both buttons are off`);
     check(await visible('.dc-tweaks-failed .oc-sdk-btn'), `${tag}: Try again is there`);
     check(narrow

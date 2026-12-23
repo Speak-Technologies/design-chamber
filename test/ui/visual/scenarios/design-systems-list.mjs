@@ -82,7 +82,7 @@ const listFlow = async (h, surface, width, theme) => {
   await p.hover(row('acme'));
   await p.click(`${row('acme')} .dc-iconbtn`);
   const items = await p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent.replace(/\\s+/g, " ").trim())');
-  h.check(items.join('|') === 'Open|Make defaultMark it ready first.|Reveal in folder|Rename|Delete…', `${tag}: the menu is Open, Make default (off, with its reason), Reveal, Rename, Delete (${items.join(' | ')})`);
+  h.check(items.join('|') === 'Open|Continue in chat|Make defaultMark it ready first.|Show in folder|Rename|Delete…', `${tag}: the menu is Open, Continue in chat, Make default (off, with its reason), Reveal, Rename, Delete (${items.join(' | ')})`);
   await p.shot(`${tag}-2-menu`);
   await p.key('Escape');
   await p.hover(row('tidepool'));
@@ -134,7 +134,7 @@ const listFlow = async (h, surface, width, theme) => {
   await clearToasts(p);
   await p.hover('.dc-sys[data-state=unreadable]');
   await p.click('.dc-sys[data-state=unreadable] .dc-iconbtn');
-  h.check((await p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent).join("|")')) === 'Reveal in folder|Delete…', `${tag}: it can still be revealed and deleted`);
+  h.check((await p.guest('return [...doc.querySelectorAll(".dc-popup [role=menuitem]")].map((n) => n.textContent).join("|")')) === 'Show in folder|Delete…', `${tag}: it can still be revealed and deleted`);
   await p.key('Escape');
   await p.shot(`${tag}-4-unreadable`);
   await p.host(`${FAKE}.systems.failLoads(true)`);

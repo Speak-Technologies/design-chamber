@@ -32,6 +32,9 @@ them out, they never redraw a thumbnail or plan a check, and the folder watcher 
 `references/` refreshes only the references list; `handoff/` is ignored. On Windows and macOS the
 folder names match in any letter case. A folder with either name deeper down (`assets/references/`)
 is ordinary design content. The rule lives in one place, `src/shared/design-files.ts`.
+A canvas's `layout.json` (the user's arrangement, Phase 4) is design content like any other file: a
+version keeps it and a restore brings it back. Viewing an old version shows how it was arranged
+(`GET /designs/:slug/versions/:vid/layout`). See [Free canvas](free-canvas.md).
 
 Snapshots are taken:
 - automatically 8 s after the files go quiet, immediately when an agent turn completes (the
@@ -81,8 +84,14 @@ A torn write, a stray edit by an agent or a sync tool, or a Windows file lock ca
   and the next try works once the lock clears.
 - **A newer Design Chamber.** An index whose `version` is above 1 is left untouched. Saving and
   restoring are refused with a sentence saying to update the extension, and the list shows a notice.
-- **`.versions` stays inside the design.** If `.versions` is a link pointing out of the design
-  folder, every read and write there is refused.
+- **`.versions` stays inside the design.** If `.versions` is a link (pointing out of the design
+  folder, or to a folder inside it such as `assets/`, or looping) or not a folder, saving, listing and
+  restoring are refused with "This folder's .versions is not a normal folder, so Design Chamber can't
+  keep versions there. Ask the agent to remove it." The same goes for a link one level down: `objects`,
+  a bucket inside it, a stored file, or `index.json`, or its backup (a linked backup is refused only when it has to be read; otherwise the next save replaces the link with a plain file). No object is written, read or
+  deleted through such a link, so another design's history is never touched. The clean-up of unused
+  stored files walks only real folders and skips a linked one. A restore never reads `state.json`
+  through a linked `.chamber`.
 - The list route reports a `history` state (`repaired`, `recovered`, `reset`, `unsupported`) while
   a notice applies; the Versions drawer turns it into a banner. Listing only reads: the set-aside
   happens on the next save or restore.
@@ -134,3 +143,98 @@ setting) so the thumbnail matches the in-app render. The PNG is
 cached at `<design>/.thumb.png` with its render key in `.chamber/thumb.json`, regenerated
 2 s after content changes, killed after 20 s, one at a time. Without any installed browser the
 state is `unavailable` and the UI falls back to live mini-frames.
+A canvas whose `layout.json` names a board with **Set as thumbnail** (Phase 4) is pictured from that
+screen at that viewport instead; the choice is part of the thumbnail's key, so changing it redraws the
+card. A choice that names a gone screen or size, or a screen not written yet, falls back to the default
+above. See [Free canvas](free-canvas.md).
+
+Nothing is written or read through a link here either. If a design's `.chamber` is a link or not a folder, no
+browser starts and the answer is "Design Chamber could not create a work folder for the thumbnail."; a
+`.thumb.png` or `thumb.json` that is a link is never shown, and the next picture replaces the link itself, not
+the file it points at. A picture that can't be saved (`.thumb.png` is a folder, the disk is full) answers
+"Design Chamber could not save the thumbnail.", said once and tried again on a refresh or a change.
+
+## Whiteboards (Phase 4, shipped in PR 3)
+A whiteboard is a folder with `artifact.json` and `board.json`. It has no HTML of its own, so the
+service treats it differently from a page or canvas. In a build from before whiteboards shipped, every route below
+answers "made with a newer Design Chamber" and reads or writes nothing.
+
+**Opening a board.** The editor asks for `board.json` and gets its text with a fingerprint
+(sha256) of the bytes. A board over 1 MB comes in a chunk instead of inline. The file is the
+agent's, so it is read with care: the size is checked before anything is parsed (5 MB at most),
+a `board.json` that is a link or a folder is never opened, and a file that does not parse (the
+agent may be halfway through writing it) is not an error. The answer just says the board is
+broken and lists what is wrong, and on request names the newest version whose board still reads.
+
+**Saving.** The editor never sends a file. It sends the changes (add this sticky, move that one)
+with the fingerprint of the board they were made on. The service then:
+1. checks the board on disk still has that fingerprint, and answers "the board changed" if not, so
+   the editor can fetch it, put the user's changes on top and try again;
+2. applies the changes and reads the result back by the same rules as any board file. A result
+   that breaks a rule is refused and nothing is saved;
+3. takes a "Before your edits" version first (one per minute of editing, like a design);
+4. writes the file only if it still has the fingerprint from step 1. If the agent saved in
+   between, its write is kept and the user's changes go round again;
+5. tells every open view that the board changed, who changed it and the new fingerprint, so the
+   view that saved does not reload its own work.
+
+A half-written or linked `board.json` is never written over. Keys and item types a newer build
+added are kept exactly as they were. A save sent twice (a retry) is saved once.
+
+**Versions.** A board is versioned like any item: `artifact.json` and `board.json` are
+snapshotted, restore brings them back, and the service's own files in `.chamber/` are never part
+of a version.
+
+Pictures and videos of 256 KB or more in `assets/` are kept without copying them where the disk
+allows. The first that works wins:
+1. a copy-on-write clone (APFS, Btrfs, ReFS), which takes no extra space;
+2. a hard link to the file, which is then made read-only, so nothing can change the kept version in
+   place (an agent replacing the file writes a new one, which is fine);
+3. a plain copy, up to 100 MB per version;
+4. past that, only the file's fingerprint is kept ("by reference").
+
+Every kept file is checked against its fingerprint; one that changed while it was kept is kept
+again. These files count against the board's own 250 MB, not the 100 MB a version may hold, so a
+150 MB board still gets its versions. A file that already has another hard link (one that also
+lives outside the Designs folder, say) is never linked and made read-only, since that would change
+the other file too; it is copied instead. Past 275 MB of these files (the board's 250 MB and a tenth)
+no version is kept at all, `board.json` included, because a version without its pictures would bring
+back a board with holes in it; a restore that needs a restore point then refuses and says so: "This
+board's pictures and videos come to more than 275 MB, too much to keep a restore point...".
+
+Restore on Windows makes read-only files writable before it replaces or removes them (macOS and
+Linux replace them as they are, so nothing's mode changes there), leaves a file alone when its bytes
+already match, and brings the rest back the same way. A file kept by reference that has been changed
+or deleted since can't come back; the restore still brings everything else back and says so: "2
+pictures in this version were changed or deleted since, so they couldn't be brought back." Cleaning
+up old versions drops a linked copy, never the file in the board.
+
+**Thumbnail and pictures.** A board's picture is drawn by Design Chamber itself: an SVG of the
+first board page with the fonts inlined, inside a small page of our own, shown under the same
+strict content policy as every trusted document. Text from the board is escaped on the way in, and
+the finished document is checked once more before it is handed out: any tag, event handler or
+link that our own drawing code never produces fails the picture.
+
+The library's thumbnail queue uses this picture. The same offline browser takes it at the size the
+drawing names: board page 1, at most 320 px wide, cut at 400 px tall, with a content policy in the
+page that allows no script. The PNG and its key are kept only in the board's `.chamber/` folder
+(`thumb.png`, `thumb.json`), never beside the board's own files. The key is a fingerprint of the
+drawing, so a save that changes nothing visible does not take the picture again. The first time a
+board is asked for in a run, the picture on disk is shown while the board is drawn again to check it
+is still current. A board that can't be drawn (the agent halfway through writing it) keeps its last
+picture, or answers "Design Chamber couldn't draw this item's picture." if it never had one.
+Without a browser it is "unavailable", like a design. A build that does not ship whiteboards
+answers "made with a newer Design Chamber" here too and draws nothing.
+
+Nothing is written or read through a link. If the board's `.chamber` is a link (to a folder outside
+the designs folder, or to another item) or is not a folder, no browser starts and the answer is
+"Design Chamber could not create a work folder for the thumbnail."; a `thumb.png` or `thumb.json`
+that is a link is never shown, and the next picture replaces the link itself, not the file it points
+at. If the picture can't be saved (the disk is full, `thumb.png` is a folder) the answer is "Design
+Chamber could not save the thumbnail.", said once: it is tried again on a refresh or when the board
+changes, not on every ask. A browser that does not stop when told to is killed two seconds later, so
+one stuck capture never holds up the others and no browser is left running after the service ends.
+
+**The card.** The library card shows the number of board pages and items. A board over 1 MB is
+not read again for every card: the service keeps the counts in `.chamber/board-facts.json` and
+uses them only while the file's size and time still match.

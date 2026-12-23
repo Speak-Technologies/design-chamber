@@ -24,7 +24,7 @@ import { repoProblemText, SYSTEMS_DIR } from '../../shared/system-json.ts';
 import type { SystemState, VersionEntry } from '../../shared/types.ts';
 import type { Logger, ServiceContext } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { LINK_SENTENCE, renameWithRetry, resolveInside, samePath, writeFileAtomic } from '../paths.ts';
+import { chamberFolderOf, LINK_SENTENCE, renameWithRetry, resolveInside, samePath, writeFileAtomic } from '../paths.ts';
 import { toSummary, treeHashOf, type UserEditReason } from '../versions.ts';
 import { systemSelfWritesKey } from '../watch.ts';
 import { recomputeDrift } from './drift.ts';
@@ -144,6 +144,8 @@ const isComplete = async (stagingDir: string): Promise<boolean> => {
  */
 export const recoverSnapshot = async (systemDir: string): Promise<void> => {
   const chamber = path.join(systemDir, '.chamber');
+  // A `.chamber` that is a link is never walked: what it points at is not this system's to move or remove.
+  if ((await chamberFolderOf(systemDir)) !== 'folder') return;
   const entries = await readdir(chamber, { withFileTypes: true }).catch(() => []);
   const staged = entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(STAGING_PREFIX)).map((entry) => path.join(chamber, entry.name));
   const replaced = entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(REPLACED_PREFIX)).map((entry) => path.join(chamber, entry.name));

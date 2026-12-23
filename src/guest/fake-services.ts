@@ -32,6 +32,7 @@ import {
   ROUTE_KEYS,
   splitRouteKey,
   type AddReferenceResponse,
+  type ArtifactSummary,
   type ApiErrorCode,
   type ChangesResponse,
   type EditStamps,
@@ -51,17 +52,35 @@ import {
   type TweakState,
   type UndoEditResponse,
 } from '../shared/api.ts';
-import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
+import { CHIP_PROVIDER_ID, type AgentSkillStatus, type ChangeEvent, type ChangeKind, type Comment, type DataChangeReason, type DesignJson, type DesignKind, type DesignSummary, type HandEdit, type HandEditBase, type LooseHtmlFile, type Outbox, type Preset, type Screen, type SystemDefaultSetting, type SystemPinSetting, type VersionSummary, type Viewport } from '../shared/types.ts';
 import { CAPTURE_URL_MAX, CHANGES_RING_SIZE, EDIT_ID_PATTERN, REFERENCE_NOTE_MAX, REFERENCES_FILES_MAX, FLOW_STEPS_MAX, FOLDER_DESIGNS_MAX, HAND_EDITS_LEDGER_MAX, HAND_EDIT_QUOTE_MAX, LOOSE_LIST_MAX, ROW_SCREENS_MAX, SCREENS_MAX, SLUG_PATTERN, SYSTEM_ID_PATTERN, STATUS_ROWS_MAX, TEXT_EDIT_MAX, USER_EDIT_COALESCE_MS, USER_UNDO_KEEP } from '../shared/limits.ts';
+import { isDesignStylesheetRel } from '../shared/css-edit.ts';
 import { sameDirectory } from '../shared/path-compare.ts';
 import { ENTRY_FILE, screenFileOf } from '../shared/design-json.ts';
 import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, rowMarkGroups, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../shared/screen-ops.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
-import { chipUrlOf } from '../shared/agent/chip.ts';
+import { buildAnyTypeChip, chipUrlOf } from '../shared/agent/chip.ts';
 import { mentionUrlOf } from '../shared/agent/mention.ts';
 import { buildReferencesBlock, type ReferencesBlockEntry } from '../shared/agent/references-block.ts';
 import { buildHandoffPrompt } from '../shared/agent/handoff-prompt.ts';
 import { settingsSystemsView } from '../shared/systems.ts';
+import { register as registerArtifactFakes } from './fakes/artifacts.ts';
+import { register as registerDataFakes, type DataFakes } from './fakes/data.ts';
+import type { FakeLane, FakeRouteHandler } from './fakes/lane.ts';
+import { fakeLayoutView, planFakeLayout, register as registerLayoutFakes, rememberLayout } from './fakes/layout.ts';
+import { planFakeCss } from './fakes/css.ts';
+import { planFakeGoto, planFakeReplace } from './fakes/find.ts';
+import { planFakeMedia } from './fakes/media.ts';
+import { planFakeElement } from './fakes/element.ts';
+import { planFakeStyle } from './fakes/style.ts';
+import { planFakeSize } from './fakes/sizes.ts';
+import { planFakeWall } from './fakes/walls.ts';
+import { register as registerSystemsCodeChangedFakes } from './fakes/systems-code-changed.ts';
+import { register as registerSystemsFilesFakes } from './fakes/systems-files.ts';
+import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
+import { register as registerDrawingsFakes, type DrawingsFakes } from './fakes/drawings.ts';
+import { register as registerKeptFakes, type KeptFakes } from './fakes/kept.ts';
+import { register as registerWhiteboardFakes, type WhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
 import { createServiceClient, type ServiceClient } from './service-client.ts';
 
@@ -127,7 +146,7 @@ const baseDesign = (kind: DesignKind, title: string, minutes: number): DesignJso
   comments: [],
 });
 
-type FakeDesign = { design: DesignJson; files: Record<string, string>; versions: VersionSummary[]; edits: FakeEdits };
+export type FakeDesign = { design: DesignJson; files: Record<string, string>; versions: VersionSummary[]; edits: FakeEdits };
 
 // ---- Phase 2 hand edits: the fake's stand-in for `.chamber/edits.json` and the pipeline ----
 //
@@ -139,7 +158,7 @@ type FakeDesign = { design: DesignJson; files: Record<string, string>; versions:
 /** One ledger entry before the pipeline's `seq`/`at`/`editId` are added. */
 type HandEditBody = HandEdit extends infer T ? (T extends HandEdit ? Omit<T, keyof HandEditBase> : never) : never;
 
-type FakeSnapshot = { files: Record<string, string>; screens: Screen[]; comments: Comment[] };
+type FakeSnapshot = { files: Record<string, string>; screens: Screen[]; comments: Comment[]; viewports: DesignJson['viewports'] };
 
 type FakeUndoRecord = {
   id: string;
@@ -167,6 +186,7 @@ const snapshotOf = (entry: FakeDesign): FakeSnapshot => ({
   files: { ...entry.files },
   screens: entry.design.screens.map((screen) => ({ ...screen, ...(screen.direction ? { direction: { ...screen.direction } } : {}) })),
   comments: entry.design.comments.map((comment) => ({ ...comment })),
+  viewports: entry.design.viewports.map((viewport) => ({ ...viewport })),
 });
 
 /** The tree identity the fake coalesces on: files plus the screen list. */
@@ -235,6 +255,8 @@ const pushVersion = (entry: FakeDesign, reason: VersionSummary['reason'], sessio
     fileCount: Object.keys(entry.files).length,
   };
   entry.versions.push(version);
+  // Phase 4 AD-C1: an old version shows its own arrangement (the fake keeps no version trees).
+  rememberLayout(entry, version.id);
   return version;
 };
 
@@ -313,6 +335,16 @@ export type FakeService = {
   fromFileLeft: FromFileResponse['left'];
   /** Phase 3 WP-E: each design's references, oldest first; a test or the harness may seed them. */
   readonly references: Map<string, ReferenceView[]>;
+  /** Phase 4 WP-L1: the new-type cards `GET /designs` lists under `artifacts`, by slug; a test or the harness may seed them. */
+  readonly artifacts: Map<string, ArtifactSummary>;
+  /** Phase 4 whiteboard: each fake board's board.json by slug, and the agent's write; a test or the harness seeds them. */
+  readonly whiteboards: WhiteboardFakes;
+  /** The agent's write to a canvas's drawings.json; the text itself is in the design's `files`. */
+  readonly drawings: DrawingsFakes;
+  /** Phase 4 data pages held in memory (src/guest/fakes/data.ts). */
+  readonly data: DataFakes;
+  /** The "kept yours" list (src/guest/fakes/kept.ts). */
+  readonly kept: KeptFakes;
 };
 
 /** F1: a seeded folder in the fake service. */
@@ -348,11 +380,16 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   const folders = new Map<string, FakeFolder>();
   const projectMembers = new Map<string, Set<string>>();
 
-  const emit = (slug: string | null, kind: ChangeKind, files?: string[], origin?: 'user'): void => {
+  const emit = (slug: string | null, kind: ChangeKind, files?: string[], origin?: 'user', board?: { writer: string; sha: string }, dataChange?: DataChangeReason): void => {
     seq += 1;
     const event: ChangeEvent = { seq, slug, kind };
+    if (dataChange) event.dataChange = dataChange;
     if (files) event.files = files;
     if (origin) event.origin = origin;
+    if (board) {
+      event.writer = board.writer;
+      event.sha = board.sha;
+    }
     events.push(event);
     if (events.length > CHANGES_RING_SIZE) events.shift();
     for (const wake of [...waiters]) wake();
@@ -430,8 +467,15 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   };
 
   /** The fake keeps no file history: a version renders the current files. */
-  const sourceOf = (slug: string, screen: string | undefined): string => {
+  const sourceOf = (slug: string, screen: string | undefined, stylesheet?: string): string => {
     const entry = get(slug);
+    // WP-C5b: one of the design's own stylesheets, as the service allows (`isDesignStylesheetRel`).
+    if (stylesheet !== undefined) {
+      if (screen !== undefined || !isDesignStylesheetRel(stylesheet)) throw new FakeHttpError('bad-request', "That isn't one of this design's own stylesheets.");
+      const css = entry.files[stylesheet];
+      if (css === undefined) throw new FakeHttpError('not-found', `${stylesheet} isn't in this design any more.`);
+      return css;
+    }
     const file = entry.design.kind === 'page' ? 'index.html' : entry.design.screens.find((item) => item.id === screen)?.file;
     if (!file) throw new FakeHttpError('not-found', 'That screen is not part of this design.');
     const text = entry.files[file];
@@ -470,6 +514,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     files: Record<string, string | null>;
     screens?: Screen[];
     comments?: Comment[];
+    /** Op `size` (WP-C4): the design's sizes after the change. */
+    viewports?: DesignJson['viewports'];
     touched: string[];
     stamps: EditStamps;
   };
@@ -695,6 +741,99 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           stamps: { screens: fakeHash(JSON.stringify(newScreens)) },
         };
       }
+      case 'layout':
+        return {
+          ...planFakeLayout(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      // WP-C3: walls, with the service's shared rules (src/guest/fakes/walls.ts).
+      case 'wall':
+        return {
+          ...planFakeWall(
+            entry,
+            body,
+            fakeHash,
+            (code, message) => {
+              throw new FakeHttpError(code, message);
+            },
+            screensStampOf(entry),
+          ),
+          reason: 'user-edit',
+        };
+      // WP-C4: sizes, with the service's shared rules and sentences (src/guest/fakes/sizes.ts).
+      case 'size':
+        return {
+          ...planFakeSize(
+            entry,
+            body,
+            (code, message) => {
+              throw new FakeHttpError(code, message);
+            },
+            screensStampOf(entry),
+            (screens) => fakeHash(JSON.stringify(screens)),
+          ),
+          reason: 'user-edit',
+        };
+      // WP-C5a: hand styling on an element's own style, with the service's shared rules.
+      case 'style':
+        return {
+          ...planFakeStyle(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      // WP-C5b: Replace and Crop, with the service's sniffer and tag planner (src/guest/fakes/media.ts).
+      case 'media':
+        return {
+          ...planFakeMedia(
+            entry,
+            body,
+            (uploadId) => {
+              const upload = uploads.get(uploadId);
+              if (upload === undefined || upload.parts.join('').length !== upload.total) return null;
+              uploads.delete(uploadId);
+              return upload.parts.join('');
+            },
+            fakeHash,
+            (code, message) => {
+              throw new FakeHttpError(code, message);
+            },
+          ),
+          reason: 'user-edit',
+        };
+      // WP-C5b: the Code panel's Save, with the service's shared rules (src/guest/fakes/css.ts).
+      case 'css':
+        return {
+          ...planFakeCss(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      // WP-C5a: move, group, ungroup and delete, with the service's shared planner (src/shared/element-edit.ts).
+      case 'element':
+        return {
+          ...planFakeElement(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      // WP-C6: Link to... and Replace all, with the service's shared planners (src/guest/fakes/find.ts).
+      case 'goto':
+        return {
+          ...planFakeGoto(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
+      case 'replace-text':
+        return {
+          ...planFakeReplace(entry, body, fakeHash, (code, message) => {
+            throw new FakeHttpError(code, message);
+          }),
+          reason: 'user-edit',
+        };
       default:
         throw new FakeHttpError('bad-request', BAD_EDIT);
     }
@@ -723,6 +862,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       entry.design.screens = plan.screens;
       touch(entry);
     }
+    if (plan.viewports) entry.design.viewports = plan.viewports;
     if (plan.comments) entry.design.comments = plan.comments;
     const editId = newEditId();
     entry.edits.undo.push({ id: editId, label: plan.label, before, after: snapshotOf(entry), touched: plan.touched, screensTouched: plan.screens !== undefined });
@@ -752,9 +892,11 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       if ((entry.files[rel] ?? null) !== (record.after.files[rel] ?? null)) throw new FakeHttpError('stale', UNDO_STALE);
     }
     if (record.screensTouched && JSON.stringify(entry.design.screens) !== JSON.stringify(record.after.screens)) throw new FakeHttpError('stale', UNDO_STALE);
+    if (record.screensTouched && JSON.stringify(entry.design.viewports) !== JSON.stringify(record.after.viewports)) throw new FakeHttpError('stale', UNDO_STALE);
     entry.files = { ...record.before.files };
     entry.design.screens = record.before.screens.map((s) => ({ ...s }));
     entry.design.comments = record.before.comments.map((c) => ({ ...c }));
+    if (record.screensTouched) entry.design.viewports = record.before.viewports.map((viewport) => ({ ...viewport }));
     entry.edits.undo = entry.edits.undo.filter((r) => r.id !== id);
     const at = entry.edits.ledger.findIndex((e) => e.editId === id);
     if (at >= 0) entry.edits.ledger.splice(at, 1);
@@ -828,6 +970,42 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return `- Changed ${e.what} in system.json`;
       case 'system-text':
         return `- Edited ${e.file}`;
+      case 'system-file-trash':
+        return `- Moved ${e.file} to the trash; leave it out of system.json`;
+      // Phase 4 library and canvas: the fake records none of these until their lanes build them.
+      case 'layout':
+        return `- Moved ${e.moved} boards on ${e.wall} (layout only)`;
+      case 'wall':
+        return `- Changed the wall ${e.name}`;
+      case 'note':
+        return `- Changed a ${e.noteKind} on ${e.wall}`;
+      case 'size':
+        if (e.action === 'add') return `- Added the size ${e.label} to ${e.screen}`;
+        if (e.action === 'save-width') return `- Saved ${e.screen} at ${e.label} wide as a size`;
+        if (e.action === 'rename') return `- Renamed the size ${e.from ?? ''} to ${e.label}`;
+        if (e.action === 'remove') return `- Removed the size ${e.label}`;
+        return `- Resized ${e.screen} to ${e.label}`;
+      case 'style':
+        return `- Changed the ${e.property} of ${e.element} on ${e.screen ?? 'the page'}`;
+      case 'element':
+        return `- Changed ${e.element} on ${e.screen ?? 'the page'}`;
+      case 'media':
+        return `- Replaced ${e.element} on ${e.screen ?? 'the page'} with ${e.file}`;
+      case 'goto':
+        return `- Linked ${e.element} on ${e.screen ?? 'the page'} to ${e.target ?? 'nothing'}`;
+      case 'replace-text':
+        return `- Replaced "${e.find}" with "${e.replace}" in ${e.count} places`;
+      // Phase 4 whiteboard: the fake records none until src/guest/fakes/whiteboard.ts builds boards.
+      case 'board':
+        return `- Changed the board page "${e.pageTitle}" in board.json`;
+      // Phase 4 Data: a design's fake never records these (a data page's ledger is the service's); the words follow
+      // src/shared/agent/hand-edits.ts.
+      case 'data-text':
+        return `- Changed the words of part ${e.part} in data.json: "${e.before}" to "${e.after}"`;
+      case 'data-layout':
+        return `- ${e.what} (data.json)`;
+      case 'saved-rows':
+        return `- Changed the saved rows in saved/${e.dataset}.json: ${e.added} added, ${e.changed} changed, ${e.deleted} deleted`;
     }
   };
 
@@ -1118,8 +1296,47 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   };
   // ---- end WP-H ----
 
+  // ---- lane fakes (Phase 4 build plan C20): each lane registers its routes in `src/guest/fakes/<lane>.ts` ----
+  const laneRoutes = new Map<RouteKey, FakeRouteHandler>();
+  const lane: FakeLane = {
+    on: (key, handler) => {
+      if (laneRoutes.has(key)) throw new Error(`fake route registered twice: ${key}`);
+      laneRoutes.set(key, handler);
+    },
+    designs,
+    get,
+    emit,
+    takeUpload: (id) => {
+      const upload = uploads.get(id);
+      if (upload === undefined) return null;
+      uploads.delete(id);
+      return upload.parts.join('');
+    },
+    peekUpload: (id) => {
+      const upload = uploads.get(id);
+      return upload === undefined || upload.parts.join('').length !== upload.total ? null : upload.parts.join('');
+    },
+    fail: (code, message) => {
+      throw new FakeHttpError(code, message);
+    },
+    notBuilt: () => {
+      throw new FakeHttpError('internal', 'Not built yet.');
+    },
+  };
+  const artifactFakes = registerArtifactFakes(lane);
+  registerLayoutFakes(lane, fakeHash);
+  registerSystemsReviewFakes(lane);
+  registerSystemsCodeChangedFakes(lane);
+  registerSystemsFilesFakes(lane);
+  const whiteboardFakes = registerWhiteboardFakes(lane);
+  const drawingsFakes = registerDrawingsFakes(lane);
+  const dataFakes = registerDataFakes(lane);
+  const keptFakes = registerKeptFakes(lane);
+
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
     const slug = params.slug ?? '';
+    const laneRoute = laneRoutes.get(key);
+    if (laneRoute !== undefined) return laneRoute({ params, query, body });
     switch (key) {
       case 'GET /health':
         return { ok: true, version: '0.1.0-fake', epoch };
@@ -1175,7 +1392,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           .map(([name, entry]) => summary(name, entry))
           .filter((item) => (!query.kind || item.kind === query.kind) && (!query.q || item.title.toLowerCase().includes(query.q.toLowerCase())))
           .sort((a, b) => b.updated.localeCompare(a.updated));
-        return { root, designs: list, loose: looseList() };
+        // Phase 4: the new-type cards (src/guest/fakes/artifacts.ts); a kind filter lists only designs.
+        return { root, designs: list, loose: looseList(), artifacts: query.kind ? [] : artifactFakes.list() };
       }
       case 'POST /loose/import': {
         const name = String(body.name);
@@ -1205,6 +1423,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
           warnings: [],
           screensStamp: fakeHash(JSON.stringify(entry.design.screens)),
           designJson: 'ok',
+          layout: entry.design.kind === 'canvas' ? fakeLayoutView(entry.files['layout.json'], fakeHash) : null,
         };
       }
       case 'PATCH /designs/:slug': {
@@ -1285,6 +1504,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         outbox.value = {
           sessionId: String(body.sessionId),
           slug: String(body.slug),
+          ...(typeof body.system === 'string' ? { system: body.system } : {}),
           text: String(body.text),
           commentIds: Array.isArray(body.commentIds) ? body.commentIds.map(String) : [],
           version: typeof body.version === 'number' ? body.version : null,
@@ -1387,7 +1607,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         return html.slice(n * size, (n + 1) * size);
       }
       case 'GET /designs/:slug/source': {
-        const text = sourceOf(slug, query.screen);
+        const text = sourceOf(slug, query.screen, query.file);
         return { text, bytes: text.length, sha256: fakeHash(text), utf8: true, link: false };
       }
       case 'GET /designs/:slug/thumbnail':
@@ -1426,7 +1646,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         const restorePoint = pushVersion(entry, 'restore-point', null);
         const restored = pushVersion(entry, 'restored', null);
         emit(slug, 'versions');
-        emit(slug, 'files', Object.keys(entry.files));
+        // As the service does (versions.ts): a restore's `files` event names no files.
+        emit(slug, 'files');
         return { restorePoint, restored, before: restorePoint };
       }
       case 'POST /designs/:slug/export': {
@@ -1450,6 +1671,17 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'GET /presets':
         return { presets: PRESETS };
       case 'POST /chip': {
+        // Phase 4 Something else (AD-L4), as the real route: no folder is made; the chip asks the agent to pick a type.
+        if (body.anyType === true) {
+          if (body.kind !== undefined) throw new FakeHttpError('bad-request', 'Send either a type or "anyType", not both.');
+          const brief = typeof body.brief === 'string' ? body.brief.trim() : '';
+          if (brief === '') throw new FakeHttpError('bad-request', 'Say what you want made, so the agent can pick the type.');
+          const sessionId = typeof body.sessionId === 'string' ? body.sessionId : null;
+          return {
+            slug: '',
+            chip: buildAnyTypeChip({ brief, designsRoot: root, sessionId, checkCommand: null, nonce: String(Date.now()) }),
+          };
+        }
         const kind = body.kind === 'page' ? 'page' : 'canvas';
         const brief = typeof body.brief === 'string' ? body.brief : '';
         const title = brief ? brief.slice(0, 60) : kind === 'page' ? 'Untitled page' : 'Untitled design';
@@ -1565,7 +1797,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       case 'POST /designs/:slug/hand-edits/clear': {
         const entry = editGet(slug);
         const upTo = body.upTo;
-        if (typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < 1) throw new FakeHttpError('bad-request', 'That hand-edit position is not one Design Chamber handed out.');
+        // `drawingsUpTo` beside it: the message carried hand changes to the drawings (the fake keeps no list of those).
+        if (typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < (body.drawingsUpTo === undefined ? 1 : 0)) throw new FakeHttpError('bad-request', 'That hand-edit position is not one Design Chamber handed out.');
         entry.edits.ledger = entry.edits.ledger.filter((item) => item.seq > upTo);
         return { ok: true };
       }
@@ -1722,6 +1955,8 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
         throw new FakeHttpError('not-found', 'That scan is no longer available. Scan the folder again.');
       }
       // ---- end Phase 2.6 E1 ----
+      // Phase 4 library and canvas §E: Review updates (rows 3 to 5) are `fakes/systems-review.ts`, Files (row 6)
+      // `fakes/systems-files.ts`, Code changed (row 7) `fakes/systems-code-changed.ts`.
     }
   };
 
@@ -1773,6 +2008,11 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
       return fromFile.left;
     },
     references,
+    artifacts: artifactFakes.items,
+    whiteboards: whiteboardFakes,
+    drawings: drawingsFakes,
+    data: dataFakes,
+    kept: keptFakes,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
     },

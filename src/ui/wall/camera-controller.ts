@@ -6,7 +6,8 @@
 import { DEFAULT_CAMERA, fitArea, fitBox, focusArtboard, zoomAt, type Camera } from '../../guest/camera.ts';
 import { debounce } from '../components/dom.ts';
 import { PRESENT_GUTTER, PRESENT_GUTTER_COMPACT, presentCamera } from '../model/present-model.ts';
-import { cameraAfterResize, surfaceChange, PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera, type SurfaceBox } from '../model/wall-model.ts';
+import { currentDevice } from '../components/device.ts';
+import { cameraAfterResize, floorHintFor, LABEL_TOUCH_REACH, surfaceChange, PAGE_GUTTER, PAGE_GUTTER_COMPACT, pageCamera, type SurfaceBox } from '../model/wall-model.ts';
 import type { Late, WallContext } from './wall-context.ts';
 import type { Board, Rect } from './wall-types.ts';
 
@@ -20,9 +21,13 @@ export type CameraHooks = {
   /** Page presentation: size the one frame for the new stage. */
   rebuildLayout: () => void;
   placeLabels: () => void;
+  /** Fit or a zoom out stopped at the lowest zoom (`floorHintFor`): the hint says so. */
+  atFloor: () => void;
   /** Which pins fold into a count depends on the zoom. */
   scaleChanged: (scale: number) => void;
   queueSync: () => void;
+  /** A board is in the hand: a fit the resize asks for waits for `released`. */
+  boardHeld: () => boolean;
 };
 
 /** Screen px of the wall that something covers: a drawer on the right, the rail's Tweaks sheet below. */
@@ -40,6 +45,8 @@ export type CameraController = {
   quietFit: () => boolean;
   /** Fit everything and forget that the user moved the camera. */
   fit: () => void;
+  /** The held board was let go: does the fit a new width asked for meanwhile. */
+  released: () => void;
   /** Page presentation: size the frame and place it for the current stage and view. */
   layoutPage: () => void;
   zoomAtCentre: (factor: number) => void;
@@ -88,6 +95,7 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   const apply = (): void => {
     const { surface } = ctx;
     ctx.world.style.transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})`;
+    if (ctx.pinWorld) ctx.pinWorld.style.transform = ctx.world.style.transform;
     surface.style.setProperty('--dc-inv', String(1 / camera.scale));
     surface.style.setProperty('--dc-scale', String(camera.scale));
     surface.style.setProperty('--dc-grid', `${Math.max(8, 24 * camera.scale)}px`);
@@ -104,7 +112,9 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   };
 
   const set = (next: Camera, user: boolean): void => {
+    const from = camera.scale;
     camera = next;
+    if (user && !pageMode && floorHintFor({ kind: 'move', from, to: next.scale })) hooks().atFloor();
     if (user) {
       userMoved = true;
       hooks().closePopover();
@@ -123,7 +133,8 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
     if (!(bounds.w > 0 && bounds.h > 0)) return { ...DEFAULT_CAMERA };
     // The first row's label is 22 px tall and sits above its frame at any zoom, so it needs about 26 px over the frame; the
     // rail's 16 px padding would clip the screen's ⋯ button. Make room at the top only (the width is what the rail is short of).
-    const labelRoom = Math.max(0, TOP_LABEL_ROOM - padding);
+    // Under a finger the label's controls reach 22 px higher (a 44 px target), and that reach stays on the stage too.
+    const labelRoom = Math.max(0, TOP_LABEL_ROOM + (currentDevice().coarse ? LABEL_TOUCH_REACH : 0) - padding);
     const fitted = fitBox({ x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h }, { width: area.width, height: area.height - labelRoom }, { padding });
     return labelRoom === 0 ? fitted : { ...fitted, y: fitted.y + labelRoom };
   };
@@ -146,6 +157,8 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   /** The exact bottom edge with `lastBox`: an edge easing above the wall moves the top only. */
   let lastBottom = 0;
   let followedY = 0;
+  /** A new width arrived while a board was in the hand: its fit is still to do. */
+  let fitWaits = false;
   const follow = (): void => {
     const rect = ctx.surfaceRect();
     ctx.surfaceSize = { w: Math.round(rect.width), h: Math.round(rect.height) };
@@ -161,7 +174,9 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
     // The exact top, not rounded: an eased edge moves by fractions of a pixel each frame and the view follows it to the fraction.
     const box: SurfaceBox = { w: ctx.surfaceSize.w, h: ctx.surfaceSize.h, top: rect.top };
     if (surfaceChange(lastBox, box) === 'height') followedY += box.top - (lastBox?.top ?? box.top);
-    camera = { ...camera, ...cameraAfterResize({ camera, userMoved, before: lastBox, after: box, fit: fitView }) };
+    const held = hooks().boardHeld();
+    if (held && lastBox !== null && surfaceChange(lastBox, box) === 'size') fitWaits = true;
+    camera = { ...camera, ...cameraAfterResize({ camera, userMoved, held, before: lastBox, after: box, fit: fitView }) };
     lastBox = box;
     lastBottom = rect.bottom;
     apply();
@@ -170,21 +185,35 @@ export const createCameraController = (ctx: WallContext, hooks: Late<CameraHooks
   observer.observe(ctx.surface);
   ctx.scope.add(() => observer.disconnect());
 
+  const quietFit = (): boolean => {
+    if (userMoved) return false;
+    // The callers fit in the same task that docks, resizes or closes a drawer: the resize observer has not run yet.
+    const rect = ctx.surfaceRect();
+    if (rect.width > 0 && rect.height > 0) ctx.surfaceSize = { w: Math.round(rect.width), h: Math.round(rect.height) };
+    camera = fitView();
+    return true;
+  };
+
   return {
     get: () => camera,
     set,
     apply,
     fitView,
-    quietFit: () => {
-      if (userMoved) return false;
-      camera = fitView();
-      return true;
+    quietFit,
+    released: () => {
+      if (!fitWaits) return;
+      fitWaits = false;
+      if (quietFit()) apply();
     },
     fit: () => {
       userMoved = false;
       hooks().closePopover();
+      const from = camera.scale;
       camera = fitView();
       apply();
+      // Only on a stage that has its size: before that every fit lands on the floor and means nothing.
+      const sized = ctx.surfaceSize.w > 0 && ctx.surfaceSize.h > 0;
+      if (!pageMode && sized && floorHintFor({ kind: 'fit', from, to: camera.scale })) hooks().atFloor();
     },
     layoutPage,
     zoomAtCentre: (factor) => set(zoomAt(camera, camera.scale * factor, centre()), true),

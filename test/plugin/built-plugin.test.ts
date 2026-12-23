@@ -4,10 +4,13 @@
 // `npm run check` (test/package-tree.test.ts checks that it imports nothing).
 
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+
+import { designChamberDataDir } from '../../src/shared/app-data.ts';
+import { useTmpRoot } from '../helpers/tmp-root.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const BUILT = path.join(REPO_ROOT, 'dist', 'plugin', 'index.js');
@@ -26,7 +29,7 @@ const loadPlugin = async (): Promise<{ id: string; setup: (ctx: unknown) => Prom
   return module.default;
 };
 
-test('setup registers design_check, design_list and design_read, each with plain JSON Schema input', async () => {
+test('setup registers design_check, design_look, design_list and design_read, each with plain JSON Schema input', async () => {
   const plugin = await loadPlugin();
   assert.equal(plugin.id, 'design-chamber');
   const added: RegisteredTool[] = [];
@@ -40,7 +43,7 @@ test('setup registers design_check, design_list and design_read, each with plain
     },
   });
   assert.equal(transforms, 1);
-  assert.deepEqual(added.map((one) => one.name), ['design_check', 'design_list', 'design_read']);
+  assert.deepEqual(added.map((one) => one.name), ['design_check', 'design_look', 'design_list', 'design_read']);
   for (const one of added) {
     assert.deepEqual(one.options, { codemode: false }, one.name);
     assert.ok(one.description.length > 0 && one.description.length <= 200 && !one.description.includes('—'), one.name);
@@ -48,8 +51,9 @@ test('setup registers design_check, design_list and design_read, each with plain
     assert.equal(one.input.type, 'object');
     assert.equal(typeof one.execute, 'function');
   }
-  assert.deepEqual(Object.keys(added[1]?.input.properties as object).sort(), ['kind', 'project', 'text']);
-  assert.deepEqual(Object.keys(added[2]?.input.properties as object), ['design']);
+  assert.deepEqual(Object.keys(added[1]?.input.properties as object), ['design', 'system', 'what', 'size', 'width', 'from', 'element', 'frames', 'scheme']);
+  assert.deepEqual(Object.keys(added[2]?.input.properties as object).sort(), ['kind', 'project', 'text']);
+  assert.deepEqual(Object.keys(added[3]?.input.properties as object), ['design']);
   const [tool] = added;
   assert.ok(tool);
   assert.equal(tool.name, 'design_check');
@@ -74,7 +78,7 @@ test('the built tools refuse a path before they read anything', async () => {
     assert.ok(found, name);
     return found;
   };
-  for (const name of ['design_check', 'design_read']) {
+  for (const name of ['design_check', 'design_look', 'design_read']) {
     const result = await byName(name).execute({ design: '../../etc' }, { sessionID: 'ses_1' });
     assert.equal(result.content, 'That is not a design folder name. Use the name of a folder in the Designs folder, such as pricing-page.', name);
     assert.deepEqual(result.metadata, { designChamber: { exit: 2 } });
@@ -82,6 +86,27 @@ test('the built tools refuse a path before they read anything', async () => {
   const list = await byName('design_list').execute({ project: '../../etc' }, { sessionID: 'ses_1' });
   assert.match(list.content, /^project must be the full path of a project folder/);
   assert.deepEqual(list.metadata, { designChamber: { exit: 2 } });
+});
+
+// OpenChamber starts OpenCode on its own program or on Node, so this process stands in for it: a real spawn of the real CLI.
+test('the built tool runs the real check command on Node', { skip: process.platform === 'win32' ? 'the settings folder cannot be moved with HOME alone' : false }, async (t) => {
+  const tmp = await useTmpRoot(t, 'dc-plugin-real-');
+  const data = designChamberDataDir({ platform: process.platform, homeDir: tmp.at('home'), appData: undefined, xdgConfigHome: undefined, join: path.join });
+  mkdirSync(data, { recursive: true });
+  mkdirSync(tmp.at('designs'), { recursive: true });
+  writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ version: 1, root: tmp.at('designs') }));
+  writeFileSync(path.join(data, 'runtime.json'), JSON.stringify({ v: 1, execPath: process.execPath, electron: false, version: 'x', updated: 'x' }));
+  const home = process.env.HOME;
+  process.env.HOME = tmp.at('home');
+  t.after(() => {
+    if (home === undefined) delete process.env.HOME;
+    else process.env.HOME = home;
+  });
+  const plugin = await loadPlugin();
+  const tools: RegisteredTool[] = [];
+  await plugin.setup({ tool: { transform: (fn: (tools: { add: (tool: RegisteredTool) => void }) => void) => fn({ add: (tool) => tools.push(tool) }) } });
+  const result = await tools[0]?.execute({ design: 'no-such-design', static: true }, {});
+  assert.match(result?.content ?? '', /That is not a design in .*designs/, 'the CLI itself answered');
 });
 
 test('the plugin never talks to the service: no token, no port, no fetch, in the source or the build', () => {

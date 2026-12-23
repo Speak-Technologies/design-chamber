@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="324" height="287" viewBox="-2 -2 324 287.2">
+<style>text{white-space:pre;font-kerning:none;font-variant-ligatures:none;font-feature-settings:&quot;kern&quot; 0,&quot;liga&quot; 0,&quot;calt&quot; 0;font-synthesis:none}</style>
+<g data-id="tx_1">
+<text x="0" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">Plain, </text>
+<text x="45.33" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="700" font-style="normal" fill="#1f1f1d">bold</text>
+<text x="78.8" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">, </text>
+<text x="87.33" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="italic" fill="#1f1f1d">italic</text>
+<text x="121.68" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">, </text>
+<text x="130.21" y="16.01" font-family="&quot;DC Board Mono&quot;, &quot;DC Board Sans&quot;, monospace" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">code</text>
+<text x="168.61" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">, </text>
+<text x="177.14" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">struck</text>
+<rect x="177.14" y="11.73" width="44.8" height="0.96" fill="#1f1f1d"/>
+<text x="221.94" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d"> and a </text>
+<text x="268.18" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#2a64c4">link</text>
+<rect x="268.18" y="17.61" width="27.98" height="0.96" fill="#2a64c4"/>
+<text x="296.16" y="16.01" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">.</text>
+<text x="0" y="36.81" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">•</text>
+<text x="20" y="36.81" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">A bullet</text>
+<text x="20" y="57.61" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">1.</text>
+<text x="40" y="57.61" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">A numbered child</text>
+<rect x="0" y="67.53" width="12.8" height="12.8" rx="2.56" ry="2.56" fill="none" stroke="#1f1f1d" stroke-width="1.28" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M2.82 74.18L5.38 76.74L9.98 71.37" fill="none" stroke="#1f1f1d" stroke-width="1.92" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="20" y="78.41" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">Done</text>
+<rect x="0" y="88.33" width="12.8" height="12.8" rx="2.56" ry="2.56" fill="none" stroke="#1f1f1d" stroke-width="1.28" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="20" y="99.21" font-family="&quot;DC Board Serif&quot;, &quot;DC Board Sans&quot;, serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">To do</text>
+</g>
+<g data-id="tx_2">
+<text x="1.94" y="232" font-family="&quot;DC Board Hand&quot;, &quot;DC Board Sans&quot;, cursive" font-size="32" font-weight="400" font-style="normal" fill="#1f1f1d">Sketchy</text>
+<text x="0" y="273.6" font-family="&quot;DC Board Hand&quot;, &quot;DC Board Sans&quot;, cursive" font-size="32" font-weight="400" font-style="normal" fill="#1f1f1d">heading</text>
+</g>
+</svg>

@@ -16,6 +16,7 @@ import {
   coveredAreas,
   deriveReview,
   effectiveLayout,
+  guessPictureRole,
   humaniseSystemId,
   isBoardLayout,
   isReservedSystemId,
@@ -383,6 +384,72 @@ describe('buildSystemDetail', () => {
     );
     assert.ok(detail.problems.length >= 9, JSON.stringify(detail.problems));
     assert.equal(detail.unreadable, null);
+  });
+
+  describe('logos[].role (Phase 4 A4)', () => {
+    const logoFiles = [
+      { rel: 'assets/logos/mark.svg', bytes: 5 },
+      { rel: 'assets/logos/wordmark.png', bytes: 5 },
+      { rel: 'sources/references/home.png', bytes: 5 },
+    ];
+    const read = (logos: unknown[], files = logoFiles) => buildSystemDetail(source({ systemJson: JSON.stringify({ logos }), files }), RULES);
+
+    test('a logo without a role, with role "logo", or with a role this build does not know reads exactly as it always did', () => {
+      const before = read([{ file: 'assets/logos/mark.svg', variant: 'mark', note: 'On dark' }, { file: 'assets/logos/wordmark.png' }]);
+      const withRoles = read([{ file: 'assets/logos/mark.svg', variant: 'mark', note: 'On dark', role: 'logo' }, { file: 'assets/logos/wordmark.png', role: 'banana' }]);
+      assert.deepEqual(before.logos, [
+        { file: 'assets/logos/mark.svg', variant: 'mark', note: 'On dark' },
+        { file: 'assets/logos/wordmark.png', variant: 'primary', note: '' },
+      ]);
+      assert.deepEqual(withRoles.logos, before.logos);
+      assert.deepEqual(withRoles.problems, before.problems);
+      assert.deepEqual(before.problems, []);
+    });
+
+    test('a reference is checked like a logo but never reaches detail.logos, so no board, copy, export or living page sees it', () => {
+      const detail = read([{ file: 'assets/logos/mark.svg' }, { file: 'sources/references/home.png', role: 'reference' }]);
+      assert.deepEqual(detail.logos.map((logo) => logo.file), ['assets/logos/mark.svg']);
+      assert.deepEqual(detail.problems, []);
+    });
+
+    test('a reference whose file is missing or in the wrong folder is a problem, and is still left out of the logos', () => {
+      const missing = read([{ file: 'sources/references/gone.png', role: 'reference' }]);
+      assert.deepEqual(missing.logos, []);
+      assert.deepEqual(missing.problems, [{ entry: 'logos[0]', message: 'sources/references/gone.png is missing.' }]);
+      const stray = read([{ file: 'assets/fonts/x.woff2', role: 'reference' }, { file: '../outside.png', role: 'reference' }]);
+      assert.deepEqual(stray.logos, []);
+      assert.deepEqual(stray.problems.map((problem) => problem.message), ['A reference picture must be in sources/references/.', 'A reference picture must be in sources/references/.']);
+    });
+
+    test('only "reference" changes anything: the same entry with any other role is a logo, and a logo outside assets/logos is still refused', () => {
+      assert.deepEqual(read([{ file: 'sources/references/home.png', role: 'Reference' }]).logos, [], 'a different case is not the role, so it is a logo outside assets/logos and is refused');
+      assert.deepEqual(read([{ file: 'sources/references/home.png', role: 'Reference' }]).problems.map((problem) => problem.message), ['A logo file must be in assets/logos/.']);
+    });
+
+    test('a system with only references reads as empty, and a reference does not move the Brand fingerprint', () => {
+      const one = buildSystemDetail(source({ systemJson: JSON.stringify({ logos: [{ file: 'sources/references/home.png', role: 'reference' }] }), files: logoFiles }), RULES);
+      assert.equal(one.empty, true);
+      const none = buildSystemDetail(source({ systemJson: JSON.stringify({}), files: logoFiles }), RULES);
+      assert.deepEqual(sectionFingerprints(one, { 'sources/references/home.png': 'a'.repeat(64) }), sectionFingerprints(none, {}));
+    });
+  });
+
+  describe('guessPictureRole (Phase 4 A4)', () => {
+    const guess = (width: number | null, height: number | null, svg = false) => guessPictureRole({ svg, width, height });
+    test('an SVG is a logo whatever its size; a raster is a logo up to 512 px on its long side and 3:1 either way', () => {
+      assert.equal(guess(4000, 100, true), 'logo');
+      assert.equal(guess(512, 512), 'logo');
+      assert.equal(guess(513, 513), 'reference');
+      assert.equal(guess(300, 100), 'logo');
+      assert.equal(guess(301, 100), 'reference');
+      assert.equal(guess(100, 301), 'reference');
+      assert.equal(guess(1440, 900), 'reference');
+    });
+    test('a size that is unknown or empty stays a logo', () => {
+      assert.equal(guess(null, null), 'logo');
+      assert.equal(guess(800, null), 'logo');
+      assert.equal(guess(0, 0), 'logo');
+    });
   });
 
   test('unreadable system.json: the whole-system sentence, tokens.css still shows', () => {
@@ -780,7 +847,25 @@ describe('builder depth contract (system-builder-depth.md §4.3)', () => {
     assert.deepEqual(detail.icons, []);
     assert.deepEqual(detail.screens, []);
     assert.deepEqual(detail.review.motion, { state: 'not-reviewed', note: null });
-    const { depth: _depth, pairs: _pairs, outOfScope: _outOfScope, icons: _icons, screens: _screens, viewports: _viewports, ...rest } = detail;
+    // Phase 4 S1, S5: the logos read as a virtual Logos group (nothing written), and the cover from the same data.
+    assert.deepEqual(detail.assetGroups, [{ id: 'logos', name: 'Logos', tile: 'm', virtual: true, items: [{ file: 'assets/logos/mark.svg', kind: 'picture', bytes: 200, pages: null }] }]);
+    assert.deepEqual(detail.cover, {
+      name: 'Acme',
+      description: 'Calm and plain.',
+      plates: [
+        { name: '--accent', value: '#2456d6' },
+        { name: '--brand', value: '#c2410c' },
+        { name: '--bg', value: '#ffffff' },
+        { name: '--surface', value: '#f6f6f4' },
+        { name: '--fg', value: '#1b1b1b' },
+        { name: '--accent-fg', value: '#ffffff' },
+      ],
+      logo: 'assets/logos/mark.svg',
+      updated: '2026-11-19T10:00:00.000Z',
+    });
+    // Phase 4 S4: no component groups until some are written.
+    assert.deepEqual(detail.componentGroups, []);
+    const { depth: _depth, pairs: _pairs, outOfScope: _outOfScope, icons: _icons, screens: _screens, viewports: _viewports, assetGroups: _groups, cover: _cover, componentGroups: _componentGroups, ...rest } = detail;
     const { motion: _motionReview, ...review } = rest.review;
     const old = {
       ...rest,

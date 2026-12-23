@@ -126,7 +126,8 @@ const COLOUR_FUNCTION = /^(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(([^()]*)\
 const COLOUR_SPACES: ReadonlySet<string> = new Set(['srgb', 'srgb-linear', 'display-p3', 'a98-rgb', 'prophoto-rgb', 'rec2020', 'xyz', 'xyz-d50', 'xyz-d65']);
 const COLOUR_ARGUMENT = new RegExp(`^(?:${NUMBER}(?:%|deg|rad|grad|turn)?|none)$`, 'i');
 
-const isColour = (text: string): boolean => {
+/** A CSS colour as written or as a browser computes it: hex, a named colour, `transparent`, `currentcolor`, or one colour function with plain number arguments. */
+export const isColour = (text: string): boolean => {
   if (HEX_COLOUR.test(text) || NAMED_COLOURS.has(text.toLowerCase())) return true;
   const match = COLOUR_FUNCTION.exec(text);
   if (match === null) return false;
@@ -352,7 +353,12 @@ export const resolveTokenSection = (recorded: TokenSection | null | undefined, c
  */
 export type ContextRules = 'system' | 'extraction';
 
-const DARK_MEDIA = '@media(prefers-color-scheme:dark)';
+// Asked for every token, so these two stop at the first character that differs: a long selector or condition is never copied for each.
+const DARK_MEDIA = /^\s*@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*$/i;
+const isRoot = (selector: string): boolean => {
+  const text = selector.trim();
+  return text.length === ':root'.length && text.toLowerCase() === ':root';
+};
 const normaliseAtRule = (prelude: string): string => prelude.toLowerCase().replace(/\s*([():,])\s*/g, '$1').replace(/\s+/g, ' ').trim();
 /** Lower case, single spaces, attribute selectors without quotes or inner spaces (`[data-theme="dark"]` → `[data-theme=dark]`). */
 const normaliseSelector = (selector: string): string =>
@@ -372,8 +378,7 @@ const partsOf = (ctx: TokenContext): { atRules: readonly string[]; selectors: re
 const isLightParts = (atRules: readonly string[], selectors: readonly string[], rules: ContextRules): boolean => {
   const [selector] = selectors;
   if (atRules.length === 0 && selectors.length === 1 && selector !== undefined) {
-    const list = selectorList(selector);
-    return rules === 'system' ? list.length === 1 && list[0] === ':root' : list.every((one) => LIGHT_EXTRACTION.has(one));
+    return rules === 'system' ? isRoot(selector) : selectorList(selector).every((one) => LIGHT_EXTRACTION.has(one));
   }
   const [atRule] = atRules;
   return rules === 'extraction' && atRules.length === 1 && selectors.length === 0 && atRule !== undefined && normaliseAtRule(atRule) === '@theme';
@@ -383,11 +388,10 @@ const isDarkParts = (atRules: readonly string[], selectors: readonly string[], r
   const [selector] = selectors;
   const [atRule] = atRules;
   if (selectors.length !== 1 || selector === undefined) return false;
-  const list = selectorList(selector);
-  if (atRules.length === 1 && atRule !== undefined && normaliseAtRule(atRule) === DARK_MEDIA) {
-    return rules === 'system' ? list.length === 1 && list[0] === ':root' : list.every((one) => one === ':root' || one === 'html');
+  if (atRules.length === 1 && atRule !== undefined && DARK_MEDIA.test(atRule)) {
+    return rules === 'system' ? isRoot(selector) : selectorList(selector).every((one) => one === ':root' || one === 'html');
   }
-  return rules === 'extraction' && atRules.length === 0 && list.every((one) => DARK_TOP_EXTRACTION.has(one));
+  return rules === 'extraction' && atRules.length === 0 && selectorList(selector).every((one) => DARK_TOP_EXTRACTION.has(one));
 };
 
 export const isLightContext = (ctx: TokenContext, rules: ContextRules): boolean => {
@@ -400,6 +404,33 @@ export const isDarkContext = (ctx: TokenContext, rules: ContextRules): boolean =
   if (ctx.kind === 'root') return false;
   const { atRules, selectors } = partsOf(ctx);
   return isDarkParts(atRules, selectors, rules);
+};
+
+/** One theme written as an attribute or a class: `[data-theme=ocean]`, `[data-mode=ocean]`, `.theme-ocean`, optionally on `:root` or `html`. */
+const OTHER_THEME_SELECTOR = /^(?::root|html)?(?:\[data-(?:theme|mode)=([a-z0-9_-]{1,40})\]|\.theme-([a-z0-9_-]{1,40}))$/;
+
+/** The most theme names a scan keeps (the page shows five of them). */
+export const OTHER_THEMES_MAX = 20;
+
+/**
+ * Phase 4 A8: the names of the themes a block of custom properties belongs to when they are neither light nor dark
+ * (`[data-theme=ocean]`, `[data-mode=contrast]`, `.theme-brand`). Design Chamber reads light and dark only, so the scan
+ * counts these to tell the person what it left out. A block inside an at-rule, a selector that holds anything else,
+ * and the names `light` and `dark` are not counted. Lower case, in the order the selectors list them.
+ */
+export const otherThemeNames = (ctx: TokenContext): string[] => {
+  if (ctx.kind === 'root') return [];
+  const { atRules, selectors } = partsOf(ctx);
+  const [selector] = selectors;
+  if (atRules.length > 0 || selectors.length !== 1 || selector === undefined) return [];
+  const names: string[] = [];
+  for (const part of selectorList(selector)) {
+    const match = OTHER_THEME_SELECTOR.exec(part);
+    const name = match?.[1] ?? match?.[2];
+    if (name === undefined) return []; // one part that isn't a theme makes the whole rule component styling
+    if (name !== 'light' && name !== 'dark' && !names.includes(name)) names.push(name);
+  }
+  return names;
 };
 
 /** A block of the mode a system writes into: the rule itself is the `:root` (not an at-rule nested in one). */

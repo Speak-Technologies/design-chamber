@@ -13,7 +13,8 @@
 //   class names are ours, never the system's;
 // - logos and icons are only ever `<img src="assets/logos/…">` or `assets/icons/…` (the bundler makes a
 //   data: URL, and an SVG as an image never runs script). An SVG file's content is never put in the
-//   document as markup: nothing checks what is inside it;
+//   document as markup: nothing checks what is inside it. A picture in an asset group (Phase 4 S1) is
+//   the same `<img>` of `assets/media/…`; a video's part is the caller's (`video`), a PDF is our own text;
 // - a live example (a component's, and a pattern or brand entry's) is not drawn here: the caller passes
 //   `example` (the board puts it in an inert template, the living page a PNG), because that part
 //   depends on the board script;
@@ -21,9 +22,10 @@
 // - an easing curve is our own SVG, built from the numbers of a validated value and nothing else
 //   (inline on the board, a data: picture on the living page).
 
-import { SYSTEM_ENTRY_ID_PATTERN, SYSTEM_MOTION_STEPS_MAX, SYSTEM_TOKEN_NAME_PATTERN } from '../../shared/limits.ts';
+import { LOGOS_GROUP_ID } from '../../shared/asset-groups.ts';
+import { SYSTEM_BOARD_VIDEO_BYTES_MAX, SYSTEM_ENTRY_ID_PATTERN, SYSTEM_MOTION_STEPS_MAX, SYSTEM_TOKEN_NAME_PATTERN } from '../../shared/limits.ts';
 import { darkVarOf, entryKeyOf, isBoardEntryKey, typeVarOf, type BoardEntryKind } from '../../shared/system-board.ts';
-import { AREA_OF_SECTION, effectiveLayout } from '../../shared/system-json.ts';
+import { AREA_OF_SECTION, effectiveLayout, screenAreaOf } from '../../shared/system-json.ts';
 import { parseMotionValue, validateTokenValue, type MotionValue, type TypeField } from '../../shared/token-edit.ts';
 import type {
   BoardLayout,
@@ -32,10 +34,12 @@ import type {
   FontAsset,
   LogoAsset,
   SystemArea,
+  SystemAssetItem,
   SystemColourPair,
   SystemComponent,
   SystemDetail,
   SystemEntryText,
+  SystemScreenKind,
   SystemSection,
   SystemToken,
   TokenSection,
@@ -71,7 +75,7 @@ export type SpecimenOptions = {
   tinted?: ReadonlySet<string>;
   /** A page with no `<svg>` element and nothing to hover (the living page): curves as pictures, no motion demo. */
   still?: boolean;
-  /** The system screens of an area, after its entries ('' for none). The living page pictures them; the board draws none. */
+  /** The system screens of an area, after its entries ('' for none). The living page pictures them; the board points at them (`screenCards`). */
   screens?: (area: 'patterns' | 'brand') => string;
   /** The example part of a card, called only for an entry that names an example. Absent → no example part. */
   example?: (entry: ExampleEntry) => string;
@@ -83,6 +87,11 @@ export type SpecimenOptions = {
   styleClass?: (declarations: string) => string;
   /** Which markdown vocabulary the bodies render in: the board's full one, or the living page's allowlist one. */
   markdown?: MarkdownProfile;
+  /**
+   * Phase 4 S1: the picture part of a video in an asset group (the board plays it, the living page shows a still). Absent →
+   * the video's name and a sentence.
+   */
+  video?: (item: SystemAssetItem, url: string | null) => string;
 };
 
 /** ` class="base" style="…"`, or ` class="base <generated>"` when the caller takes declarations as classes. */
@@ -150,8 +159,8 @@ const tableHeader = (cells: readonly string[]): string =>
 const tableCell = (name: 'name' | 'preview' | 'notes', inner: string): string => `<div class="dc-tcell dc-tcell-${name}" role="cell">${inner}</div>`;
 
 /** A file name inside one contract folder, as a URL path the bundler decodes back. */
-const assetUrl = (rel: string): string | null => {
-  const match = /^assets\/(fonts|logos|icons)\/([A-Za-z0-9_][A-Za-z0-9._ -]{0,79})$/.exec(rel);
+export const assetUrl = (rel: string): string | null => {
+  const match = /^assets\/(fonts|logos|icons|media)\/([A-Za-z0-9_][A-Za-z0-9._ -]{0,79})$/.exec(rel);
   if (match === null || match[2] === undefined || match[2].includes('..')) return null;
   return `assets/${match[1] ?? ''}/${encodeURIComponent(match[2])}`;
 };
@@ -641,12 +650,27 @@ const componentTable = (components: readonly SystemComponent[], example: Specime
   );
 
 const componentsParts = (detail: SystemDetail, example: SpecimenOptions['example']): SectionParts => {
-  const body = runsOf(detail.components, (component) => effectiveLayout(detail, 'components', component.layout))
-    .map((run) => {
-      if (run.layout === 'table') return componentTable(run.items, example);
-      const cards = run.items.map((component) => componentCard(component, example, run.layout !== 'full')).join('');
-      if (run.layout === 'full') return `<div class="dc-run-full">${cards}</div>`;
-      return `<div class="dc-grid dc-components${run.layout === 'compact' ? ' dc-run-compact' : ' dc-run-card'}">${cards}</div>`;
+  const runs = (components: readonly SystemComponent[]): string =>
+    runsOf(components, (component) => effectiveLayout(detail, 'components', component.layout))
+      .map((run) => {
+        if (run.layout === 'table') return componentTable(run.items, example);
+        const cards = run.items.map((component) => componentCard(component, example, run.layout !== 'full')).join('');
+        if (run.layout === 'full') return `<div class="dc-run-full">${cards}</div>`;
+        return `<div class="dc-grid dc-components${run.layout === 'compact' ? ' dc-run-compact' : ' dc-run-card'}">${cards}</div>`;
+      })
+      .join('');
+  // Phase 4 S4: with component groups, each group under its own heading in the group's order (Other last); without
+  // them, one list as before groups existed.
+  const groups = detail.componentGroups ?? [];
+  if (groups.length === 0) return { title: 'Components', body: runs(detail.components), empty: 'No components yet.' };
+  const byId = new Map(detail.components.map((component) => [component.id, component]));
+  const body = groups
+    .map((group) => {
+      const members = group.components.flatMap((id) => {
+        const component = byId.get(id);
+        return component === undefined ? [] : [component];
+      });
+      return members.length === 0 ? '' : `<h3>${escapeHtml(group.name)}</h3>${runs(members)}`;
     })
     .join('');
   return { title: 'Components', body, empty: 'No components yet.' };
@@ -685,12 +709,14 @@ const KIND_LABELS: Readonly<Record<string, string>> = {
 const entryTextCard = (kind: 'pattern' | 'brand', entry: SystemEntryText, markdown: MarkdownProfile, example: SpecimenOptions['example'], fit: boolean): string => {
   const key = SYSTEM_ENTRY_ID_PATTERN.test(entry.id) ? entryAttr(kind, entry.id) : '';
   const exampleHtml = examplePart(kind, entry, entry.title, example);
+  // A body that opens with its own title shows the title once: the card's label (KI-36), as a note's does.
+  const body = entry.text === null ? '' : withoutLeadingTitle(entry.text, entry.title);
   return (
     `<div class="dc-card dc-text${fit && exampleHtml !== '' ? ' dc-fit' : ''}"${key}><h3>${escapeHtml(entry.title)}</h3>` +
     `<div class="dc-value">${escapeHtml(KIND_LABELS[entry.kind] ?? entry.kind)}</div>` +
     (entry.note !== '' ? `<div class="dc-note">${escapeHtml(entry.note)}</div>` : '') +
     exampleHtml +
-    (entry.text !== null && entry.text.trim() !== '' ? `<div class="dc-body">${renderMarkdown(entry.text, markdown)}</div>` : '') +
+    (body.trim() !== '' ? `<div class="dc-body">${renderMarkdown(body, markdown)}</div>` : '') +
     (entry.problem !== null ? `<div class="dc-problem">${escapeHtml(entry.problem)}</div>` : '') +
     '</div>'
   );
@@ -717,8 +743,8 @@ const entryTextRow = (
   const title =
     `<div><strong>${escapeHtml(entry.title)}</strong></div>` +
     (isEntryText ? `<div class="dc-value">${escapeHtml(KIND_LABELS[entry.kind] ?? entry.kind)}</div>` : '');
-  // A note's own leading heading repeats the title cell: dropped, as on the note cards.
-  const body = entry.text === null ? '' : isEntryText ? entry.text : withoutLeadingTitle(entry.text, entry.title);
+  // An entry's own leading heading repeats the title cell: dropped, as on the cards.
+  const body = entry.text === null ? '' : withoutLeadingTitle(entry.text, entry.title);
   const guidance = body.trim() !== '' ? `<div class="dc-body">${renderMarkdown(body, markdown)}</div>` : '';
   const exampleHtml = isEntryText && kind !== 'note' ? examplePart(kind, entry, entry.title, example) : '';
   return (
@@ -757,6 +783,33 @@ const entryTextRuns = (kind: 'pattern' | 'brand', detail: SystemDetail, entries:
     })
     .join('');
 
+/** What each kind of system screen is called on its card (the Screens view uses the same words). */
+const SCREEN_KIND_WORDS: Readonly<Record<SystemScreenKind, string>> = { page: 'Page template', pattern: 'Pattern', state: 'Screen state', marketing: 'Marketing' };
+
+/**
+ * The board's Screens row for one area (KI-42): one small card per screen with its title, kind and sizes, and the entry key a
+ * click turns into "open it in the Screens view". No frame and none of the screen's markup: the card only points at it. The
+ * living page pictures the same screens itself and takes no link.
+ */
+export const screenCards = (detail: SystemDetail, area: 'patterns' | 'brand'): string => {
+  const screens = detail.screens.filter((screen) => screenAreaOf(screen.kind) === area);
+  if (screens.length === 0) return '';
+  const cards = screens
+    .map((screen) => {
+      const key = SYSTEM_ENTRY_ID_PATTERN.test(screen.id) ? entryAttr('screen', screen.id) : '';
+      const sizes = (screen.viewports ?? detail.viewports).map((viewport) => `${viewport.label} ${viewport.width}×${viewport.height}`).join(', ');
+      return (
+        `<div class="dc-card dc-screen"${key}><div class="dc-screen-title">${escapeHtml(screen.title)}</div>` +
+        `<div class="dc-value">${escapeHtml(SCREEN_KIND_WORDS[screen.kind])}</div>` +
+        (sizes === '' ? '' : `<div class="dc-value">${escapeHtml(sizes)}</div>`) +
+        (screen.problem !== null ? `<div class="dc-problem">${escapeHtml(screen.problem)}</div>` : '<div class="dc-note dc-screen-open">Open in Screens</div>') +
+        '</div>'
+      );
+    })
+    .join('');
+  return `<h3>Screens</h3><div class="dc-grid dc-text-grid dc-run-compact dc-screens">${cards}</div>`;
+};
+
 const patternsParts = (detail: SystemDetail, markdown: MarkdownProfile, example: SpecimenOptions['example'], screens: string): SectionParts => ({
   title: 'Patterns & voice',
   body: entryTextRuns('pattern', detail, detail.patterns, 'Patterns & voice', markdown, example) + screens,
@@ -777,12 +830,70 @@ const logoCard = (logo: LogoAsset, index: number, unusable: ReadonlySet<string>)
   );
 };
 
-const brandParts = (detail: SystemDetail, unusable: ReadonlySet<string>, markdown: MarkdownProfile, example: SpecimenOptions['example'], screens: string): SectionParts => {
+// ---- asset groups (Phase 4 S1) ----
+
+/**
+ * Whether the brand section shows asset groups instead of its plain Logos grid: once a group is written or a media file is
+ * in. A system with only logos and no groups keeps the board it had before groups existed.
+ */
+export const showsAssetGroups = (detail: SystemDetail): boolean => (detail.assetGroups ?? []).some((group) => !group.virtual || group.id !== LOGOS_GROUP_ID);
+
+/** Videos the board plays (S1): in group order, while their bytes together fit `SYSTEM_BOARD_VIDEO_BYTES_MAX`. */
+export const boardVideosOf = (detail: SystemDetail): Set<string> => {
+  const chosen = new Set<string>();
+  let total = 0;
+  for (const group of detail.assetGroups ?? []) {
+    for (const item of group.items) {
+      if (item.kind !== 'video' || chosen.has(item.file) || total + item.bytes > SYSTEM_BOARD_VIDEO_BYTES_MAX) continue;
+      total += item.bytes;
+      chosen.add(item.file);
+    }
+  }
+  return chosen;
+};
+
+export const VIDEO_NOT_SHOWN_SENTENCE = "This video can't be shown here.";
+export const PDF_PAGES_UNKNOWN = 'PDF';
+
+const pagesText = (pages: number | null): string => (pages === null ? PDF_PAGES_UNKNOWN : `PDF, ${pages} ${pages === 1 ? 'page' : 'pages'}`);
+
+const assetItemCard = (item: SystemAssetItem, detail: SystemDetail, unusable: ReadonlySet<string>, video: SpecimenOptions['video']): string => {
+  // A logo keeps its own card (its variant, its note and the board's entry key).
+  if (item.file.startsWith('assets/logos/')) {
+    const index = detail.logos.findIndex((logo) => logo.file === item.file);
+    const logo = detail.logos[index];
+    if (logo !== undefined) return logoCard(logo, index, unusable);
+  }
+  const url = unusable.has(item.file) ? null : assetUrl(item.file);
+  const name = `<div class="dc-value">${escapeHtml(baseName(item.file))}</div>`;
+  if (item.kind === 'picture') {
+    const picture = url === null ? `<div class="dc-muted">${escapeHtml("This picture can't be used.")}</div>` : `<img class="dc-logo dc-asset-picture" src="${escapeHtml(url)}" alt="${escapeHtml(baseName(item.file))}">`;
+    return `<div class="dc-card dc-asset"><div class="dc-grounds"><div class="dc-ground dc-light">${picture}</div></div>${name}</div>`;
+  }
+  if (item.kind === 'video') {
+    const part = video === undefined ? `<div class="dc-muted">${escapeHtml(VIDEO_NOT_SHOWN_SENTENCE)}</div>` : video(item, url);
+    return `<div class="dc-card dc-asset dc-asset-video">${part}${name}</div>`;
+  }
+  return `<div class="dc-card dc-asset dc-asset-pdf"><div class="dc-pdf"><span class="dc-pdf-mark">PDF</span><span class="dc-pdf-pages">${escapeHtml(pagesText(item.pages))}</span></div>${name}</div>`;
+};
+
+const assetGroupsParts = (detail: SystemDetail, unusable: ReadonlySet<string>, video: SpecimenOptions['video']): string =>
+  (detail.assetGroups ?? [])
+    .filter((group) => group.items.length > 0)
+    .map((group) => {
+      const tile = group.tile === 's' || group.tile === 'l' ? group.tile : 'm';
+      const cards = group.items.map((item) => assetItemCard(item, detail, unusable, video)).join('');
+      return `<h3>${escapeHtml(group.name)}</h3><div class="dc-grid dc-assets dc-tile-${tile}">${cards}</div>`;
+    })
+    .join('');
+
+const brandParts = (detail: SystemDetail, unusable: ReadonlySet<string>, markdown: MarkdownProfile, example: SpecimenOptions['example'], screens: string, video: SpecimenOptions['video']): SectionParts => {
   const parts: string[] = [];
   const entries = entryTextRuns('brand', detail, detail.brand, 'Brand & marketing', markdown, example);
   if (entries !== '') parts.push(entries);
   if (screens !== '') parts.push(screens);
-  if (detail.logos.length > 0) parts.push(`<h3>Logos</h3><div class="dc-grid">${detail.logos.map((logo, index) => logoCard(logo, index, unusable)).join('')}</div>`);
+  if (showsAssetGroups(detail)) parts.push(assetGroupsParts(detail, unusable, video));
+  else if (detail.logos.length > 0) parts.push(`<h3>Logos</h3><div class="dc-grid">${detail.logos.map((logo, index) => logoCard(logo, index, unusable)).join('')}</div>`);
   return { title: 'Brand & marketing', body: parts.join(''), empty: 'No brand guidance or logos yet.' };
 };
 
@@ -935,7 +1046,7 @@ const partsOf = (detail: SystemDetail, section: SystemSection, options: Specimen
     case 'patterns':
       return patternsParts(detail, markdown, options.example, options.screens?.('patterns') ?? '');
     case 'brand':
-      return brandParts(detail, unusable, markdown, options.example, options.screens?.('brand') ?? '');
+      return brandParts(detail, unusable, markdown, options.example, options.screens?.('brand') ?? '', options.video);
     case 'assets':
       return assetsParts(detail, unusable, styled, options.tinted ?? new Set<string>());
   }

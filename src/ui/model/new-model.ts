@@ -1,11 +1,15 @@
 // View-model of the New dialog: what is required, and the sentence that says what is missing.
 
+import { ARTIFACT_TYPES, type ArtifactTypeId, type ArtifactTypeSpec } from '../../shared/artifact-types.ts';
 import type { DesignKind, EffectiveSystemChoice, SystemDefaultSetting, SystemPinSetting, SystemSummary } from '../../shared/types.ts';
 import { BRIEF_MAX } from '../../shared/limits.ts';
 import { PROJECT_CHOICE, choiceSystemsOf, effectiveSystemChoice } from '../../shared/systems.ts';
 import { folderName } from './format.ts';
 
 export type Destination = 'new-chat' | 'current-chat';
+
+/** What the New dialog makes: a design kind, a whiteboard, or `any` (Something else: the agent picks the type). */
+export type NewKind = DesignKind | 'whiteboard' | 'any';
 
 export type NewForm = { kind: DesignKind; brief: string; preset: string | null; destination: Destination };
 
@@ -14,17 +18,105 @@ export const DESTINATIONS: ReadonlyArray<{ id: Destination; label: string; hint:
   { id: 'current-chat', label: 'Current chat', hint: 'Attaches the design to the chat you have open.' },
 ];
 
-/** The sentence under the Canvas | Page tabs. */
-export const kindHint = (kind: DesignKind): string =>
-  kind === 'canvas' ? 'A wall of screens at several device sizes, with comments and versions.' : 'One HTML page shown full screen, with comments and versions. Export it as a ZIP or a single file.';
+/** The New dialog's type choices, in library order (Whiteboard only in a build that ships it: see `newKinds`). */
+export const NEW_KINDS: ReadonlyArray<{ id: NewKind; label: string }> = [
+  { id: 'canvas', label: 'Canvas' },
+  { id: 'page', label: 'Page' },
+  { id: 'whiteboard', label: 'Whiteboard' },
+  { id: 'any', label: 'Something else' },
+];
 
-export const startLabel = (kind: DesignKind): string => (kind === 'canvas' ? 'Start canvas' : 'Start page');
+/** The type choices this build can make: Whiteboard only once whiteboards ship. */
+export const newKinds = (types: readonly Readonly<ArtifactTypeSpec>[] = ARTIFACT_TYPES): ReadonlyArray<{ id: NewKind; label: string }> =>
+  NEW_KINDS.filter((entry) => entry.id !== 'whiteboard' || types.some((spec) => spec.id === 'whiteboard' && spec.shipped));
+
+/** The dialog's title. */
+export const newDialogTitle = (kind: NewKind): string => (kind === 'any' ? 'Something new' : kind === 'whiteboard' ? 'New whiteboard' : 'New design');
+
+/** Whether the style preset, the design system and the folder apply: only a design takes them. */
+export const sendsDesignFields = (kind: NewKind): kind is DesignKind => kind === 'canvas' || kind === 'page';
+
+/** The sentence under the type tabs. */
+export const kindHint = (kind: NewKind): string => {
+  if (kind === 'any') return 'Describe it and your agent picks the type that fits, then tells you which one it chose.';
+  if (kind === 'whiteboard') return 'A board for thinking: sticky notes, shapes, mind maps and flows. Your agent fills it in and you can edit it too.';
+  return kind === 'canvas' ? 'A wall of screens at several device sizes, with comments and versions.' : 'One HTML page shown full screen, with comments and versions. Export it as a ZIP or a single file.';
+};
+
+export const startLabel = (kind: NewKind): string => (kind === 'any' ? 'Ask the agent' : kind === 'whiteboard' ? 'Start whiteboard' : kind === 'canvas' ? 'Start canvas' : 'Start page');
 
 /** Brief is optional (the agent asks when it is empty), so only the length can be wrong. */
 export const validateBrief = (brief: string): string | null => (brief.length > BRIEF_MAX ? `Keep the brief under ${BRIEF_MAX} characters.` : null);
 
-export const briefPlaceholder = (kind: DesignKind): string =>
-  kind === 'canvas' ? 'e.g. A pricing page for a coffee subscription, laptop and phone' : 'e.g. A single-page invoice template I can print';
+/** Something else has nothing to go on without words, so its brief is required (said when Ask the agent is pressed). */
+export const validateBriefFor = (kind: NewKind, brief: string): string | null => {
+  if (kind === 'any' && brief.trim() === '') return 'Say what you want made, so the agent can pick the type.';
+  return validateBrief(brief);
+};
+
+export const briefPlaceholder = (kind: NewKind): string => {
+  if (kind === 'any') return 'e.g. A settings page for a budgeting app, or a design system for my site';
+  if (kind === 'whiteboard') return 'e.g. A retro board for our last sprint, or a mind map of the launch';
+  return kind === 'canvas' ? 'e.g. A pricing page for a coffee subscription, laptop and phone' : 'e.g. A single-page invoice template I can print';
+};
+
+export const briefLabel = (kind: NewKind): string => (kind === 'any' ? 'What do you want made?' : 'What should it be?');
+export const briefHelper = (kind: NewKind): string => (kind === 'any' ? 'Your agent reads this to choose the type.' : 'Optional. Leave it empty and the agent will ask.');
+
+// ---------------------------------------------------------------- the type entries (Phase 4 V1)
+
+/** What New ▾, a tile or an empty state can start. */
+export type NewId = ArtifactTypeId | 'any';
+
+/** A New ▾ entry or a tile: a type from the registry, or Something else. */
+export type NewEntry = {
+  id: NewId;
+  /** "Canvas", "Something else". */
+  name: string;
+  /** The second line: "several screens". */
+  hint: string;
+  /** An icon name for the mark. */
+  mark: string;
+  /** The tile's accessible name: "New canvas, several screens". */
+  aria: string;
+  /** Listed but off on this device, with the reason as the second line. */
+  disabled?: boolean;
+  reason?: string;
+};
+
+export const SOMETHING_ELSE_HINT = 'describe it, the agent picks the type';
+
+const BLANK_BOARD_TITLE = 'New whiteboard';
+
+/** The name a blank board starts with: "New whiteboard", then "New whiteboard 2" and on, the first no item has. */
+export const blankBoardTitle = (taken: ReadonlyArray<string | null>): string => {
+  const used = new Set(taken.map((title) => title?.trim().toLowerCase()));
+  let title = BLANK_BOARD_TITLE;
+  for (let n = 2; used.has(title.toLowerCase()); n += 1) title = `${BLANK_BOARD_TITLE} ${n}`;
+  return title;
+};
+
+/**
+ * Every type this build can make, in library order, then Something else (AD-L1).
+ * `phone` lists a type that can't be made on a phone as off, with its reason (V1 phone).
+ */
+export const newEntries = (input: { phone: boolean; types?: readonly Readonly<ArtifactTypeSpec>[] }): NewEntry[] => {
+  const types = input.types ?? ARTIFACT_TYPES;
+  const listed = types
+    .filter((spec) => spec.shipped)
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .map((spec): NewEntry => {
+      const why = input.phone ? spec.capabilities.create.phone : false;
+      const off = why === false ? {} : { disabled: true, reason: why };
+      return { id: spec.id, name: spec.name.one, hint: spec.hint, mark: spec.mark, aria: `New ${spec.name.one.toLowerCase()}, ${spec.hint}`, ...off };
+    });
+  return [...listed, { id: 'any', name: 'Something else', hint: SOMETHING_ELSE_HINT, mark: 'something', aria: 'Something else, describe it and the agent picks the type' }];
+};
+
+/** The New ▾ menu's rows: "Canvas…" with its hint, an off row with its reason. */
+export const newMenuEntries = (entries: readonly NewEntry[]): Array<{ id: string; label: string; hint?: string; disabled?: boolean; reason?: string }> =>
+  entries.map((entry) => ({ id: entry.id, label: `${entry.name}…`, ...(entry.disabled ? { disabled: true, reason: entry.reason ?? '' } : { hint: entry.hint }) }));
 
 /** Presets list with the "no preset" choice first. */
 export const presetOptions = (presets: ReadonlyArray<{ id: string; name: string; bestFor: string }>): Array<{ id: string; label: string; hint?: string }> => [

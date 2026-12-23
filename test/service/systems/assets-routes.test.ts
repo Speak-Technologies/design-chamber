@@ -20,6 +20,7 @@ import { registerSystemsRoutes } from '../../../src/service/routes/systems.ts';
 import { registerUploadsRoutes } from '../../../src/service/routes/uploads.ts';
 import { createUploadStore } from '../../../src/service/uploads.ts';
 import { createFakeContext } from '../../helpers/fake-context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const TOKEN = 'assets-routes-token-0123456789';
@@ -146,7 +147,7 @@ test('bodies are validated with sentences', async (t) => {
     ['assets', { uploadId: '../x', name: 'a.svg', kind: 'logo' }, 'That is not an upload id.'],
     ['assets', { uploadId: 'u_abcdefghij', name: '', kind: 'logo' }, 'A file name is 1 to 255 characters.'],
     ['assets', { uploadId: 'u_abcdefghij', name: 'a\u0000.svg', kind: 'logo' }, 'A file name is 1 to 255 characters.'],
-    ['assets', { uploadId: 'u_abcdefghij', name: 'a.svg', kind: 'picture' }, 'A brand file is a font, a logo or a source.'],
+    ['assets', { uploadId: 'u_abcdefghij', name: 'a.svg', kind: 'picture' }, 'A brand file is a font, a logo, a source or a file for an asset group.'],
     ['assets/from-folder', {}, 'Name the folder to add brand files from.'],
     ['assets/from-folder', { directory: 5 }, 'Name the folder to add brand files from.'],
   ];
@@ -221,14 +222,14 @@ test('safe names: path parts dropped, Windows device names, clashes ignoring cas
   await assert.rejects(readFile(tmp.at('evil.svg')), { code: 'ENOENT' });
 });
 
-test('per-system caps: SYSTEM_FILES_MAX (400) files and 100 MB across assets/ and sources/', async (t) => {
+test('per-system caps: SYSTEM_FILES_MAX (1,000) files and 256 MB across assets/ and sources/', async (t) => {
   const { add, at } = await serve(t);
   await mkdir(at('sources'), { recursive: true });
   for (let index = 0; index < SYSTEM_FILES_MAX; index += 1) await writeFile(at(`sources/n${index}.md`), 'x');
   const full = await add(SVG, 'a.svg', 'logo');
   assert.equal(full.status, 422);
-  assert.equal(SYSTEM_FILES_MAX, 400);
-  assert.equal(messageOf(full), 'This design system already holds 400 files.');
+  assert.equal(SYSTEM_FILES_MAX, 1_000);
+  assert.equal(messageOf(full), 'This design system already holds 1000 files.');
   await assert.rejects(readdir(at('assets/logos')), { code: 'ENOENT' });
   // One fewer, with an icon among them (assets/icons/ counts too): the 400th still fits.
   await rm(at('sources/n0.md'));
@@ -236,23 +237,23 @@ test('per-system caps: SYSTEM_FILES_MAX (400) files and 100 MB across assets/ an
   await mkdir(at('assets/icons'), { recursive: true });
   await writeFile(at('assets/icons/add.svg'), SVG);
   assert.equal((await add(SVG, 'a.svg', 'logo')).status, 200);
-  assert.equal(messageOf(await add(SVG, 'b.svg', 'logo')), 'This design system already holds 400 files.');
+  assert.equal(messageOf(await add(SVG, 'b.svg', 'logo')), 'This design system already holds 1000 files.');
   // An icon is never uploaded: the route takes fonts, logos and sources.
   assert.equal((await add(SVG, 'c.svg', 'icon' as 'logo')).status, 400);
-  await rm(at('assets'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await retryHeld(() => rm(at('assets'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 
   // Bytes: one large (sparse) file, then one that would cross the line, then one at it.
-  await rm(at('sources'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await retryHeld(() => rm(at('sources'), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
   await mkdir(at('sources'));
   await writeFile(at('sources/big.pdf'), '');
   await truncate(at('sources/big.pdf'), SYSTEM_BYTES_MAX - 100);
   const over = await add(PNG, 'b.png', 'logo');
   assert.equal(over.status, 422);
-  assert.equal(messageOf(over), 'b.png would take this design system over 100 MB of files.');
+  assert.equal(messageOf(over), 'b.png would take this design system over 256 MB of files.');
   assert.equal((await add(SVG, 'tiny.svg', 'logo')).status, 200, `${SVG.length} bytes still fit`);
   await truncate(at('sources/big.pdf'), SYSTEM_BYTES_MAX);
   const atCap = await add(SVG, 'more.svg', 'logo');
-  assert.equal(messageOf(atCap), 'This design system already holds 100 MB of files.');
+  assert.equal(messageOf(atCap), 'This design system already holds 256 MB of files.');
 });
 
 test('system.json: a broken file is never written over (409, the file stays); concurrent additions are all recorded', async (t) => {
@@ -365,4 +366,64 @@ test('Add from a folder is contained: never the Designs folder or inside it, eve
     return; // no folder links on this system: the realpath case can't be set up
   }
   await refusedWith(outside.at('designs-link'), 'Pick a folder outside your Designs folder.');
+});
+
+// ---- Logo or Reference (Phase 4 A4) ----
+
+/** A PNG header that says its size. */
+const pngOf = (width: number, height: number): Buffer => {
+  const out = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(out);
+  out.writeUInt32BE(13, 8);
+  out.write('IHDR', 12, 'latin1');
+  out.writeUInt32BE(width, 16);
+  out.writeUInt32BE(height, 20);
+  return out;
+};
+
+test('a picture sent as a source is a reference: filed under sources/references, recorded with its role, and never part of the logos', async (t) => {
+  const { ctx, call, add, at, state } = await serve(t);
+  const shot = pngOf(1440, 900);
+  const answer = await add(shot, 'Home screen.png', 'source');
+  assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  assert.deepEqual(answer.json as AddSystemAssetResponse, { asset: { file: 'sources/references/Home screen.png', kind: 'source', bytes: shot.length }, refused: null });
+  assert.ok((await readFile(at('sources/references/Home screen.png'))).equals(shot));
+  const json = JSON.parse(await readFile(at('system.json'), 'utf8')) as { logos: unknown[]; sources?: unknown[] };
+  assert.deepEqual(json.logos, [{ file: 'sources/references/Home screen.png', role: 'reference' }]);
+  assert.equal(json.sources, undefined, 'it is not a source document either');
+  assert.deepEqual((await state()).sources.brand, { files: ['sources/references/Home screen.png'] });
+  assert.deepEqual(ctx.events.find((one) => one.kind === 'system' && one.systemChange === 'files')?.files, ['sources/references/Home screen.png', 'system.json']);
+  const detail = (await call('GET', '/systems/acme')).json as SystemDetail;
+  assert.deepEqual(detail.logos, [], 'the board, the copy and the living page read detail.logos');
+  assert.deepEqual(detail.sourceFiles, []);
+  assert.deepEqual(detail.problems, []);
+});
+
+test('the same picture sent as a logo is a logo; a document sent as a source stays in sources/', async (t) => {
+  const { call, add, at } = await serve(t);
+  assert.equal((await add(pngOf(1440, 900), 'wordmark.png', 'logo')).status, 200, 'the person chose Logo, so the size does not matter');
+  assert.equal((await add(PDF, 'guide.pdf', 'source')).status, 200);
+  assert.ok((await readFile(at('assets/logos/wordmark.png'))).length > 0);
+  assert.ok((await readFile(at('sources/guide.pdf'))).length > 0);
+  const detail = (await call('GET', '/systems/acme')).json as SystemDetail;
+  assert.deepEqual(detail.logos.map((logo) => logo.file), ['assets/logos/wordmark.png']);
+  assert.deepEqual(detail.sourceFiles.map((file) => file.file), ['sources/guide.pdf']);
+});
+
+test('Add from a folder files a picture by its look: a small squarish one is a logo, a screenshot is a reference', async (t) => {
+  const { call, at } = await serve(t);
+  const brand = await useTmpRoot(t, 'dc-brand-');
+  await brand.write('acme-mark.png', pngOf(256, 256));
+  await brand.write('home-screen.png', pngOf(1440, 900));
+  await brand.write('wide-banner.png', pngOf(500, 100));
+  await brand.write('acme.svg', SVG);
+  const answer = await call('POST', '/systems/acme/assets/from-folder', { directory: brand.root });
+  assert.equal(answer.status, 200, JSON.stringify(answer.json));
+  const { added } = answer.json as AssetsFromFolderResponse;
+  assert.deepEqual(added.map((one) => one.file), ['assets/logos/acme-mark.png', 'assets/logos/acme.svg', 'sources/references/home-screen.png', 'sources/references/wide-banner.png']);
+  assert.deepEqual(added.map((one) => one.kind), ['logo', 'logo', 'source', 'source'], 'the wire knows font, logo and source');
+  const detail = (await call('GET', '/systems/acme')).json as SystemDetail;
+  assert.deepEqual(detail.logos.map((logo) => logo.file), ['assets/logos/acme-mark.png', 'assets/logos/acme.svg']);
+  assert.deepEqual(detail.problems, []);
+  assert.ok((await readFile(at('sources/references/home-screen.png'))).length > 0);
 });

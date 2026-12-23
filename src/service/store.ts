@@ -71,11 +71,28 @@ import type { CopyRecord, SystemChoiceProblem } from '../shared/types.ts';
 import { DESIGN_JSON_UNREADABLE_MESSAGE, NO_DESIGN_JSON_MESSAGE, PAGE_HAS_NO_SCREENS_MESSAGE, SCREEN_LIST_STALE_MESSAGE } from '../shared/screen-ops.ts';
 import type { ChangeHub, DesignRecord, DesignStore, LinkIfUnlinkedOutcome, Logger, SettingsStore, ThumbnailService } from './context.ts';
 import { ApiError } from './http.ts';
-import { assertSlug, isSlug, replaceFileIfUnchanged, resolveInside, slugify, uniqueSlug, writeFileAtomic } from './paths.ts';
-import { folderErrorSentence, isDesignFolder, isDirectory } from './root.ts';
+import {
+  assertSlug,
+  CHAMBER_REFUSED,
+  ensureChamberFolder,
+  isSlug,
+  readChamberText,
+  replaceFileIfUnchanged,
+  resolveInside,
+  resolvePlainTarget,
+  slugify,
+  uniqueSlug,
+  writeFileAtomic,
+} from './paths.ts';
+import { createFolderClassifier, DESIGN_FILE_READ_MAX_BYTES, folderErrorSentence, isDirectory } from './root.ts';
+import { ARTIFACT_TYPES, type ArtifactTypeSpec } from '../shared/artifact-types.ts';
+import { notADesignError } from './artifacts/registry.ts';
 
-/** `.chamber/state.json` — the service-owned truth (§6.3). */
-const stateFileOf = (dir: string): string => path.join(dir, '.chamber', 'state.json');
+/** `.chamber/state.json`, the service-owned truth (§6.3), as path segments under the design folder. */
+const STATE_SEGMENTS: readonly string[] = ['.chamber', 'state.json'];
+
+/** A design whose `.chamber` (or state.json) is a link or not a folder: nothing of its state is written, and the user hears why. */
+export const CHAMBER_NOT_A_FOLDER_MESSAGE = "This design's .chamber is not a normal folder, so Design Chamber can't save its changes. Ask the agent to remove it.";
 
 /**
  * A design's `system/COPY.json` (Phase 2.5 §2.7): `absent` when there is no copy, `invalid` when the
@@ -167,6 +184,10 @@ const folderRequestWarning = (unknown: readonly string[]): DesignWarning => {
 export const screensStampOf = (raw: JsonObject): string =>
   createHash('sha256').update(JSON.stringify(raw.screens ?? null), 'utf8').digest('hex');
 
+/** The hash of the RAW `viewports` value (Phase 4 sizes, AD-C7): what a size edit read and what its undo guards. */
+export const viewportsShaOf = (value: JsonValue | undefined): string =>
+  createHash('sha256').update(JSON.stringify(value ?? null), 'utf8').digest('hex');
+
 /**
  * design.json writes retried (with a growing pause) after an agent write or a Windows file lock.
  * Then the background mirror is left to reconcile; a user's screen write answers 409 (Phase 2 §5.1).
@@ -214,7 +235,8 @@ const timestampOf = (date: Date): string => {
   return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`;
 };
 
-const mintCommentId = (existing: ReadonlySet<string>): string => {
+/** A new comment id not in `existing` (designs here, new types in the artifact store). */
+export const mintCommentId = (existing: ReadonlySet<string>): string => {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     const id = `c_${randomBytes(6).toString('hex')}`;
     if (!existing.has(id)) return id;
@@ -232,6 +254,8 @@ export type DesignStoreOptions = {
   thumbnails?: Pick<ThumbnailService, 'peek'>;
   /** Test seam. */
   now?: () => Date;
+  /** This build's type registry (Phase 4 §A.1); a test passes a copy with a type flipped to shipped. */
+  types?: readonly Readonly<ArtifactTypeSpec>[];
 };
 
 /** The store plus `reconcile`, which the watcher path calls through the hub subscription. */
@@ -240,6 +264,11 @@ export type DesignStoreWithReconcile = DesignStore & { reconcile(slug: string): 
 export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithReconcile => {
   const { settings, log, hub } = options;
   const now = options.now ?? ((): Date => new Date());
+  const types = options.types ?? ARTIFACT_TYPES;
+  // Phase 4 §A.1: every slug folder is classified first. Only a page or canvas is this store's; an item of
+  // another type (or a later one) answers 409 from every route that reaches it through here, before any read
+  // beyond the classification and with nothing written.
+  const classify = createFolderClassifier(types);
   const hooks = new Set<(record: DesignRecord) => Promise<void>>();
   /** List summaries keyed by a cheap stat fingerprint (§9.3 "cached by mtimes"). */
   const summaryCache = new Map<string, { key: string; summary: DesignSummary }>();
@@ -272,7 +301,9 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
     if (!(await isDirectory(root))) throw new ApiError('not-found', 'That design does not exist.');
     const dir = await resolveInside(root, [slug]);
     // A slug-named folder that is not a design (the user's own) is never read or written into.
-    if (!(await isDirectory(dir)) || !(await isDesignFolder(dir))) throw new ApiError('not-found', 'That design does not exist.');
+    if (!(await isDirectory(dir))) throw new ApiError('not-found', 'That design does not exist.');
+    const folder = await classify(dir, slug);
+    if (folder.as !== 'design') throw notADesignError(folder, types);
     return dir;
   };
 
@@ -280,7 +311,9 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
     const dir = await designDir(slug);
     const folderTime = (await stat(dir)).mtime.toISOString();
 
-    const stateText = await readFile(stateFileOf(dir), 'utf8').catch(() => null);
+    // Never through a link: a `.chamber` or state.json the agent pointed elsewhere (outside the root, another
+    // design) reads as no state.json, so another design's comments and kind are never taken for this one's.
+    const stateText = await readChamberText(dir, 'state.json', DESIGN_FILE_READ_MAX_BYTES);
     let state: ServiceState | null = null;
     if (stateText !== null) {
       try {
@@ -309,7 +342,10 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
     const warnings: DesignWarning[] =
       designText === null
         ? [{ code: 'no-design-json', message: 'This design has no design.json yet. The agent may still be writing it.' }, ...parsed.warnings]
-        : parsed.warnings;
+        : [...parsed.warnings];
+    // §A.1: an artifact.json beside design.json is ignored, and the design says so (a cache hit after designDir).
+    const folder = await classify(dir, slug);
+    if (folder.as === 'design') warnings.push(...folder.warnings);
 
     const finalState = state ?? serviceStateOf(parsed.design);
     // Phase 2.5 §5.5: an agent choice the service could not act on reads as a design warning.
@@ -392,12 +428,24 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
       return folderLeft ? error : new ApiError('not-found', 'That design does not exist.');
     };
     try {
-      await mkdir(path.join(dir, '.chamber')); // not recursive: fails with ENOENT when the design folder is gone
+      // Made only when it is not there, never recursively (ENOENT when the design folder is gone), and it must be
+      // a real folder: a link to a folder outside the root or to another design's `.chamber` is never written through.
+      await ensureChamberFolder(dir);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw await goneOr(error);
+      if (error instanceof Error && error.message === CHAMBER_REFUSED) throw new ApiError('invalid', CHAMBER_NOT_A_FOLDER_MESSAGE);
+      throw await goneOr(error);
+    }
+    let target: string;
+    try {
+      // state.json itself must be a plain file (or absent): a link there is refused, not replaced.
+      target = await resolvePlainTarget(dir, STATE_SEGMENTS, { allowAbsent: true });
+    } catch (error) {
+      // A link there (ApiError), or one that loops or a step that is a file (ELOOP, ENOTDIR): the plain sentence.
+      if (error instanceof ApiError || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ApiError('invalid', CHAMBER_NOT_A_FOLDER_MESSAGE);
+      throw await goneOr(error);
     }
     try {
-      await writeFileAtomic(stateFileOf(dir), serializeJson(state as unknown as JsonValue), { createDirs: false }); // Safe: ServiceState is plain JSON.
+      await writeFileAtomic(target, serializeJson(state as unknown as JsonValue), { createDirs: false }); // Safe: ServiceState is plain JSON.
     } catch (error) {
       throw await goneOr(error);
     }
@@ -527,8 +575,9 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
       try {
         read = await readInternal(slug);
       } catch (error) {
-        // The folder vanished mid-event (deleted/trashed): nothing to merge.
-        if (error instanceof ApiError && error.code === 'not-found') return;
+        // The folder vanished mid-event (deleted/trashed): nothing to merge. Not a page or canvas (a new
+        // type, or a design.json naming another kind, §A.1): never this store's, so nothing is written.
+        if (error instanceof ApiError && (error.code === 'not-found' || error.code === 'conflict')) return;
         throw error;
       }
       const state = resolveState(slug, read, true);
@@ -540,6 +589,11 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
       } catch (error) {
         // The folder was deleted after it was read: nothing to merge, and nothing is written back.
         if (error instanceof ApiError && error.code === 'not-found') return;
+        // `.chamber` (or state.json) is a link or not a folder: nothing is written until the agent removes it.
+        if (error instanceof ApiError && error.message === CHAMBER_NOT_A_FOLDER_MESSAGE) {
+          log.warn('store.chamber-refused', { slug, message: '.chamber is a link or not a folder; nothing was merged.' });
+          return;
+        }
         throw error;
       }
     });
@@ -611,7 +665,8 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
         .map((entry) => entry.name);
       const summaries: DesignSummary[] = [];
       for (const slug of slugs) {
-        if (!(await isDesignFolder(path.join(root, slug)))) continue; // the user's own folder, not a design
+        // The user's own folder, an item of another type, or a design.json naming another kind (§A.1): not listed here.
+        if ((await classify(path.join(root, slug), slug)).as !== 'design') continue;
         try {
           summaries.push(await listCached(slug));
         } catch (error) {
@@ -647,8 +702,16 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
         // creates, or two titles folding to the same slug could race into one folder.
         const slug = await uniqueSlug(slugify(title), async (candidate) => isDirectory(path.join(root, candidate)));
         const dir = await resolveInside(root, [slug]);
-        if (await isDirectory(dir)) throw new ApiError('conflict', 'A design with that name appeared while this one was being created.');
-        await mkdir(dir, { recursive: true });
+        const appeared = (): ApiError => new ApiError('conflict', 'A design with that name appeared while this one was being created.');
+        if (await isDirectory(dir)) throw appeared();
+        // Not recursive: one slug namespace across every type (§A.4 rule 1), so a folder another create made
+        // between the check and here is refused instead of shared.
+        try {
+          await mkdir(dir);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw appeared();
+          throw error;
+        }
         const nowIso = now().toISOString();
         const { state, json } = createDesignDocument({
           kind: input.kind,
@@ -662,7 +725,8 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
         // native-extras §3.3 step 8: where a Files-row page came from, state.json only (never design.json).
         const importedFrom = parseImportedFrom(input.importedFrom);
         if (importedFrom !== null) state.importedFrom = importedFrom;
-        await writeFileAtomic(stateFileOf(dir), serializeJson(state as unknown as JsonValue)); // Safe: ServiceState is plain JSON.
+        // Through the same refusal as every later state write: the folder is new, but nothing is written through a link.
+        await writeState(dir, state);
         await writeFileAtomic(path.join(dir, DESIGN_JSON_FILE), serializeJson(json));
         if (input.kind === 'page' && typeof input.html === 'string') {
           await writeFileAtomic(path.join(dir, ENTRY_FILE), input.html);
@@ -719,12 +783,7 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
     async trash(slug) {
       const trashedTo = await withLock(slug, async () => {
         const dir = await designDir(slug);
-        const trashRoot = await resolveInside(settings.root(), ['.trash']);
-        await mkdir(trashRoot, { recursive: true });
-        const stamp = timestampOf(now());
-        let target = path.join(trashRoot, `${slug}-${stamp}`);
-        for (let suffix = 2; await exists(target); suffix += 1) target = path.join(trashRoot, `${slug}-${stamp}-${suffix}`);
-        await rename(dir, target);
+        const target = await moveToTrash(settings.root(), slug, dir, now());
         summaryCache.delete(slug);
         return target;
       });
@@ -837,7 +896,7 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
     // screen action, through the same merge as the mirror (comments, kind and every service
     // field re-merged from state.json, so a screen write never drops a comment). state.json is
     // written only when a provisional design.json is being adopted on this read (P2).
-    async writeScreens(slug, expectStamp, mutate, writeHooks) {
+    async writeScreens(slug, expectStamp, mutate, writeHooks, viewports) {
       const nowIso = now().toISOString();
       return withLock(slug, async () => {
         const disk = await readInternal(slug);
@@ -858,7 +917,7 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
             if (text === null) throw new ApiError('invalid', NO_DESIGN_JSON_MESSAGE);
             if (raw === null) throw new ApiError('invalid', DESIGN_JSON_UNREADABLE_MESSAGE);
             if (screensStampOf(raw) !== expectStamp) throw new ApiError('stale', SCREEN_LIST_STALE_MESSAGE);
-            const merged = mergeServiceFields(raw, state, { screens: mutate(raw.screens), updated: nowIso });
+            const merged = mergeServiceFields(raw, state, { screens: mutate(raw.screens), updated: nowIso, ...(viewports !== undefined ? { viewports: viewports(raw.viewports) } : {}) });
             last.stamp = screensStampOf(merged);
             return serializeJson(merged);
           },
@@ -896,6 +955,27 @@ export const createDesignStore = (options: DesignStoreOptions): DesignStoreWithR
     reconcile,
   };
   return store;
+};
+
+/**
+ * Move an item folder (already contained, its class checked) to `<root>/.trash/<slug>-<yyyymmddhhmmss>`, with a
+ * `-2`, `-3` suffix when that name is taken. One folder move, nothing copied or deleted. Answers the new path.
+ * A designs folder that refuses the move answers `bad-path` with the folder sentence, never a 500.
+ */
+export const moveToTrash = async (root: string, slug: string, dir: string, at: Date): Promise<string> => {
+  const trashRoot = await resolveInside(root, ['.trash']);
+  const stamp = timestampOf(at);
+  let target = path.join(trashRoot, `${slug}-${stamp}`);
+  try {
+    await mkdir(trashRoot, { recursive: true });
+    for (let suffix = 2; await exists(target); suffix += 1) target = path.join(trashRoot, `${slug}-${stamp}-${suffix}`);
+    await rename(dir, target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') throw new ApiError('bad-path', folderErrorSentence(error, root));
+    throw error;
+  }
+  return target;
 };
 
 /** The state without the provisional flag (P4). */

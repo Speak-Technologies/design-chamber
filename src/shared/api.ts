@@ -8,10 +8,16 @@
 
 import type { GuestSessionEventRequest, GuestSessionEventResult, MentionsResolveRequest, MentionsResolveResult, MentionsSearchRequest, MentionsSearchResult } from '@openchamber/sdk';
 
+import type { ArtifactFacts, ArtifactJson, ArtifactTypeId, TypedComment } from './artifact-types.ts';
+import type { BoardOp } from './board/schema.ts';
+import type { LoadedValue } from './data/loaded-with.ts';
+import type { CacheAge, ColumnType, DataId, DataJson, DataLive, FilterValue, Param, Part, PartResultData, ReadOptions, RowValue, SourceKind, TraceRef, WebSource } from './data/types.ts';
+import type { LayoutJson } from './layout-json.ts';
 import type {
   AgentGuideStatus,
   AgentSkillStatus,
   AnchorState,
+  AssetTile,
   CandidateMark,
   BrowserSource,
   CheckFinding,
@@ -26,15 +32,21 @@ import type {
   DesignJson,
   DesignKind,
   DesignSummary,
+  DesignSystemSummary,
   DesignWarning,
   ChangeEvent,
+  ElementTarget,
   ExportFormat,
   IsoDate,
+  JsonObject,
+  JsonValue,
+  KeptEntry,
   LivingPageView,
   LooseHtmlFile,
   Outbox,
   Preset,
   ProposalView,
+  Rect,
   RepoResyncReview,
   ReviewState,
   SystemChoiceProblem,
@@ -181,6 +193,11 @@ export type DesignListResponse = {
    * `stat`ed (cached 60 s) so the list can say "Folder not found". Optional until G-a fills it.
    */
   projectFolders?: { directory: string; exists: boolean }[];
+  /**
+   * Phase 4 (library and canvas §A.4): every `artifact.json` folder, known type or not. Pages and canvases stay in
+   * `designs`. Optional until WP-L1 fills it (absent reads as none).
+   */
+  artifacts?: ArtifactSummary[];
 };
 
 export type CreateDesignBody = {
@@ -208,17 +225,30 @@ export type DesignDetailResponse = {
   /** sha256 of the raw `screens` value in design.json; null when design.json is missing or unparseable (Phase 2 §5.1). */
   screensStamp: string | null;
   designJson: 'ok' | 'missing' | 'invalid';
+  /** Phase 4 (library and canvas AD-C1): the parsed `layout.json`, null when there is none. Optional until WP-C1a fills it. */
+  layout?: LayoutView | null;
 };
 
 /** `title` writes design.json's title (a user rename). */
 export type PatchDesignBody = { title?: string; sessionId?: string | null; projectDirectory?: string | null };
-export type PatchDesignResponse = { design: DesignJson };
+/**
+ * A page or canvas answers its `design.json`. An item of a new type (a whiteboard) takes `{ title }` and
+ * `{ sessionId }` here, where its type offers them (`null` unlinks), and answers `design: null` with its library entry.
+ */
+export type PatchDesignResponse = { design: DesignJson } | { design: null; artifact: KnownArtifactSummary };
 
 /** Moves the folder to `<root>/.trash/<slug>-<yyyymmddhhmmss>/`. */
 export type DeleteDesignResponse = { trashedTo: string };
 
 export type CreateCommentBody = { screen: string | null; viewport: string; anchor: CommentAnchor; body: string };
 export type CommentResponse = { comment: Comment };
+/**
+ * A comment on an item of a new type (Phase 4 whiteboard AD-20): the type's own anchor, judged by its adapter, and
+ * nothing else in the body. Kept in the item's `.chamber/artifact-state.json`; answered as a `TypedComment`.
+ */
+export type CreateTypedCommentBody = { anchor: JsonObject; body: string };
+export type TypedCommentResponse = { comment: TypedComment };
+export type TypedMarkSentResponse = { comments: TypedComment[] };
 export type PatchCommentBody = { body?: string; status?: CommentStatus };
 export type OkResponse = { ok: true };
 
@@ -235,13 +265,29 @@ export type ViewBody = {
   viewport?: string | null;
   mode?: 'edit' | 'play' | null;
   selection?: { selector: string; text: string } | null;
+  /**
+   * Phase 4 Data (AD-D24 item 3): the scheme the window shows and the host theme's chrome tokens (only the names in
+   * `VIEW_THEME_TOKEN_NAMES`, strings, ≤ 2 KiB), so `dc check` can draw a data page in the user's theme. Sent with
+   * any slug, null included; the service keeps the last set per scheme.
+   */
+  theme?: { scheme: 'light' | 'dark'; tokens: Record<string, string> } | null;
+  /**
+   * Phase 4 Data (QA WP-D1g round 1): the locale the window writes numbers and dates in, a BCP 47 tag of up to
+   * `VIEW_LOCALE_MAX` characters, so `dc check` plans a data page in it. The service keeps the last one.
+   */
+  locale?: string | null;
 };
 
 export type MarkSentBody = { ids: string[]; version: number | null };
 export type MarkSentResponse = { comments: Comment[] };
 
 /** `total` = length (UTF-16 code units) of the whole text, ≤ `UPLOAD_TOTAL_MAX`. TTL `UPLOAD_TTL_MS`, ≤ `UPLOADS_OPEN_MAX` open. `encoding: "base64"` carries binary (Phase 2.5 §5.6): total ≤ `BINARY_UPLOAD_TOTAL_MAX`, ≤ `BINARY_UPLOADS_OPEN_MAX` open. */
-export type CreateUploadBody = { total: number; encoding?: 'text' | 'base64' };
+/**
+ * `purpose` (Phase 4 Data AD-D22, T0-D): `data-file` is a data source file staged on disk and capped at
+ * `DATA_UPLOAD_FILE_MAX`; `media` (Phase 4 S1, T0-5) is a design system's picture, video or PDF staged on disk and capped at
+ * `SYSTEM_VIDEO_MAX_BYTES`; absent is the in-memory upload.
+ */
+export type CreateUploadBody = { total: number; encoding?: 'text' | 'base64'; purpose?: 'data-file' | 'media' };
 export type CreateUploadResponse = { uploadId: string };
 /** Chunk `:index` (0-based, in order); `data` ≤ `UPLOAD_CHUNK_MAX_CHARS` after `JSON.stringify`. */
 export type PutUploadChunkBody = { data: string };
@@ -277,7 +323,12 @@ export type RenderChunkQuery = { key: string; n: string };
 /** Raw text, ≤ `RENDER_CHUNK_MAX_BYTES` UTF-8 bytes. 409 `stale` when the key was evicted. */
 export type RenderChunkResponse = string;
 
-export type SourceQuery = { screen?: string };
+/**
+ * `file` (Phase 4 WP-C5b, AD-H3, AD-H4: the Code panel and shared rule edits): a design-relative `.css` file
+ * of the design's own (not under `system/`, not tokens.css), read instead of the entry or screen; `screen` and
+ * `file` never together. Its `sha256` is the `base` a rule edit carries in `StyleWhere`.
+ */
+export type SourceQuery = { screen?: string; file?: string };
 export type SourceResponse = {
   text: string;
   bytes: number;
@@ -317,6 +368,11 @@ export type RestoreVersionResponse = {
   restored: VersionSummary;
   /** The version that holds the state from just before the restore: the restore point, or the newest version when the files already matched it. */
   before: VersionSummary;
+  /**
+   * Phase 4 (Whiteboard AD-11): media the version kept by reference only (the disk could neither clone, link nor copy
+   * it) that is gone since, so it wasn't brought back. Absent when everything came back.
+   */
+  missingMedia?: { count: number; message: string };
 };
 
 /** `screen`: canvas single-file export only; default the first screen. */
@@ -334,7 +390,13 @@ export type RevealBody = { path: string } | { system: string; target: 'folder' |
 export type PresetsResponse = { presets: Preset[] };
 
 export type ChipBody = {
-  kind: DesignKind;
+  /**
+   * The type to make. Widened in Phase 4 (library and canvas §A.4 Create): a type with `shipped: false` is refused.
+   * Absent only with `anyType` (Something else): the agent picks the type.
+   */
+  kind?: DesignKind | 'data' | 'whiteboard';
+  /** Phase 4 Something else: no type chosen; the request asks the agent to choose one and say why. */
+  anyType?: boolean;
   brief: string;
   preset?: string | null;
   projectDirectory?: string | null;
@@ -363,10 +425,14 @@ export type PromptBody = {
   text?: string;
   /** Ask only: the element the question is about. */
   element?: AskElement;
+  /** Ask only, a canvas: ids in drawings.json of the drawings the user picked (≤ `BOARD_ASK_IDS_MAX`). */
+  drawings?: string[];
   /** Revision only: how the page found each pinned element (from `anchoring.ts`), so the prompt can flag moved or missing elements. */
   anchorStates?: Record<string, AnchorState>;
   /** Restyle / system-update only: the version id taken before the link or update. */
   before?: string;
+  /** Phase 4 whiteboard AD-20, ask only: the board page and items (≤ `BOARD_ASK_IDS_MAX`) or area the question is about. */
+  board?: BoardAskTarget;
 };
 export type PromptResponse = {
   /** Revision: ≤ `REVISION_TEXT_MAX`. Continue: a short resume message. */
@@ -377,8 +443,12 @@ export type PromptResponse = {
   omitted: string[];
   /** Context chip for `startSession`. */
   chip: DesignChip;
-  /** The hand-edit block this message carries, for the guest's ledger clear; null when none (Phase 2 §7.3). */
-  handEdits: { upTo: number; count: number } | null;
+  /**
+   * The hand-edit block this message carries, for the guest's ledger clear; null when none (Phase 2 §7.3).
+   * `drawingsUpTo`: it carries hand changes to a canvas's drawings too, which count in their own ledger; `upTo` is 0
+   * when it carries only those.
+   */
+  handEdits: { upTo: number; count: number; drawingsUpTo?: number } | null;
   /**
    * Phase 3 AD-15: the references block this message carries, for `POST .../references/told` after
    * delivery; null when none. Optional until WP-E fills it (absent reads as null).
@@ -429,6 +499,8 @@ export type ChecksResponse = {
   /** A browser resolves. Says why `canRun` is false: no browser (`false`) or a run under way (`true`). */
   browser: boolean;
 };
+/** `wall` (Phase 4 AD-C4): check only that wall's screens, by id; absent = every screen. */
+export type ChecksRunBody = { wall?: string };
 /** The run is a background job; it ends with a `checks` change event. 409 `conflict` while another design is being checked. */
 export type ChecksRunResponse = { state: 'running' };
 
@@ -440,7 +512,13 @@ export type OpenIntent = 'view' | 'comment' | 'present';
 /** Where a system open request lands: the system page, its board, or the living page's preview frame. */
 export type SystemOpenTarget = 'page' | 'board' | 'preview';
 /** A design the rail should open as soon as it is up; taken once, kept `OPEN_REQUEST_TTL_MS`. */
-export type DesignOpenRequest = { slug: string; intent: OpenIntent; created: IsoDate };
+export type DesignOpenRequest = {
+  slug: string;
+  intent: OpenIntent;
+  created: IsoDate;
+  /** Phase 4 walls (AD-C4): the wall to open, by name or id; absent = the one last open. */
+  wall?: string;
+};
 /** Phase 2.5: a design system the rail should open (a SystemAsk block's Preview living page / Open the board). */
 export type SystemOpenRequest = { system: string; target: SystemOpenTarget; created: IsoDate };
 export type OpenRequest = DesignOpenRequest | SystemOpenRequest;
@@ -470,7 +548,8 @@ export type StatusAgentState = 'writing' | 'working' | 'failed';
 export type StatusDesignRow = {
   slug: string;
   title: string;
-  kind: DesignKind;
+  /** What the row is: a canvas or page, or another item the library opens (a whiteboard, a data page). */
+  kind: ArtifactTypeId;
   /** Linked to the chat the frame is in. */
   here: boolean;
   agent: StatusAgentState | null;
@@ -506,7 +585,84 @@ export type EditRequest =
   | { op: 'trash-screen'; screens: string; id: string; file: FileStamp | null }
   | { op: 'keep-direction'; screens: string; of: string; keep: string; files: { id: string; file: FileStamp | null }[] }
   /** Phase 2.5 §6.4 "Reset to system": remove these overrides (≤ 200 names) from the design's tokens.css. */
-  | { op: 'token-reset'; base: string; names: string[] };
+  | { op: 'token-reset'; base: string; names: string[] }
+  // Phase 4 library and canvas §F: each op is a stub answering "Not built yet." until its package lands.
+  | LayoutEditRequest
+  | { op: 'wall'; screens: string; base: string | null; action: WallAction }
+  | { op: 'size'; screens: string; screen: string; action: SizeAction }
+  | { op: 'style'; screen: string | null; base: string; target: ElementTarget; where: StyleWhere; set: { prop: string; value: string }[]; remove: string[] }
+  | { op: 'css'; screen: string | null; base: string; target: ElementTarget; where: StyleWhere; text: string }
+  | { op: 'element'; screen: string | null; base: string; targets: ElementTarget[]; action: 'before' | 'after' | 'group' | 'ungroup' | 'delete'; neighbour?: ElementTarget }
+  | { op: 'media'; screen: string | null; base: string; target: ElementTarget; upload: { uploadId: string; name: string } | null; crop?: { x: number; y: number; aspect: number | null } }
+  | { op: 'goto'; screen: string; base: string; target: ElementTarget; to: string | null }
+  /** Borrowed features, item 5b: `colour` as written becomes `var(<token>)` everywhere it may in one screen file (`null` = the page). */
+  | { op: 'use-token'; screen: string | null; base: string; colour: string; token: string }
+  | {
+      op: 'replace-text';
+      files: { file: string; base: string }[];
+      find: string;
+      replace: string;
+      matchCase: boolean;
+      wholeWord: boolean;
+      expectCount: number;
+      notes: string[];
+      /**
+       * Replace one place only (WP-C6): the match at `index` in `findInSource(...).matches` of `file` (document order,
+       * locked matches counted), or in `findInDrawings(...).matches` for `drawings.json`. With it, `files` is that one
+       * file, `notes` is empty and `expectCount` is 1. Without it, Replace all.
+       */
+      at?: { file: string; index: number };
+      /** The walls whose drawings are replaced too (canvas only): sent exactly when `files` names `drawings.json`. */
+      drawings?: string[];
+    };
+
+/** Every `EditRequest` op name. */
+export type EditOp = EditRequest['op'];
+
+/** Where a style edit writes: the element's own `style` attribute, or one rule of the design's own CSS (AD-H2). */
+export type StyleWhere = 'own' | { file: string; base: string; selector: string; index: number };
+
+/** A path into layout.json a patch may touch (AD-C3): exactly the tuples `parseLayoutPath` accepts (ids checked there). */
+export type LayoutPath =
+  | readonly ['boards', string]
+  | readonly ['walls', 'added' | 'names', string]
+  | readonly ['walls', 'order' | 'removed']
+  | readonly ['screenWall' | 'groups' | 'notes' | 'noteEdits', string]
+  | readonly ['locks', 'boards' | 'elements']
+  | readonly ['guides', string]
+  | readonly ['thumbnail'];
+export type LayoutPatchOp = { set: LayoutPath; value: JsonValue } | { remove: LayoutPath };
+export type LayoutReason = 'move' | 'resize' | 'tidy' | 'lock' | 'group' | 'note' | 'guides' | 'thumbnail' | 'align';
+/** One user layout change (AD-C3): a patch, never a whole file. `base` is the layout.json hash the surface last saw. */
+export type LayoutEditRequest = {
+  op: 'layout';
+  base: string | null;
+  patch: LayoutPatchOp[];
+  reason: LayoutReason;
+  /** The user's yes to "Start a new arrangement?": replaces an unreadable layout.json, only when `base` is its hash. */
+  restart?: true;
+};
+
+/** A wall op (AD-C4). Add, rename and reorder are layout patches; duplicate and delete also touch screens. */
+export type WallAction =
+  | { kind: 'add'; name: string }
+  | { kind: 'rename'; wall: string; name: string }
+  | { kind: 'reorder'; order: string[] }
+  | { kind: 'duplicate'; wall: string; name: string }
+  | { kind: 'delete'; wall: string; screens: 'trash' | 'move' }
+  | { kind: 'move'; screens: string[]; to: string };
+
+/** A size op (AD-C7): add a viewport, change one, or keep a responsive width as a new size. */
+export type SizeAction =
+  | { kind: 'add'; viewport: { label: string; width: number; height: number; kind?: 'fixed' | 'responsive' | 'print'; paper?: 'letter' | 'a4'; orientation?: 'portrait' | 'landscape' } }
+  | { kind: 'change'; viewport: string; width: number; height: number }
+  | { kind: 'save-width'; width: number; label: string }
+  // Rename and remove a size (WP-C4, appended): `viewport` is the size's id; remove refuses the design's last size.
+  | { kind: 'rename'; viewport: string; label: string }
+  | { kind: 'remove'; viewport: string };
+
+/** layout.json as a surface reads it (AD-C1, D.2): `sha` is the hash a layout patch sends as `base`. */
+export type LayoutView = { sha: string | null; state: 'ok' | 'unreadable'; layout: LayoutJson | null; warnings: DesignWarning[] };
 
 /** The stamps the edit left, for the next action on the same view without a refetch. */
 export type EditStamps = { file?: string; tokens?: string; screens?: string };
@@ -527,8 +683,11 @@ export type UndoEditResponse = { files: string[]; stamps: EditStamps; version: V
 export type TweakState = { var: string; state: 'ok' | 'value' | 'missing' | 'formula' | 'unit' | 'no-file'; value: number | string | null; fileUnit: string | null; alsoSet: string[] };
 export type TokensResponse = { exists: boolean; editable: boolean; sha256: string | null; knobs: TweakState[] };
 
-/** Removes ledger entries with `seq ≤ upTo` once the message reached the chat; idempotent. */
-export type HandEditsClearBody = { upTo: number };
+/**
+ * Removes ledger entries with `seq ≤ upTo` once the message reached the chat; idempotent. `drawingsUpTo` (designs
+ * only) does the same in the drawings' own ledger; `upTo` may be 0 beside it.
+ */
+export type HandEditsClearBody = { upTo: number; drawingsUpTo?: number };
 
 /** Saved page data: pairs, not an object, so key order is insertion order and any key is plain data (§8.1). */
 export type PageStateItems = [string, string][];
@@ -574,8 +733,35 @@ export type SystemEditRequest =
       tokens?: TokenEdit[];
       meta?: MetaChange[];
       texts?: { file: SystemTextFile; text: string }[];
+      /**
+       * Phase 4 S1: the asset groups as the user left them, in order, replacing `system.json` `assetGroups` whole (needs
+       * `stamps.systemJson`). Every group the user kept, the virtual Logos group with it; never the virtual Other group.
+       */
+      assetGroups?: AssetGroupInput[];
+      /**
+       * Phase 4 S4: the component groups as the user left them, in order, replacing `system.json` `componentGroups` whole
+       * (needs `stamps.systemJson`); never the virtual Other group. An empty list removes every group.
+       */
+      componentGroups?: ComponentGroupInput[];
     }
-  | { op: 'resync'; scanId: string; stamp: string; changes: string[]; add: string[]; remove: string[]; useCode: string[]; assets: string[] };
+  | { op: 'resync'; scanId: string; stamp: string; changes: string[]; add: string[]; remove: string[]; useCode: string[]; assets: string[] }
+  /**
+   * Phase 4 S2: move files of the system's `assets/` and `sources/` to `<root>/.trash`, with Undo for 30 minutes. Each
+   * file as the Files view showed it (`stamp` from its row: a file changed since is refused as stale). A file a token,
+   * group, font, logo, icon or example still uses is refused with 409 conflict and the sentence to ask with, unless
+   * `confirmUsed` is true. At most `SYSTEM_FILES_TRASH_MAX` files (src/shared/system-files.ts).
+   */
+  | { op: 'files-trash'; files: { path: string; stamp: FileStamp }[]; confirmUsed: boolean };
+
+/** One component group as the user saves it (Phase 4 S4): `components` are component ids, each in one group only. */
+export type ComponentGroupInput = { id: string; name: string; components: string[] };
+
+/**
+ * One asset group as the user saves it (Phase 4 S1). `id` is kept for an existing group and made with `newAssetGroupId`
+ * (src/shared/asset-groups.ts) for a new one; `items` are system-relative files under `assets/logos/` or
+ * `assets/media/`, each in one group only.
+ */
+export type AssetGroupInput = { id: string; name: string; tile: AssetTile; items: string[] };
 
 /** The stamps a system edit left, for the next action without a refetch. */
 export type SystemEditStamps = { tokens?: string; systemJson?: string; texts?: Record<string, string> };
@@ -607,6 +793,8 @@ export type ScanSummary = {
   /** Project scans only: existing-system locations found in the walk (Phase 2.6 §5.5). */
   candidates?: SystemCandidate[];
   candidatesMore?: number;
+  /** Phase 4 A8: themes other than light and dark the scan saw (`[data-theme=ocean]`), by name; absent when there are none. */
+  otherThemes?: string[];
   /** Location scans only: what the chosen folder holds (Phase 2.6 §5.6). */
   location?: LocationView;
 };
@@ -647,10 +835,17 @@ export type PatchSystemResponse = { system: SystemSummary; readyNote?: { unrevie
 /** `repoUntouched: true` on a repo-backed system: only `_systems/<id>` was trashed (§3.5). */
 export type DeleteSystemResponse = { trashedTo: string; clearedSettings: { default: boolean; pins: number }; repoUntouched?: true };
 
-export type AddSystemAssetBody = { uploadId: string; name: string; kind: 'font' | 'logo' | 'source' };
-export type AddSystemAssetResponse = { asset: { file: string; kind: 'font' | 'logo' | 'source'; bytes: number }; refused: null };
+/**
+ * `media` (Phase 4 S1): a picture, video or PDF for the asset groups, landing in `assets/media/`, sent through an upload
+ * made with `purpose: 'media'` (or, for a picture up to 21 MB, an in-memory base64 upload). `group` files the added
+ * picture, video or PDF (or logo) in that asset group at its end; absent puts a media file in Other and a logo where it
+ * always went.
+ */
+export type AddSystemAssetBody = { uploadId: string; name: string; kind: 'font' | 'logo' | 'source' | 'media'; group?: string };
+/** `group`: the group the file was filed in, null when none (Phase 4 S1). */
+export type AddSystemAssetResponse = { asset: { file: string; kind: 'font' | 'logo' | 'source' | 'media'; bytes: number; group?: string | null }; refused: null };
 export type AssetsFromFolderBody = { directory: string };
-export type AssetsFromFolderResponse = { added: { file: string; kind: 'font' | 'logo' | 'source' }[]; refused: { name: string; reason: string }[] };
+export type AssetsFromFolderResponse = { added: { file: string; kind: 'font' | 'logo' | 'source' | 'media' }[]; refused: { name: string; reason: string }[] };
 
 /** The board render: a version (default live) and a colour scheme (default light). */
 /** `proposal`: the preview board of the proposal waiting now (§5.14 step 4); not with `version`. */
@@ -788,7 +983,16 @@ export type DesignSystemView = {
   choiceProblem: SystemChoiceProblem | null;
   /** sha256(COPY.json bytes or "") + ":" + sha256(design tokens.css bytes or ""). */
   stamp: string;
+  /**
+   * Phase 4 WP-C5a (additive; absent from older services): the custom properties of the design's own
+   * `tokens.css` for the Properties panel's token pickers, linked or not (the panel uses it when no
+   * system is linked). Only `:root` and `html` scope, last value wins, checked by `designTokensOf`.
+   */
+  tokens?: DesignToken[];
 };
+
+/** One custom property of a design's own tokens.css (`designTokensOf`). */
+export type DesignToken = { name: string; value: string };
 
 /** `to`: a system id or `none`. */
 export type SystemPreviewQuery = { to: string };
@@ -889,11 +1093,12 @@ export type LivingPageResponse = LivingPageView;
 // Every body is validated in its route (strict keys, lengths from limits.ts), never trusted from these types.
 
 /** What an export job makes (AD-1). `capture` is a URL capture into `references/` (AD-17). */
-export type ExportKind = 'png' | 'wall' | 'pdf' | 'pptx' | 'handoff' | 'capture';
+/** Phase 4 whiteboard and Data (C23): the board and data kinds are in the contract, refused until PR 7 builds them. */
+export type ExportKind = 'png' | 'wall' | 'pdf' | 'pptx' | 'handoff' | 'capture' | BoardExportKind | DataExportKind;
 /** `full`: the whole document, cut at the picture cap (AD-3); `visible`: the viewport height. */
 export type ExportLength = 'full' | 'visible';
 /** Which screens: all of them, or these screen ids. */
-export type ExportWhat = { scope: 'all' } | { scope: 'screens'; screens: string[] };
+export type ExportWhat = { scope: 'all' } | { scope: 'screens'; screens: string[] } | { scope: 'wall'; wall: string };
 
 export type PictureOptions = { what: ExportWhat; viewports: string[]; length: ExportLength; scale: 1 | 2 };
 /** `includeComments`: B14-2, off by default; off means no marker, number or comment text in the file. */
@@ -917,10 +1122,22 @@ export type ExportJobBody =
   | { kind: 'pdf'; slug: string; version?: string; options: PdfOptions }
   | { kind: 'pptx'; slug: string; options: PptxOptions }
   | { kind: 'handoff'; slug: string; options: HandoffOptions }
-  | { kind: 'capture'; slug: string; options: CaptureOptions };
+  | { kind: 'capture'; slug: string; options: CaptureOptions }
+  // Phase 4 whiteboard (C23, WB §6). `board-import` is not built (owner, 2026-12-21); its job would be started by
+  // `POST /whiteboard-imports/:uploadId/finish`, never posted here, so its kind is in `ExportKind` but has no body.
+  | { kind: 'board-png'; slug: string; version?: string; options: BoardExportOptions }
+  | { kind: 'board-pdf'; slug: string; version?: string; options: BoardExportOptions }
+  | { kind: 'board-svg'; slug: string; version?: string; options: BoardExportOptions }
+  | { kind: 'board-zip'; slug: string }
+  // Phase 4 Data (C23, DATA AD-D19): refused with "Not built yet." until WP-D8 (PR 7).
+  | { kind: 'data-png'; slug: string; options: DataPictureExportOptions }
+  | { kind: 'data-pdf'; slug: string; options: DataPdfExportOptions }
+  // `filters`: the snapshot as the user sees it; absent is the whole page. The route refuses it until Phase 5 T14.
+  | { kind: 'data-html'; slug: string; filters?: Record<DataId, FilterValue> }
+  | { kind: 'data-csv'; slug: string; options: DataCsvExportOptions };
 
-/** `POST /designs/:slug/export-plan`: the same body as the job it plans, minus handoff and capture. No rendering. */
-export type ExportPlanBody = Exclude<ExportJobBody, { kind: 'handoff' | 'capture' }>;
+/** `POST /designs/:slug/export-plan`: the same body as the job it plans, minus handoff, capture and the board and data kinds. No rendering. */
+export type ExportPlanBody = Exclude<ExportJobBody, { kind: 'handoff' | 'capture' | BoardExportKind | DataExportKind }>;
 export type ExportPlanResponse = {
   browser: 'ready' | 'missing';
   artboards: number;
@@ -1035,7 +1252,500 @@ export type CaptureCheckBody = { url: string };
 /** A pure check (DNS only, no page load): `confirm-local` asks the user before a localhost capture. */
 export type CaptureCheckResponse = { verdict: 'ok' | 'confirm-local' | 'refused'; url: string; message: string | null };
 
+// ---- Watch the agent build (documentation/specs/phase-5-watch.md, part 5) ----
+
+/**
+ * The user's edits kept or lost while the agent worked (≤ `KEPT_LIST_MAX`); `more` counts the ones left out. The two flags
+ * are about the whole turn, can both be true, and can be true with no entries. `dismiss-all` and the next turn clear them.
+ */
+export type KeptResponse = {
+  entries: KeptEntry[];
+  more: number;
+  /** `GUARD_PUT_BACKS_MAX` was reached: nothing more is put back this turn. Dismissing it does not start the guard again. */
+  stopped: boolean;
+  /** Held edits went over `GUARD_HELD_EDITS_MAX` or `GUARD_HELD_BYTES_MAX`: the oldest are no longer protected. */
+  dropped: boolean;
+};
+/** Strict keys. `use-agents` is a user's edit of its own: version first, `origin: 'user'`, no longer held. */
+export type KeptBody = { id: string; action: 'use-agents' | 'dismiss' } | { action: 'dismiss-all' };
+
 // ---- The route table ----
+
+// ---- Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §A.5, §E) ----
+// T0 stubs answer "Not built yet." behind the bearer check; each package that builds a route settles its shape here.
+
+/** `POST /artifacts`: make an item of a new type in Design Chamber, without a chat (§A.4 Create). 409 for a type not shipped. */
+export type CreateArtifactBody = { type: ArtifactTypeId; title: string; brief: string; projectDirectory: string | null; sessionId?: string | null };
+
+/** A known type's library entry (§A.5). */
+export type KnownArtifactSummary = {
+  slug: string;
+  type: ArtifactTypeId;
+  title: string;
+  created: IsoDate;
+  updated: IsoDate;
+  pending: boolean;
+  sessionId: string | null;
+  projectDirectory: string | null;
+  openComments: number;
+  thumb: { state: ThumbState; key: string | null };
+  facts: ArtifactFacts;
+  warnings: DesignWarning[];
+  system?: DesignSystemSummary | null;
+};
+/**
+ * The unknown-type card (§A.5): a later type (`newer`), a contract this build can't read (`unreadable`), or a
+ * design.json declaring a kind that is not a design (`conflict`). `declared` only when it matches `ARTIFACT_TYPE_PATTERN`;
+ * `title` cleaned of display controls and capped, or null.
+ */
+export type UnknownArtifactSummary = { slug: string; type: 'unknown'; declared: string | null; title: string | null; reason: 'newer' | 'unreadable' | 'conflict'; updated: IsoDate };
+export type ArtifactSummary = KnownArtifactSummary | UnknownArtifactSummary;
+export type CreateArtifactResponse = { slug: string; summary: ArtifactSummary };
+
+/** `GET /designs/:slug` for a new type (§A.4 Routes). A T0 envelope: WP-L1 settles the rest. */
+export type ArtifactDetail = { slug: string; path: string; summary: KnownArtifactSummary; contract: ArtifactJson; comments: TypedComment[] };
+
+/** `GET /designs/:slug/versions/:vid/layout`: an old version's layout, for "Viewing an old version shows its layout". */
+export type VersionLayoutResponse = { layout: LayoutView };
+
+/** `GET /systems/:id/review-updates` (§L A5): designs on an older revision (≤ `REVIEW_UPDATES_ROWS`, then `more`). A T0 envelope: WP-S-C settles the rows. */
+export type ReviewUpdatesView = {
+  revision: number;
+  /** `changes`: how many of the design's tokens differ from the system now; `kept`: how many of the design's own overrides stay. Both are absent until the service fills them. */
+  rows: { slug: string; title: string; revision: number | null; changes?: number; kept?: number }[];
+  more: number;
+};
+/** `POST /systems/:id/review-updates`: `slugs` ≤ `REVIEW_UPDATES_APPLY_MAX`; each design is all or nothing, version first. */
+export type ReviewUpdatesBody = { revision: number; slugs: string[] };
+export type ReviewUpdateResult = { slug: string; state: 'updated' | 'skipped'; reason?: string };
+export type ReviewUpdatesResponse = { batchId: string; results: ReviewUpdateResult[] };
+export type ReviewUpdatesUndoBody = { batchId: string };
+export type ReviewUpdatesUndoResponse = { results: ReviewUpdateResult[] };
+
+/**
+ * `GET /systems/:id/files` (§L S2): every file in `assets/` and `sources/`, in path order, at most `SYSTEM_FILES_MAX`
+ * (`cut` when the folders hold more; the rest are not listed). `totals` count the files listed, against the system's
+ * limits. `readOnly`: a repo-backed system (listed, never trashed here).
+ */
+export type SystemFilesView = { files: SystemFileRow[]; totals: { files: number; bytes: number; maxFiles: number; maxBytes: number }; cut: boolean; readOnly: boolean };
+
+/**
+ * One file of the Files view (S2). `stamp` goes back in a `files-trash` request. `uses`: what in the system still uses it
+ * (empty: nothing does). `usedBy`: designs whose copy of the system carries it, at most `SYSTEM_FILE_USED_BY_SHOWN`, in
+ * title order; `usedByCount` counts them all (src/shared/system-files.ts holds the constants and sentences).
+ */
+export type SystemFileRow = {
+  path: string;
+  kind: SystemFileKind;
+  bytes: number;
+  stamp: FileStamp;
+  uses: SystemFileUse[];
+  usedBy: { slug: string; title: string }[];
+  usedByCount: number;
+  /** Whether Move to trash takes it: false for a name the trash refuses (`isSystemFileRel`) or a file over `SYSTEM_FILE_TRASH_BYTES_MAX`. */
+  movable: boolean;
+};
+
+/** What a system file is, by its folder (fonts, logos, icons, sources, references) and else its extension. */
+export type SystemFileKind = 'font' | 'logo' | 'icon' | 'picture' | 'video' | 'pdf' | 'source' | 'reference' | 'other';
+
+/**
+ * One thing in the system that uses a file (S2): a font, logo or icon entry of `system.json`, an asset group (the Logos
+ * group too while it is virtual; never Other; `position` from 0), a token whose value names the file, or a live example.
+ */
+export type SystemFileUse =
+  | { kind: 'font'; family: string }
+  | { kind: 'logo'; variant: string }
+  | { kind: 'icon'; name: string }
+  | { kind: 'group'; group: string; name: string; position: number }
+  | { kind: 'token'; name: string }
+  | { kind: 'example'; entry: 'component' | 'pattern' | 'brand'; id: string; name: string };
+
+/** `GET /systems/:id/code-changed` (§L A6): a bounded compare of the recorded source files. */
+export type CodeChangedResponse = { changed: boolean; project: string | null; files: number };
+
+// ---- end Phase 4: library and canvas ----
+
+// ---- Phase 4: whiteboard (documentation/specs/phase-4-whiteboard-technical.md §5, §6) ----
+// W-T0 stubs answer "Not built yet." behind the bearer check and the whiteboard type guard; each slice builds its
+// routes. Every body is validated in its route with strict keys and lengths from limits.ts, never trusted from
+// these types. Board file types live in src/shared/board/schema.ts.
+
+/** One problem `parseBoard` found. ≤ 50 per answer, errors first. */
+export type BoardProblem = { level: 'error' | 'warning'; code: string; message: string; id: string | null; line: number | null };
+/** `GET /whiteboards/:slug/board`: `fallback: 'last-good'` also looks for the newest version whose board.json parses. */
+export type BoardReadQuery = { fallback?: 'last-good' };
+/** A canvas's drawings: `version` reads what the file held in that version (`missing` when it had none) instead of the file now. */
+export type DrawingsReadQuery = BoardReadQuery & { version?: string };
+export type DrawingsChunkQuery = RenderChunkQuery & { version?: string };
+export type BoardReadResponse = {
+  state: 'ok' | 'missing' | 'invalid' | 'newer' | 'too-large' | 'link';
+  /** sha256 of the bytes read; the `base` of the next patch. */
+  sha: string | null;
+  bytes: number;
+  /** The text, when `bytes` ≤ `BOARD_READ_INLINE_BYTES_MAX`. */
+  text: string | null;
+  /** Else a render-chunk key and count (`GET /whiteboards/:slug/board/chunk`). */
+  chunk: { key: string; count: number } | null;
+  problems: BoardProblem[];
+  /** Asked for and the state is not ok: the newest version whose board.json parses. */
+  lastGood: { versionId: string; n: number; created: IsoDate } | null;
+  media: { bytes: number; files: number };
+  /**
+   * The board's comments (AD-20) from `.chamber/artifact-state.json`, in the order the file holds them, each anchor
+   * the adapter's own copy; whatever state board.json is in. Comments with an anchor the board can't read are left out.
+   */
+  comments: TypedComment[];
+};
+/**
+ * `POST /whiteboards/:slug/board/patch` (AD-7). `writer` matches `BOARD_WRITER_ID_PATTERN`; `(writer, seq)` makes a retry
+ * answer the same. Ops inline, or over `BOARD_PATCH_INLINE_CHARS_MAX` through a text upload named by `uploadId`.
+ */
+export type BoardPatchBody = { base: string; writer: string; seq: number; ops?: BoardOp[]; uploadId?: string };
+export type BoardPatchResponse = { sha: string; version: VersionSummary | null };
+
+/** A media or Board ZIP upload start: refused with the limit named before any byte is kept. */
+export type MediaUploadStartBody = { name: string; bytes: number };
+/** `uploadId` matches `MEDIA_UPLOAD_ID_PATTERN`; `chunkBytes` is `MEDIA_UPLOAD_CHUNK_BYTES`. */
+export type MediaUploadStartResponse = { uploadId: string; chunkBytes: number; chunks: number };
+/** One chunk, base64, written at its own offset (chunks may arrive in any order). */
+export type MediaUploadChunkBody = { data: string };
+export type MediaUploadChunkResponse = { received: number };
+export type MediaAsset = {
+  /** `assets/<name>`. */
+  rel: string;
+  sha: string;
+  bytes: number;
+  kind: 'picture' | 'video';
+  type: 'png' | 'jpeg' | 'webp' | 'gif' | 'avif' | 'svg' | 'mp4' | 'webm';
+  width: number | null;
+  height: number | null;
+  seconds: number | null;
+  codec: string | null;
+  /** The same bytes were already in `assets/`, so that file is used. */
+  reused: boolean;
+};
+export type MediaAddResponse = { asset: MediaAsset | null; refused: { name: string; reason: string } | null };
+/** `GET /whiteboards/:slug/media`: `offset` and `length` as whole numbers; `length` ≤ `MEDIA_READ_CHUNK_BYTES`. */
+export type MediaReadQuery = { rel: string; offset: string; length: string };
+export type MediaChunkResponse = { data: string; total: number; sha: string };
+export type MediaListResponse = { files: (MediaAsset & { used: boolean })[]; bytes: number; limitBytes: number; limitFiles: number };
+/** `size` is one of `BOARD_PREVIEW_SIZES`. */
+export type MediaPreviewQuery = { rel: string; size: string };
+export type MediaPreviewResponse = { state: 'ready' | 'queued' | 'unavailable'; dataUrl: string | null; width: number | null; height: number | null };
+/**
+ * A video poster: WebP, ≤ `BOARD_POSTER_BYTES_MAX`, for the asset with this sha. `data` inline (base64) while the request stays under the host's body cap (about 44 KB of WebP); a larger poster goes
+ * through a bytes upload (`POST /uploads`) named by `uploadId`. One of the two, never both.
+ */
+export type MediaPosterBody = { rel: string; sha: string; data?: string; uploadId?: string };
+/** Unused files only, moved to `.trash`; `undoId` works for 30 s. */
+export type MediaCleanBody = { rels: string[] };
+export type MediaCleanResponse = { undoId: string; moved: number };
+export type MediaCleanUndoBody = { undoId: string };
+/** Paste from another board under the root. */
+export type MediaCopyBody = { fromSlug: string; rels: string[] };
+export type MediaCopyResponse = MediaAddResponse[];
+
+export type BoardTemplateView = { id: string; title: string; items: number; created: IsoDate };
+/** `GET /board-templates`: with `?id=`, `fragment` is that template's items as the board's clipboard text (`parseFragment`). */
+export type BoardTemplatesQuery = { id?: string };
+export type BoardTemplatesResponse = { templates: BoardTemplateView[]; fragment?: string };
+/** A saved template: the fragment arrives through a text upload and is validated with `parseFragment`. */
+export type CreateBoardTemplateBody = { title: string; uploadId: string };
+
+/** `POST /whiteboard-imports`: a Board ZIP upload start (≤ `BOARD_ZIP_IMPORT_BYTES_MAX`). */
+export type BoardImportStartBody = MediaUploadStartBody;
+
+/** `GET /whiteboards/:slug/embed`: an agent embed's id (W8). */
+export type BoardEmbedQuery = { id: string };
+/** A PNG of a running embed for exports, through a media upload. */
+export type BoardEmbedSnapshotBody = { id: string; uploadId: string };
+
+/** What a board export covers (W6). */
+export type BoardExportWhat =
+  | { scope: 'page'; page: string }
+  | { scope: 'pages' }
+  | { scope: 'section'; page: string; section: string }
+  | { scope: 'selection'; page: string; ids: string[] };
+export type BoardExportOptions = {
+  what: BoardExportWhat;
+  background: 'board' | 'white' | 'none';
+  theme: 'light' | 'dark';
+  scale?: 1 | 2 | 4;
+  includeComments?: boolean;
+};
+/** The board export kinds (C23). `board-import` stays refused with "Not built yet." (owner, 2026-12-21: no ZIP import). */
+export type BoardExportKind = 'board-png' | 'board-pdf' | 'board-svg' | 'board-zip' | 'board-import';
+export const BOARD_EXPORT_KINDS: readonly BoardExportKind[] = Object.freeze(['board-png', 'board-pdf', 'board-svg', 'board-zip', 'board-import']);
+
+/** `PromptBody.board` (AD-20): what an ask is about. The service reads the ids' text from board.json, never from here. */
+export type BoardAskTarget = { page: string; ids: string[]; area?: Rect };
+
+// ---- end Phase 4: whiteboard ----
+
+// ---- Phase 4: Data (documentation/specs/phase-4-data-technical.md §4, §5) ----
+// T0-D stubs answer "Not built yet." behind the bearer check and the data guard; each work package builds its routes.
+// Every body is validated in its route with strict keys and lengths from limits.ts, never trusted from these types.
+// The file shapes (data.json, rows, saved rows, live state) live in src/shared/data/types.ts.
+
+export type DatasetStatus =
+  | 'fresh'
+  | 'stale'
+  | 'refreshing'
+  | 'failed'
+  | 'not-approved'
+  | 'query-changed'
+  | 'held'
+  | 'declined'
+  | 'never-loaded'
+  | 'changed-outside'
+  | 'unreadable';
+export type DatasetView = {
+  id: DataId;
+  title: string;
+  kind: SourceKind;
+  rows: number | null;
+  columns: number;
+  bytes: number | null;
+  status: DatasetStatus;
+  reason: string | null;
+  acceptedAt: IsoDate | null;
+  by: string | null;
+  /** `full`: the query or address, as data. */
+  source: {
+    summary: string;
+    full: string | null;
+    tool: string | null;
+    link: string | null;
+    file: { name: string; encoding: string; delimiter: string | null; sheet: string | null } | null;
+  };
+  approval: 'approved' | 'declined' | 'none' | 'certified';
+  certifiedIn: string | null;
+  verified: string | null;
+  /**
+   * The parameter values the rows on the page were loaded with, from the signed record: the same in every window. One with
+   * `changed` means these are not the usual rows, so the page has to say so. Null when nothing is loaded or it isn't known.
+   */
+  loadedWith: LoadedValue[] | null;
+  badValues: number;
+  usedBy: DataId[];
+};
+export type RefreshRunState = 'queued' | 'asking' | 'running' | 'waiting-user' | 'long' | 'done' | 'failed' | 'cancelled' | 'held';
+export type RefreshRunView = {
+  id: string;
+  datasets: { id: DataId; state: RefreshRunState; message: string | null }[];
+  kind: 'web' | 'agent';
+  sessionId: string | null;
+  started: IsoDate;
+  deadline: IsoDate | null;
+};
+/**
+ * A version on show (AD-D17): its own data.json, sources and saved rows, with today's rows of its live sources. `note`
+ * says so when it has any ("Shows today's live data"), else null.
+ */
+export type DataVersionOnShow = { id: string; note: string | null };
+/** Route 1. `version`: that version's page, to look at only. */
+export type DataPageQuery = { version?: string };
+/** Route 1, and the answer of every route that changes the page: the definition and its sources, no rows. */
+export type DataPageResponse = {
+  /** Present only when a version was asked for. */
+  version?: DataVersionOnShow;
+  slug: string;
+  title: string;
+  definition: DataJson;
+  definitionSha: string;
+  datasets: DatasetView[];
+  settings: DataLive['settings'];
+  history: DataLive['history'];
+  runs: RefreshRunView[];
+  warnings: DesignWarning[];
+  notice: 'first-live-source' | null;
+  secretFiles: string[];
+  /**
+   * WP-D8 (AD-D16 rule 1): the text of the page's design system copy, `system/tokens.css`, for the chart palette
+   * (`systemTokensOfCss`). Present only when that file is a plain file of at most 256 KB of UTF-8 text with no NUL;
+   * absent otherwise, and in answers from an older service. Never a path.
+   */
+  systemTokensCss?: string;
+  /** The page's comments, for its pins (T13). `GET /data/:slug` sends them; absent in other answers and from an older service. */
+  comments?: TypedComment[];
+};
+/** Route 2 (answer ≤ `DATA_RESULTS_BYTES_MAX`). */
+export type DataQueryBody = {
+  filters: Record<DataId, FilterValue>;
+  clicks?: { column: string; value: string }[];
+  version?: string;
+  parts?: DataId[];
+  view: 'dashboard' | 'story';
+  step?: DataId;
+};
+export type PartResult = {
+  part: DataId;
+  state: 'ok' | 'empty' | 'no-rows' | 'error' | 'too-many' | 'gone';
+  message: string | null;
+  asOf: IsoDate | null;
+  stale: boolean;
+  data: PartResultData | null;
+};
+export type DataResultsResponse = {
+  /** Present only when a version was asked for. */
+  version?: DataVersionOnShow;
+  results: PartResult[];
+  formulas: { id: DataId; value: number | null; reason: string | null }[];
+  filterOptions: Record<DataId, { values: string[]; more: number }>;
+  readAloud: { part: DataId | null; text: string }[];
+  rejected: { filter: DataId; message: string }[];
+};
+/** Route 3. */
+export type DataTraceBody = { ref: TraceRef; filters: Record<DataId, FilterValue>; version?: string };
+export type DataTraceResponse = {
+  shown: string;
+  raw: number | string | null;
+  dataset: { id: DataId; title: string };
+  columns: string[];
+  rowsUsed: number;
+  rowsTotal: number;
+  filters: string[];
+  formula: { text: string; explain: string } | null;
+  source: { kind: SourceKind; text: string; lines: number; age: string | null; mark: string | null };
+  /** A grouped slice (a donut's Other): "Other: 5 groups: North, East, South, West and Central" (first 8 named). */
+  group?: string;
+};
+/** Route 4: ≤ `DATA_TABLE_PAGE_ROWS` per page, ≤ `DATA_SHOW_ROWS_MAX` in all for a trace. */
+export type DataRowsBody = { dataset?: DataId; ref?: TraceRef; filters: Record<DataId, FilterValue>; offset: number; limit: number; version?: string };
+export type DataRowsResponse = {
+  columns: { name: string; type: ColumnType }[];
+  rows: RowValue[][];
+  total: number;
+  /**
+   * A dataset's rows from a CSV, TSV or text file (not a trace's): beside `rows`, cell for cell, the text as the file
+   * wrote it ("10.00", "20/12/2026"), cleaned and at most 200 characters, for the file's first 20 rows; null past them.
+   */
+  text?: (string | null)[][];
+};
+/** Route 5: query values are strings (F7); `scheme` is `light` or `dark`, the sizes whole numbers ≤ `DATA_EMBED_SIDE_MAX`. */
+export type DataPictureQuery = { scheme: string; width: string; height: string };
+export type DataPictureResponse = { svg: string; asOf: IsoDate | null; title: string; state: PartResult['state'] };
+/**
+ * A web address the user typed and approved on the sheet (phase-5-data-plan.md §4.1). `hash` is `canonicalSource`'s for
+ * the same `{ url, format, jsonPath }`, so what the user saw is what is fetched; the service works it out again and
+ * answers 409 when it differs. `allowLoopback` is their confirm for an address on this computer.
+ */
+export type ApprovedWebAddress = Pick<WebSource, 'url' | 'format' | 'jsonPath'> & { hash: string; allowLoopback?: boolean };
+/** Route 6: exactly one of `uploadId`, `dataset` and `web`. With `web` the service fetches the address once. */
+export type DataPreviewBody = { uploadId?: string; dataset?: DataId; web?: ApprovedWebAddress; /** An upload's file name, which picks its reader. */ name?: string; read?: ReadOptions; sheet?: string; columns?: { name: string; type: ColumnType }[] };
+export type DataPreviewResponse = {
+  refused: string | null;
+  encoding: string;
+  delimiter: string | null;
+  header: boolean;
+  /** False when nothing showed whether the first row is the column names, so the preview asks. */
+  headerSure: boolean;
+  decimal: '.' | ',';
+  dateOrder: 'dmy' | 'mdy' | 'ymd' | null;
+  /**
+   * `rows` are data rows (no header row) and `columns` their width. `estimated`: the sheet was not read, so they are
+   * its own `dimension` claim less a header row (null when it claims none), which can be far from what it holds.
+   */
+  sheets: { name: string; hidden: boolean; rows: number | null; columns: number | null; estimated: boolean }[] | null;
+  columns: { name: string; type: ColumnType; bad: number }[];
+  /** ≤ `DATA_PREVIEW_ROWS`, as text. */
+  rows: string[][];
+  duplicateNames: string[];
+  /** A `web` preview's answer, staged like an uploaded file with the hash it was fetched for: route 7 adds it. */
+  uploadId?: string;
+};
+/**
+ * Route 7: the upload into `sources/`, its dataset into data.json (compare-and-swap on `baseSha`). With `web`, the
+ * `uploadId` is the one its preview answered and must carry the same hash (409 otherwise): the web source goes into
+ * data.json, its approval is recorded, and the staged rows are its first load.
+ */
+export type AddDataSourceBody = { uploadId: string; name: string; read: ReadOptions; sheet?: string; columns: { name: string; type: ColumnType }[]; baseSha: string; web?: ApprovedWebAddress };
+/** Route 8: the old file goes to `.trash`. `sheet`: the workbook sheet to read now, when the stored one is gone. */
+export type ReplaceDataSourceBody = { uploadId: string; sheet?: string };
+/** Route 9: the file goes to `.trash` and the dataset leaves data.json. */
+export type RemoveDataSourceBody = { baseSha: string };
+export type RemoveDataSourceResponse = { undoId: string };
+/** Routes 10 and 22: an undo within `DATA_UNDO_MS`. */
+export type DataUndoBody = { undoId: string };
+/**
+ * Routes 11 to 13. `text` is the query or the address, in full. `format` and `jsonPath` (the place in the JSON file) are a
+ * web address's and part of what is approved, so the sheet shows them; null for a query. `refused` names a key-like,
+ * private or own-port address.
+ */
+export type ApprovalView = {
+  dataset: DataId;
+  title: string;
+  kind: 'web' | 'agent';
+  tool: string | null;
+  language: string | null;
+  text: string;
+  format: 'csv' | 'tsv' | 'json' | null;
+  jsonPath: string | null;
+  hash: string;
+  params: Param[];
+  expectedColumns: string[];
+  state: 'pending' | 'approved' | 'declined' | 'changed';
+  /** The page's project now: approving a query approves it for this folder, and its answer sends it back. */
+  project: string | null;
+  /** Why a query approved word for word is `changed`: the page's project isn't the approved one. Null otherwise. */
+  projectAsk: string | null;
+  looksLikeWrite: boolean;
+  isToolOrScript: boolean;
+  loopback: { host: string; port: number } | null;
+  refused: string | null;
+  held: { text: string; hash: string; count: number; at: IsoDate } | null;
+};
+export type DataApprovalsResponse = { approvals: ApprovalView[] };
+/** Route 12: 409 when a hash, or the `project` the sheet showed for a query, no longer matches. */
+export type ApproveBody = {
+  decisions: { dataset: DataId; hash: string; decision: 'approve' | 'decline'; allowLoopback?: boolean }[];
+  refreshNow: boolean;
+  agent: string | null;
+  project: string | null;
+};
+/**
+ * Route 14: the held-back rows of one dataset, with what the review showed when it was pressed: the rows' `held.hash` and
+ * `held.at`, the page's own `hash` (`pageHash`), and whether it said that using them approves the page's query. 409 when
+ * any of them isn't so any more; Discard only goes by the rows.
+ */
+export type HeldRowsBody = { hash: string; at: IsoDate; pageHash: string; approves: boolean; decision: 'approve' | 'discard'; project: string | null };
+/** Routes 15 and 16. Route 15 is the only thing that starts a run. */
+export type RefreshBody = { datasets: DataId[] | 'all'; reason: 'click' | 'approve' | 'open'; agent: string | null; params?: Record<string, string | number> };
+export type RefreshSkipReason = 'not-approved' | 'changed' | 'declined' | 'not-live' | 'running' | 'not-stale' | 'offline';
+export type RefreshResponse = { runs: RefreshRunView[]; skipped: { dataset: DataId; reason: RefreshSkipReason; message: string }[] };
+/** Route 19. */
+export type DataSettingsBody = { cacheAge?: CacheAge | null; cacheAgeBySource?: Record<DataId, CacheAge | null>; refreshOnOpen?: boolean; noticeShown?: true };
+/** Route 20: hand edits to data.json, ≤ 20 ops, compare-and-swap on `baseSha`. */
+export type DataEditOp =
+  | { op: 'set-text'; part: DataId; field: 'title' | 'text' | 'summary'; value: string }
+  | { op: 'show-as'; part: DataId; kind: Part['kind'] }
+  | { op: 'hide'; part: DataId; hidden: boolean }
+  | { op: 'move'; part: DataId; dir: 'up' | 'down' }
+  | { op: 'set-appearance'; value: 'light' | 'dark' | 'follow' };
+export type DataEditsBody = { baseSha: string; ops: DataEditOp[] };
+/** Routes 21 and 22: saved rows, ≤ 50 ops, compare-and-swap on `baseSha`. */
+export type SavedRowOp =
+  | { op: 'add'; values: Record<string, RowValue> }
+  | { op: 'set'; row: string; column: string; value: RowValue }
+  | { op: 'delete'; row: string };
+export type SavedRowsBody = { baseSha: string; ops: SavedRowOp[] };
+export type SavedRowsResponse = { sha: string; rows: { id: string; values: Record<string, RowValue> }[]; undoId: string | null };
+/** Route 23: approvals are re-MAC'd only when kept. */
+export type DuplicateDataBody = { title: string; keepApprovals: boolean };
+export type DuplicateDataResponse = { slug: string };
+
+/** The data export kinds (C23, DATA AD-D19): in the contract since T0-D, refused with "Not built yet." until WP-D8. */
+export type DataExportKind = 'data-png' | 'data-pdf' | 'data-html' | 'data-csv';
+export const DATA_EXPORT_KINDS: readonly DataExportKind[] = Object.freeze(['data-png', 'data-pdf', 'data-html', 'data-csv']);
+/** `data-png`: one picture of the dashboard or the story. */
+export type DataPictureExportOptions = { view: 'dashboard' | 'story'; width: 1280 | 390; scale: 1 | 2; filters: Record<DataId, FilterValue> };
+/** `data-pdf`: one page per story step, or the dashboard cut into pages. */
+export type DataPdfExportOptions = { view: 'dashboard' | 'story'; filters: Record<DataId, FilterValue> };
+/** `data-csv`: a whole dataset, or the rows behind one part with its filters. */
+export type DataCsvExportOptions = { dataset: DataId } | { part: DataId; filters: Record<DataId, FilterValue> };
+
+// ---- end Phase 4: Data ----
 
 type Route<Query, Body, Response> = { query: Query; body: Body; response: Response };
 type NoQuery = Record<never, string>;
@@ -1052,10 +1762,11 @@ export interface ApiRoutes {
   'GET /designs/:slug': Route<NoQuery, undefined, DesignDetailResponse>;
   'PATCH /designs/:slug': Route<NoQuery, PatchDesignBody, PatchDesignResponse>;
   'DELETE /designs/:slug': Route<NoQuery, undefined, DeleteDesignResponse>;
-  'POST /designs/:slug/comments': Route<NoQuery, CreateCommentBody, CommentResponse>;
-  'PATCH /designs/:slug/comments/:id': Route<NoQuery, PatchCommentBody, CommentResponse>;
+  // A page or canvas takes and answers element comments; an item of a new type (a whiteboard) its typed ones.
+  'POST /designs/:slug/comments': Route<NoQuery, CreateCommentBody | CreateTypedCommentBody, CommentResponse | TypedCommentResponse>;
+  'PATCH /designs/:slug/comments/:id': Route<NoQuery, PatchCommentBody, CommentResponse | TypedCommentResponse>;
   'DELETE /designs/:slug/comments/:id': Route<NoQuery, undefined, OkResponse>;
-  'POST /designs/:slug/comments/mark-sent': Route<NoQuery, MarkSentBody, MarkSentResponse>;
+  'POST /designs/:slug/comments/mark-sent': Route<NoQuery, MarkSentBody, MarkSentResponse | TypedMarkSentResponse>;
   'POST /uploads': Route<NoQuery, CreateUploadBody, CreateUploadResponse>;
   'PUT /uploads/:id/:index': Route<NoQuery, PutUploadChunkBody, PutUploadChunkResponse>;
   /** Drop an upload the guest gave up on (KI-22): `{ ok: true }` whether or not it was still open. */
@@ -1080,7 +1791,7 @@ export interface ApiRoutes {
   'POST /designs/:slug/export': Route<NoQuery, ExportBody, ExportResponse>;
   'POST /reveal': Route<NoQuery, RevealBody, OkResponse>;
   'GET /designs/:slug/checks': Route<NoQuery, undefined, ChecksResponse>;
-  'POST /designs/:slug/checks/run': Route<NoQuery, Record<string, never>, ChecksRunResponse>;
+  'POST /designs/:slug/checks/run': Route<NoQuery, ChecksRunBody, ChecksRunResponse>;
 
   // WP3 — agent instructions
   'GET /presets': Route<NoQuery, undefined, PresetsResponse>;
@@ -1183,6 +1894,79 @@ export interface ApiRoutes {
   'POST /designs/:slug/references/told': Route<NoQuery, ReferencesToldBody, OkResponse>;
   'POST /capture-check': Route<NoQuery, CaptureCheckBody, CaptureCheckResponse>;
   // ---- end Phase 3 ----
+
+  // ---- Watch the agent build (documentation/specs/phase-5-watch.md, part 5) ----
+  'GET /designs/:slug/kept': Route<NoQuery, undefined, KeptResponse>;
+  'POST /designs/:slug/kept': Route<NoQuery, KeptBody, KeptResponse>;
+
+  // ---- Phase 4: library and canvas (§E) ----
+  'POST /artifacts': Route<NoQuery, CreateArtifactBody, CreateArtifactResponse>;
+  'GET /designs/:slug/versions/:vid/layout': Route<NoQuery, undefined, VersionLayoutResponse>;
+  'GET /systems/:id/review-updates': Route<NoQuery, undefined, ReviewUpdatesView>;
+  'POST /systems/:id/review-updates': Route<NoQuery, ReviewUpdatesBody, ReviewUpdatesResponse>;
+  'POST /systems/:id/review-updates/undo': Route<NoQuery, ReviewUpdatesUndoBody, ReviewUpdatesUndoResponse>;
+  'GET /systems/:id/files': Route<NoQuery, undefined, SystemFilesView>;
+  'GET /systems/:id/code-changed': Route<NoQuery, undefined, CodeChangedResponse>;
+  // ---- end Phase 4: library and canvas ----
+
+  // ---- Phase 4: whiteboard (WB §5; rows 1 to 24 in table order) ----
+  'GET /whiteboards/:slug/board': Route<BoardReadQuery, undefined, BoardReadResponse>;
+  'GET /whiteboards/:slug/board/chunk': Route<RenderChunkQuery, undefined, RenderChunkResponse>;
+  'POST /whiteboards/:slug/board/patch': Route<NoQuery, BoardPatchBody, BoardPatchResponse>;
+  'POST /whiteboards/:slug/media-uploads': Route<NoQuery, MediaUploadStartBody, MediaUploadStartResponse>;
+  'PUT /whiteboards/:slug/media-uploads/:uploadId/:index': Route<NoQuery, MediaUploadChunkBody, MediaUploadChunkResponse>;
+  'POST /whiteboards/:slug/media-uploads/:uploadId/finish': Route<NoQuery, undefined, MediaAddResponse>;
+  'DELETE /whiteboards/:slug/media-uploads/:uploadId': Route<NoQuery, undefined, OkResponse>;
+  'GET /whiteboards/:slug/media': Route<MediaReadQuery, undefined, MediaChunkResponse>;
+  'GET /whiteboards/:slug/media/list': Route<NoQuery, undefined, MediaListResponse>;
+  'GET /whiteboards/:slug/media/preview': Route<MediaPreviewQuery, undefined, MediaPreviewResponse>;
+  'PUT /whiteboards/:slug/media/poster': Route<NoQuery, MediaPosterBody, OkResponse>;
+  'POST /whiteboards/:slug/media/clean': Route<NoQuery, MediaCleanBody, MediaCleanResponse>;
+  'POST /whiteboards/:slug/media/clean/undo': Route<NoQuery, MediaCleanUndoBody, OkResponse>;
+  'POST /whiteboards/:slug/media/copy': Route<NoQuery, MediaCopyBody, MediaCopyResponse>;
+  'GET /board-templates': Route<BoardTemplatesQuery, undefined, BoardTemplatesResponse>;
+  'POST /board-templates': Route<NoQuery, CreateBoardTemplateBody, BoardTemplateView>;
+  'DELETE /board-templates/:templateId': Route<NoQuery, undefined, OkResponse>;
+  'POST /whiteboard-imports': Route<NoQuery, BoardImportStartBody, MediaUploadStartResponse>;
+  'PUT /whiteboard-imports/:uploadId/:index': Route<NoQuery, MediaUploadChunkBody, MediaUploadChunkResponse>;
+  'POST /whiteboard-imports/:uploadId/finish': Route<NoQuery, undefined, ExportJobResponse>;
+  'DELETE /whiteboard-imports/:uploadId': Route<NoQuery, undefined, OkResponse>;
+  'GET /whiteboards/:slug/embed': Route<BoardEmbedQuery, undefined, RenderMeta>;
+  'GET /whiteboards/:slug/embed/chunk': Route<RenderChunkQuery, undefined, RenderChunkResponse>;
+  'POST /whiteboards/:slug/embed/snapshot': Route<NoQuery, BoardEmbedSnapshotBody, OkResponse>;
+  // ---- end Phase 4: whiteboard ----
+
+  // ---- Phase 4: Data (DATA §4; rows 1 to 23 in table order) ----
+  'GET /data/:slug': Route<DataPageQuery, undefined, DataPageResponse>;
+  'POST /data/:slug/query': Route<NoQuery, DataQueryBody, DataResultsResponse>;
+  'POST /data/:slug/trace': Route<NoQuery, DataTraceBody, DataTraceResponse>;
+  'POST /data/:slug/rows': Route<NoQuery, DataRowsBody, DataRowsResponse>;
+  'GET /data/:slug/parts/:part/picture': Route<DataPictureQuery, undefined, DataPictureResponse>;
+  'POST /data/:slug/sources/preview': Route<NoQuery, DataPreviewBody, DataPreviewResponse>;
+  'POST /data/:slug/sources': Route<NoQuery, AddDataSourceBody, DataPageResponse>;
+  'POST /data/:slug/sources/:dataset/replace': Route<NoQuery, ReplaceDataSourceBody, DataPageResponse>;
+  'POST /data/:slug/sources/:dataset/remove': Route<NoQuery, RemoveDataSourceBody, RemoveDataSourceResponse>;
+  'POST /data/:slug/sources/undo': Route<NoQuery, DataUndoBody, DataPageResponse>;
+  'GET /data/:slug/approvals': Route<NoQuery, undefined, DataApprovalsResponse>;
+  'POST /data/:slug/approvals': Route<NoQuery, ApproveBody, DataApprovalsResponse>;
+  'DELETE /data/:slug/approvals/:dataset': Route<NoQuery, undefined, DataApprovalsResponse>;
+  'POST /data/:slug/held/:dataset': Route<NoQuery, HeldRowsBody, DataPageResponse>;
+  'POST /data/:slug/refresh': Route<NoQuery, RefreshBody, RefreshResponse>;
+  'GET /data/:slug/refresh': Route<NoQuery, undefined, RefreshResponse>;
+  'DELETE /data/:slug/refresh/:runId': Route<NoQuery, undefined, OkResponse>;
+  'POST /data/:slug/refresh/:runId/wait': Route<NoQuery, undefined, RefreshResponse>;
+  'PATCH /data/:slug/settings': Route<NoQuery, DataSettingsBody, DataPageResponse>;
+  'POST /data/:slug/edits': Route<NoQuery, DataEditsBody, DataPageResponse>;
+  'PATCH /data/:slug/saved/:dataset': Route<NoQuery, SavedRowsBody, SavedRowsResponse>;
+  'POST /data/:slug/saved/:dataset/undo': Route<NoQuery, DataUndoBody, SavedRowsResponse>;
+  'POST /data/:slug/duplicate': Route<NoQuery, DuplicateDataBody, DuplicateDataResponse>;
+  // ---- end Phase 4: Data ----
+
+  // ---- Drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T) ----
+  // The whiteboard's own shapes over `<design>/drawings.json`: no file yet answers an empty board and its sha.
+  'GET /designs/:slug/drawings': Route<DrawingsReadQuery, undefined, BoardReadResponse>;
+  'GET /designs/:slug/drawings/chunk': Route<DrawingsChunkQuery, undefined, RenderChunkResponse>;
+  'POST /designs/:slug/drawings/patch': Route<NoQuery, BoardPatchBody, BoardPatchResponse>;
 }
 
 export type RouteKey = keyof ApiRoutes;
@@ -1210,6 +1994,11 @@ export type RouteResponse<K extends RouteKey> = ApiRoutes[K]['response'];
  * `SBD`: the system-builder-depth Phase 2 task that fills the route (documentation/specs/system-builder-depth.md §13).
  * `SBD3`: the system-builder-depth Phase 3 task that fills the route (T19 export, T20 comments; same spec §13).
  * `P3`: the Phase 3 ways-out package that fills the route (documentation/specs/phase-3-technical.md §18).
+ * `WATCH`: watch the agent build, task B3 (documentation/specs/phase-5-watch.md §10).
+ * `P4L`: the Phase 4 library and canvas package that fills the route (documentation/specs/phase-4-library-and-canvas-technical.md §E).
+ * `P4W`: the Phase 4 whiteboard slice that fills the route (documentation/specs/phase-4-whiteboard-technical.md §5).
+ * `P4D`: the Phase 4 Data work package that fills the route (documentation/specs/phase-4-data-technical.md §4).
+ * `DRAW`: drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T).
  */
 export const ROUTE_OWNERS = {
   'GET /health': 'WP0',
@@ -1333,7 +2122,69 @@ export const ROUTE_OWNERS = {
   'POST /designs/:slug/references/undo': 'P3',
   'POST /designs/:slug/references/told': 'P3',
   'POST /capture-check': 'P3',
-} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3'>;
+  // Watch the agent build (part 5); stubs until B3.
+  'GET /designs/:slug/kept': 'WATCH',
+  'POST /designs/:slug/kept': 'WATCH',
+  'POST /artifacts': 'P4L',
+  'GET /designs/:slug/versions/:vid/layout': 'P4L',
+  'GET /systems/:id/review-updates': 'P4L',
+  'POST /systems/:id/review-updates': 'P4L',
+  'POST /systems/:id/review-updates/undo': 'P4L',
+  'GET /systems/:id/files': 'P4L',
+  'GET /systems/:id/code-changed': 'P4L',
+  // Phase 4 whiteboard (WB §5); W-T0 stubs until W1 (rows 1 to 3), W2 (4 to 14), W6 (15 to 21) and W8 (22 to 24).
+  'GET /whiteboards/:slug/board': 'P4W',
+  'GET /whiteboards/:slug/board/chunk': 'P4W',
+  'POST /whiteboards/:slug/board/patch': 'P4W',
+  'POST /whiteboards/:slug/media-uploads': 'P4W',
+  'PUT /whiteboards/:slug/media-uploads/:uploadId/:index': 'P4W',
+  'POST /whiteboards/:slug/media-uploads/:uploadId/finish': 'P4W',
+  'DELETE /whiteboards/:slug/media-uploads/:uploadId': 'P4W',
+  'GET /whiteboards/:slug/media': 'P4W',
+  'GET /whiteboards/:slug/media/list': 'P4W',
+  'GET /whiteboards/:slug/media/preview': 'P4W',
+  'PUT /whiteboards/:slug/media/poster': 'P4W',
+  'POST /whiteboards/:slug/media/clean': 'P4W',
+  'POST /whiteboards/:slug/media/clean/undo': 'P4W',
+  'POST /whiteboards/:slug/media/copy': 'P4W',
+  'GET /board-templates': 'P4W',
+  'POST /board-templates': 'P4W',
+  'DELETE /board-templates/:templateId': 'P4W',
+  'POST /whiteboard-imports': 'P4W',
+  'PUT /whiteboard-imports/:uploadId/:index': 'P4W',
+  'POST /whiteboard-imports/:uploadId/finish': 'P4W',
+  'DELETE /whiteboard-imports/:uploadId': 'P4W',
+  'GET /whiteboards/:slug/embed': 'P4W',
+  'GET /whiteboards/:slug/embed/chunk': 'P4W',
+  'POST /whiteboards/:slug/embed/snapshot': 'P4W',
+  // Phase 4 Data (DATA §4); T0-D stubs until the work packages of DATA §18 build them (WP-D1d rows 1 to 10 and 19).
+  'GET /data/:slug': 'P4D',
+  'POST /data/:slug/query': 'P4D',
+  'POST /data/:slug/trace': 'P4D',
+  'POST /data/:slug/rows': 'P4D',
+  'GET /data/:slug/parts/:part/picture': 'P4D',
+  'POST /data/:slug/sources/preview': 'P4D',
+  'POST /data/:slug/sources': 'P4D',
+  'POST /data/:slug/sources/:dataset/replace': 'P4D',
+  'POST /data/:slug/sources/:dataset/remove': 'P4D',
+  'POST /data/:slug/sources/undo': 'P4D',
+  'GET /data/:slug/approvals': 'P4D',
+  'POST /data/:slug/approvals': 'P4D',
+  'DELETE /data/:slug/approvals/:dataset': 'P4D',
+  'POST /data/:slug/held/:dataset': 'P4D',
+  'POST /data/:slug/refresh': 'P4D',
+  'GET /data/:slug/refresh': 'P4D',
+  'DELETE /data/:slug/refresh/:runId': 'P4D',
+  'POST /data/:slug/refresh/:runId/wait': 'P4D',
+  'PATCH /data/:slug/settings': 'P4D',
+  'POST /data/:slug/edits': 'P4D',
+  'PATCH /data/:slug/saved/:dataset': 'P4D',
+  'POST /data/:slug/saved/:dataset/undo': 'P4D',
+  'POST /data/:slug/duplicate': 'P4D',
+  'GET /designs/:slug/drawings': 'DRAW',
+  'GET /designs/:slug/drawings/chunk': 'DRAW',
+  'POST /designs/:slug/drawings/patch': 'DRAW',
+} as const satisfies Record<RouteKey, 'WP0' | 'WP1' | 'WP2' | 'WP3' | 'U2' | 'U4' | 'U5' | 'U6' | 'P2' | 'P25' | 'P26' | 'UP' | 'SBD' | 'SBD3' | 'P3' | 'P4L' | 'P4W' | 'P4D' | 'DRAW' | 'WATCH'>;
 
 export const ROUTE_KEYS = Object.keys(ROUTE_OWNERS) as RouteKey[];
 
@@ -1344,6 +2195,10 @@ export const RAW_TEXT_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
   'GET /systems/:id/living-page/render/chunk',
   // system-builder-depth Phase 2 (§13 T12a)
   'GET /systems/:id/screens/render/chunk',
+  // Phase 4 whiteboard (WB §5 rows 2 and 23): render-chunk answers, as the design render chunk.
+  'GET /whiteboards/:slug/board/chunk',
+  'GET /whiteboards/:slug/embed/chunk',
+  'GET /designs/:slug/drawings/chunk',
 ]);
 
 export const splitRouteKey = <K extends RouteKey>(key: K): { method: RouteMethod<K>; pattern: RoutePattern<K> } => {

@@ -165,6 +165,27 @@ defaults over the agent's `design.json` when it arrived. Now:
   back if the agent changes it.
 - An agent that never writes `design.json` leaves a design that still works: it is listed, opens,
   and keeps its comments in `state.json`.
+- **A `.chamber` that is a link or not a folder.** The agent can replace a design's `.chamber` (or its
+  `state.json`) with a link, to a folder outside the designs folder or to another design's `.chamber`.
+  Nothing is read or written through it: the design reads as having no `state.json` (its values come
+  from `design.json`), and a comment, a rename or a chat link answers "This design's .chamber is not a
+  normal folder, so Design Chamber can't save its changes. Ask the agent to remove it." The watcher's
+  merge writes nothing for it. A missing `.chamber` is still made on the first write. Check and look
+  runs, handoff and system-copy recovery also never remove or move anything through such a link. A link
+  that loops or points nowhere answers the same sentence, never a server error. A design system's
+  `.chamber` works the same way ("This design system's .chamber is not a normal folder, ..."), and its
+  example pictures fail instead of starting a browser profile in it.
+- **What is still possible.** The service checks each folder with lstat and then uses it. An agent
+  that swaps a real folder for a link in the moment between the two can still get one write or removal
+  through. Closing that needs no-follow file calls Node does not offer on every platform.
+
+## Items of other types (Phase 4)
+The service looks at what a folder is before it reads anything else in it. A folder with `design.json`,
+`index.html`, a `screens/` folder or `.chamber/state.json` is a page or canvas, read exactly as before (a stray
+`artifact.json` beside them is ignored with a warning). A folder with only `artifact.json` is an item of another
+type, such as a whiteboard or a data page. Every page and canvas route answers 409 for such a folder before it reads
+or writes anything, and the list never shows it as a design. The full rules, the unknown card and what the routes
+answer are in [Item types](library-types.md).
 
 ## Loose HTML files in the designs folder
 Only folders are designs, so an HTML file an agent saved straight into the designs folder
@@ -195,8 +216,9 @@ file it came from (`importedFrom`: its old path, a sha256 of its bytes and the t
   in pieces and joined by the service; unfinished uploads expire after 10 minutes. A brand file
   for a design system is uploaded the same way as base64 and decoded piece by piece (at most two
   at once, 21 MB each; see [Design system brand files](design-system-brand-files.md)).
-- The outbox (a revision waiting for the right chat to be selected) holds one message for
-  10 minutes and is delivered exactly once.
+- The outbox (a revision waiting for the right chat to be selected) holds one message and
+  is delivered exactly once, by the rail or the Work Status frame of that chat. After 10 minutes it goes
+  into the chat's message box to check instead of being sent.
 - "Open as page" leaves one open request (`DELETE /open-request` takes it, once; 2 minutes)
   so the rail opens the new page.
 - A Designs folder that cannot be created or written is refused with a sentence chosen by the
@@ -209,11 +231,48 @@ file it came from (`importedFrom`: its old path, a sha256 of its bytes and the t
   managers for "Show in folder"): `docs/testing/PLATFORMS.md`.
 
 ## Design checks
-Two routes: `GET /designs/:slug/checks` and `POST /designs/:slug/checks/run` (and `purpose: "checks"` on the prompt route). See [Design checks](design-checks.md). The service runs the static checks itself on every change and renders only on request, one design at a time.
+Two routes: `GET /designs/:slug/checks` and `POST /designs/:slug/checks/run` (and `purpose: "checks"` on the prompt route). See [Design checks](design-checks.md). The service runs the static checks itself on every change and renders only on request, one design at a time. An item of another type with checks of its own goes through the same two routes (see [Item types](library-types.md)).
+
+## Data pages (Phase 4)
+The service reads and changes data pages through `/data/:slug/...` (routes in [Data pages](data-pages.md#the-service-side-wp-d1d)).
+What it keeps to on disk:
+
+- **Staged data files.** A file added to a data page is sent with `POST /uploads` and `purpose: "data-file"`. It goes
+  to `<designs folder>/.chamber/uploads/<id>.part` on disk, never into memory, at most 50 MB, one at a time. The file
+  is made fresh for each upload (never one that is already there), readable by you only, and checked to be the same
+  file on every chunk, so a link, a missing target or a pipe put in its place is never written, read or removed. A
+  chunk sent twice is written once. Cancel, ten minutes after the upload started, or the next start of the service removes the
+  `.part` file; nothing else in that folder is touched, and a `.chamber` or `uploads` folder that is a link is refused.
+- **Judged by content.** Before a file is added the service looks at its bytes, not its name: an old Excel
+  workbook, a zip that holds no workbook (XLSX is read), a picture, a PDF, a program, markup, or text with NUL or control bytes is refused with a sentence.
+  The saved name gets the extension the content calls for.
+- **The data key.** Settings that only Design Chamber may change (`.chamber/data/live.json`) carry a check value made
+  with a 32-byte key kept in `data-key` beside `settings.json` (so `DC_SETTINGS_PATH` moves it too). The key is made
+  the first time a setting is saved, readable by you only, and never shown, logged or sent. A `live.json` the agent
+  edited, or one from another computer, reads as the defaults.
+- **The approval counter.** `data-approvals.json`, beside the key and readable by you only, holds one number per data page.
+  It is raised before an approval is taken back, so an older `live.json` put back approves nothing
+  ([Live data sources](data-sources-and-refresh.md)). It is written whole, and a link in its place is never followed.
+- **No network.** Only files, saved rows and sources worked out from them are read in this build; a web or agent source
+  says it is read in a later version.
+- **Web addresses of data pages.** Besides Capture, the one place the service asks the internet for something: an address the
+  user approved, when they click, or when they open a page they set to refresh. Private addresses are refused as in Capture,
+  and there is no timer ([Live data sources](data-sources-and-refresh.md#refreshing-a-web-address)). Off in this version.
+- **The refresh chat of data pages.** The one time the service starts a chat or writes to one: a click on Refresh for a source
+  the user's agent reads. It asks OpenChamber to start, send, look at the status and stop, never for the agent's answers, and
+  listens to the turn events OpenChamber already sends it
+  ([Live data sources](data-sources-and-refresh.md#refreshing-through-the-agent-the-refresh-chat)). OpenChamber asks the user
+  to approve this permission after the update. Off in this version.
+- **The chat prompt.** `POST /designs/:slug/prompt` answers a data page with its own messages (`continue`, `ask`,
+  `checks`): the page by title and folder name and the `dc read` outline, never a row or a value (see
+  [Data pages](data-pages.md#rules-it-keeps)). The link to its chat is kept in the page's service state, set with
+  `PATCH /designs/:slug`.
+- **Rows behind a number.** `POST /data/:slug/rows` with a `ref` answers `total` as every row behind the number and
+  pages through the first 500.
 
 ## Where it lives
 `src/service/compose.ts` (wiring), `src/service/main.ts` (process entry), `src/service/paths.ts`
 (containment and folder names), `settings.ts` / `root.ts`, `store.ts`, `watch.ts` / `changes.ts`,
 `pace.ts` (quiet mode), `session-marks.ts` (sidebar marks),
-`uploads.ts`, `outbox.ts`, `loose.ts` (loose HTML files), and the routes in `src/service/routes/`. Tests: `test/service/**`
+`uploads.ts` and `staged-uploads.ts` (data files on disk), `outbox.ts`, `loose.ts` (loose HTML files), `artifacts/` (items of other types), `data/` (data pages), and the routes in `src/service/routes/`. Tests: `test/service/**`
 (`test/service/integration/` runs the built service end to end).

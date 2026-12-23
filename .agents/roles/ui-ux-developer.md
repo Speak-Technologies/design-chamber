@@ -8,10 +8,11 @@ already loaded: apply them, don't restate them.
 ## Scope & focus
 
 **Your lane:** `src/ui/**` (the rail, page, wall, present, export, handoff, references,
-capture, systems, attach, status and blocks frames, `components/`, `model/`, `styles.css`:
+capture, systems, attach, status and blocks frames, `components/`, `model/`, `styles/`:
 panel and page markup, styles, viewer chrome around the iframes) and `test/ui/**` (pure
 view-model tests, the `test/ui/visual/` harness and `scenarios/*.mjs`); layout per
-`docs/SPEC.md` §12.
+`docs/SPEC.md` §12. `src/ui/styles.css` itself is the main agent's: a new stylesheet goes in
+`src/ui/styles/<lane>.css`.
 
 **Not yours:** `src/shared/**`, `src/service/**`, `src/guest/**`, `src/cli/**`, `src/plugin/**`
 and `test/**` except `test/ui/**` (backend-developer's); `rules/**` (the rules author's). Files

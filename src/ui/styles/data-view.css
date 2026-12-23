@@ -1,0 +1,907 @@
+/* The data page view (Phase 4 Data WP-D1e E1: src/ui/data/data-view.ts and its parts): the bar, the filter chips, the
+   grid of part cards at the boxes `planDataView` gave them, each card's states, the numbers' buttons and tooltip, the
+   trace card and the rows table. Host tokens only (--oc-*, --oc-sdk-*), the spacing scale (--dc-s1 to --dc-s6) and the
+   plan's own metrics, which the view sets as --dc-data-* from DATA_VIEW_METRICS so a card is never sized here. Chart
+   colours are --dc-series-* and --dc-chart-*, set on .dc-data-view from the chart palette. */
+
+.dc-data-view {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+}
+.dc-data-bar .dc-toolbar-group:first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.dc-data-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* As of and Stale: under the title on the rail, beside the actions on the page. */
+.dc-data-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--oc-muted);
+}
+.dc-data-meta:not(:has(> :not([hidden]))) {
+  display: none;
+}
+.dc-toolbar-compact .dc-data-meta {
+  padding-left: var(--dc-s2);
+}
+.dc-data-asof {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Status chips: words and a tint, never colour alone. */
+.dc-data-chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--dc-s1);
+  padding: 1px var(--dc-s2);
+  border-radius: 9999px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.dc-data-chip[hidden] {
+  display: none;
+}
+.dc-data-chip[data-tone='warning'] {
+  color: var(--dc-warning-text);
+  background: color-mix(in srgb, var(--oc-warning) 16%, transparent);
+}
+.dc-data-chip[data-tone='warning']::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--oc-warning);
+}
+.dc-data-chip[data-tone='info'] {
+  color: var(--oc-info-text);
+  background: color-mix(in srgb, var(--oc-info) 14%, transparent);
+}
+
+/* The filters as they are set, so a screenshot says what it shows. */
+.dc-data-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s1) var(--dc-s2);
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s3);
+  list-style: none;
+  border-bottom: 1px solid var(--dc-hair);
+}
+.dc-data-chips[hidden] {
+  display: none;
+}
+.dc-data-filter {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-filter + .dc-data-filter::before {
+  content: '·';
+  margin-inline-end: var(--dc-s2);
+}
+
+/* The page's filters are said, not offered: they can't be changed here yet, so they are quiet text, never a pill that looks
+   clickable. */
+
+/* ---------------------------------------------------------------- the grid */
+
+/* Holds the scroll area (or the Story view) with the watch bar and the agent's pointer over it. */
+.dc-data-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+/* While the watch bar shows, the page starts below it: what a save brings first is at the top. */
+.dc-data-body[data-watch-room='true'] > .dc-data-scroll > .dc-data-grid {
+  margin-top: var(--dc-data-watch-room);
+}
+.dc-data-body[data-watch-room='true'] > .dc-story {
+  padding-top: var(--dc-data-watch-room);
+}
+/* A part the agent added that has not had its turn yet: its box only, out of reach (watch.ts). */
+.dc-data-part[data-watch='held'] {
+  visibility: hidden;
+}
+.dc-data-watch-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px dashed color-mix(in srgb, var(--oc-muted) 60%, transparent);
+  border-radius: var(--dc-r-lg);
+  pointer-events: none;
+}
+
+.dc-data-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.dc-data-grid {
+  position: relative;
+}
+.dc-data-part {
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: var(--dc-data-card-pad);
+  overflow: hidden;
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  /* The border is drawn inside the box, so the plan's box is the card's box to the pixel. */
+  box-shadow: inset 0 0 0 1px var(--dc-hair);
+  container-type: inline-size;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+.dc-data-part[data-kind='text'] {
+  padding-block: var(--dc-data-text-pad-y);
+  background: transparent;
+  box-shadow: none;
+}
+.dc-data-part-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--dc-s2);
+  height: var(--dc-data-title-h);
+  min-width: 0;
+}
+.dc-data-part-head[hidden] {
+  display: none;
+}
+.dc-data-part-title {
+  /* The title wins the row: it keeps at least half the row, and the As of gives way (cut, then hidden) first. */
+  flex: 0 1 auto;
+  min-width: min(55%, max-content);
+  margin: 0 auto 0 0;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-part-asof {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-part-asof[hidden] {
+  display: none;
+}
+@container (max-width: 340px) {
+  .dc-data-part-asof {
+    display: none;
+  }
+}
+@container (max-width: 200px) {
+  .dc-data-part-head .dc-data-chip[data-tone='warning'] {
+    gap: 0;
+    padding: 0;
+    font-size: 0;
+  }
+  .dc-data-part-head .dc-data-chip[data-tone='warning']::before {
+    width: 14px;
+    height: 14px;
+    color: var(--oc-elevated);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 14px;
+    text-align: center;
+    content: '!';
+  }
+}
+.dc-data-part-menu {
+  display: inline-flex;
+  flex: none;
+}
+.dc-data-part-menu:empty {
+  display: none;
+}
+/* A finger gets a 44 px ⋯ button. It hangs over the card's padding, so the title row keeps its height, and sits above
+   the body, which comes later in the card and would otherwise take the lower part of the target. */
+[data-dc-pointer='coarse'] .dc-data-part-more,
+.dc-data-view[data-coarse='true'] .dc-data-part-more {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+  margin: calc((var(--dc-data-title-h) - var(--dc-touch)) / 2);
+}
+.dc-data-part-body {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  overflow: hidden;
+}
+/* A table wider than its card scrolls in its own box, never the page. */
+.dc-data-part[data-kind='table'][data-state='ok'] .dc-data-part-body {
+  overflow: auto;
+}
+/* The edge with more of the table past it fades, so the columns out of view are hinted at. */
+.dc-data-part[data-kind='table'] .dc-data-part-body[data-more-right='true'] {
+  mask-image: linear-gradient(to right, black calc(100% - 32px), transparent);
+}
+/* The first column stays put while the rest scrolls: a picture of it over the scrolled table (the marks stay beneath). */
+.dc-data-table-pin {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  height: 0;
+  pointer-events: none;
+}
+.dc-data-table-pin-clip {
+  overflow: hidden;
+  background: var(--oc-elevated);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.dc-data-part-body[data-more-left='true'] .dc-data-table-pin-clip {
+  opacity: 1;
+  box-shadow: 1px 0 0 var(--dc-hair), 6px 0 8px -6px color-mix(in srgb, var(--oc-fg) 30%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-data-table-pin-clip {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- the drawing and its numbers */
+
+.dc-data-scene {
+  position: relative;
+}
+.dc-data-svg {
+  display: block;
+}
+.dc-data-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.dc-data-mark {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.dc-data-mark:hover {
+  background: color-mix(in srgb, var(--oc-fg) 8%, transparent);
+}
+.dc-data-mark:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-mark[aria-expanded='true'] {
+  background: var(--oc-selection);
+}
+.dc-data-fade {
+  animation: dc-data-in 180ms ease-out both;
+}
+@keyframes dc-data-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Text parts: the agent's paragraphs at the plan's sizes. */
+.dc-data-text {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+.dc-data-text :is(h3, p) {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dc-data-text[data-style='heading'] h3 {
+  font-size: var(--dc-data-heading-size);
+  line-height: var(--dc-data-heading-line);
+  font-weight: 600;
+}
+.dc-data-text[data-style='body'] p {
+  font-size: var(--dc-data-body-size);
+  line-height: var(--dc-data-body-line);
+}
+.dc-data-text[data-style='note'] p {
+  color: var(--oc-muted);
+  font-size: var(--dc-data-note-size);
+  line-height: var(--dc-data-note-line);
+}
+
+/* ---------------------------------------------------------------- loading: each part's own shape, in its final box */
+
+.dc-data-skel {
+  display: flex;
+  box-sizing: border-box;
+  height: 100%;
+}
+.dc-data-skel[data-kind='number'] {
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--dc-s2);
+}
+.dc-data-skel-value {
+  width: 55%;
+  height: 32px;
+}
+.dc-data-skel-line {
+  width: 35%;
+  height: 12px;
+}
+.dc-data-skel-spark {
+  width: 100%;
+  height: var(--dc-data-spark-h);
+  margin-top: auto;
+}
+.dc-data-skel:is([data-kind='line'], [data-kind='area'], [data-kind='bar'], [data-kind='scatter'], [data-kind='combo']) {
+  align-items: flex-end;
+  gap: var(--dc-s2);
+  padding: var(--dc-s3) 0 var(--dc-s4) var(--dc-s6);
+}
+.dc-data-skel-bar {
+  flex: 1 1 0;
+  border-radius: var(--dc-r) var(--dc-r) 0 0;
+}
+.dc-data-skel[data-kind='donut'] {
+  align-items: center;
+  justify-content: center;
+}
+.dc-data-skel-ring {
+  height: min(100%, 220px);
+  aspect-ratio: 1;
+  box-sizing: border-box;
+  border: calc(var(--dc-s6) - var(--dc-s2)) solid var(--oc-hover);
+  border-radius: 50%;
+  animation: dc-data-pulse 1.6s ease-in-out infinite;
+}
+@keyframes dc-data-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.dc-data-skel:is([data-kind='table'], [data-kind='text']) {
+  flex-direction: column;
+  gap: var(--dc-s3);
+  padding-top: var(--dc-s2);
+}
+.dc-data-skel-row {
+  height: 12px;
+}
+
+/* A state with words: one sentence and at most one action. */
+.dc-data-part-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--dc-s2);
+  height: 100%;
+}
+.dc-data-part-text {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.dc-data-part-message[data-tight='true'] {
+  gap: var(--dc-s1);
+}
+/* A short card (a headline number's): one line of the sentence and its action; the whole sentence is on hover and
+   for a screen reader. */
+.dc-data-part-message[data-tight='true'] .dc-data-part-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  overflow: hidden;
+}
+.dc-data-part[data-state='error'] .dc-data-part-text {
+  color: var(--dc-error-text);
+}
+
+/* The whole page's states: loading, could not open, gone, nothing laid out yet. */
+.dc-data-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dc-s3);
+  min-height: 240px;
+  padding: var(--dc-s6) var(--dc-s4);
+  text-align: center;
+}
+.dc-data-screen[hidden] {
+  display: none;
+}
+.dc-data-screen-text {
+  max-width: 46ch;
+  margin: 0;
+  color: var(--oc-muted);
+}
+.dc-data-screen[data-tone='error'] .dc-data-screen-text {
+  color: var(--dc-error-text);
+}
+.dc-data-note {
+  margin: 0 var(--dc-s4) var(--dc-s4);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-note[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- the tooltip over a number */
+
+.dc-data-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 240px;
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+.dc-data-tip[hidden] {
+  display: none;
+}
+.dc-data-tip-label {
+  color: var(--oc-muted);
+  overflow-wrap: anywhere;
+}
+.dc-data-tip-label:empty {
+  display: none;
+}
+.dc-data-tip-value {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- the trace card */
+
+/* Loading the working again after the agent changed the number: the old working dims until the new one is in. */
+.dc-data-trace [aria-busy='true'] {
+  opacity: 0.55;
+  transition: opacity 120ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-data-trace [aria-busy='true'] {
+    transition: none;
+  }
+}
+
+/* Which group the card is about (a slice, a bar, or Other and its members): the first line, plain words that wrap. */
+.dc-data-trace-what {
+  margin: 0 0 var(--dc-s1);
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dc-data-trace-value {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.dc-data-trace-exact,
+.dc-data-trace-muted {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-trace-list {
+  display: grid;
+  gap: var(--dc-s2);
+  margin: 0;
+}
+.dc-data-trace-line {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--dc-s2);
+  font-size: 0.8125rem;
+}
+.dc-data-trace-line dt {
+  color: var(--oc-muted);
+}
+.dc-data-trace-line dd {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dc-s1);
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dc-data-trace-code {
+  max-width: 100%;
+  margin: 0;
+  padding: 2px var(--dc-s1);
+  border-radius: calc(var(--dc-r) - 2px);
+  background: color-mix(in srgb, var(--oc-fg) 8%, transparent);
+  font-family: var(--oc-mono);
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.dc-data-trace-source {
+  max-height: 40vh;
+  overflow: auto;
+}
+
+/* ---------------------------------------------------------------- the rows table */
+
+.dc-data-rows-sheet[data-variant='side'] .dc-sheet-panel {
+  width: min(880px, 100%);
+}
+.dc-sheet-body.dc-data-rows-body {
+  overflow: hidden;
+  gap: var(--dc-s2);
+}
+.dc-data-rows-caption {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-rows-caption:empty {
+  display: none;
+}
+.dc-data-rows-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  gap: var(--dc-s2);
+  min-height: 0;
+}
+.dc-data-rows {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  font-size: 0.8125rem;
+  overscroll-behavior: contain;
+}
+.dc-data-rows:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-rows-head,
+.dc-data-rows-row {
+  display: grid;
+  grid-template-columns: var(--dc-data-rows-cols);
+  /* The columns share the sheet's width; past their least widths the table scrolls sideways in its own box. */
+  width: max(100%, var(--dc-data-rows-w));
+  height: var(--dc-data-row-h);
+}
+.dc-data-rows-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--oc-border);
+  background: var(--oc-muted-surface);
+  font-weight: 600;
+}
+.dc-data-rows-space {
+  position: relative;
+  width: max(100%, var(--dc-data-rows-w));
+}
+.dc-data-rows-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-bottom: 1px solid var(--dc-hair);
+  contain: layout style;
+}
+.dc-data-rows-row:hover {
+  background: var(--oc-hover);
+}
+.dc-data-rows-cell {
+  display: block;
+  min-width: 0;
+  padding: 0 var(--dc-s2);
+  overflow: hidden;
+  line-height: var(--dc-data-row-h);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-rows-cell:is([data-type='number'], [data-type='money'], [data-type='percent']) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.dc-data-rows-skel {
+  display: inline-block;
+  width: 70%;
+  height: 10px;
+  vertical-align: middle;
+}
+.dc-data-rows-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s2);
+  color: var(--dc-error-text);
+  font-size: 0.8125rem;
+}
+.dc-data-rows-error p,
+.dc-data-rows-empty p {
+  margin: 0;
+}
+.dc-data-rows-empty {
+  color: var(--oc-muted);
+}
+
+@media (forced-colors: active) {
+  .dc-data-watch-box {
+    border-color: GrayText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-data-fade,
+  .dc-data-skel-ring {
+    animation: none;
+  }
+}
+
+/* A value inside a text part: the number in the sentence, a button like any drawn number. */
+.dc-data-mark.dc-data-text-value {
+  position: static;
+  display: inline;
+  padding: 0 2px;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.dc-data-link {
+  color: var(--oc-primary);
+}
+.dc-data-link:focus-visible {
+  outline: none;
+  border-radius: 2px;
+  box-shadow: var(--dc-ring);
+}
+
+/* ---------------------------------------------------------------- what the service says about data.json */
+
+/* A data.json that can't be drawn, over the last good page; or the parts the service left out. */
+.dc-data-problems {
+  flex: none;
+  margin: var(--dc-s2) var(--dc-s3) 0;
+}
+.dc-data-problems[hidden] {
+  display: none;
+}
+.dc-data-problems p {
+  margin: 0;
+}
+.dc-data-problems p + p {
+  margin-top: var(--dc-s1);
+}
+/* The notes: one quiet line with a count, the sentences under it when opened. */
+.dc-data-problems:has(.dc-data-problems-line) {
+  padding: 2px var(--dc-s1) 2px 0;
+  border-radius: var(--dc-r);
+}
+.dc-data-problems[data-tone='warning']:has(.dc-data-problems-line) {
+  background: color-mix(in srgb, var(--oc-warning) 10%, transparent);
+  color: var(--dc-warning-text);
+}
+.dc-data-problems[data-tone='info']:has(.dc-data-problems-line) {
+  background: color-mix(in srgb, var(--oc-info) 10%, transparent);
+  color: var(--oc-info-text);
+}
+.dc-data-problems-line {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-data-problems-toggle {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-width: 0;
+  min-height: 28px;
+  padding: 2px var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: start;
+  cursor: pointer;
+}
+.dc-data-problems-toggle:hover {
+  background: var(--oc-hover);
+}
+.dc-data-problems-toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-problems-toggle[aria-expanded='true'] .dc-banner-more-chev {
+  transform: translateY(-2px) rotate(45deg);
+}
+.dc-data-problems-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-problems-count {
+  flex: none;
+  opacity: 0.8;
+}
+.dc-data-problems-count::before {
+  content: '·';
+  margin-inline-end: var(--dc-s2);
+}
+.dc-data-problems-line .dc-iconbtn {
+  flex: none;
+  color: inherit;
+}
+.dc-data-problem-list {
+  margin: var(--dc-s1) 0 var(--dc-s2);
+  padding-inline-start: calc(var(--dc-s4) + var(--dc-s3));
+  font-size: 0.75rem;
+}
+.dc-data-problem-list[hidden] {
+  display: none;
+}
+.dc-data-problem-list li + li {
+  margin-top: var(--dc-s1);
+}
+/* The last good page under a broken data.json: a picture of before, so it reads as not current and does nothing. */
+.dc-data-view[data-broken='true'] .dc-data-grid {
+  opacity: 0.4;
+  filter: grayscale(1);
+  transition: opacity 160ms ease, filter 160ms ease;
+}
+
+/* A page with sources but no layout yet: its first file's first rows, under the screen's sentence. */
+.dc-data-first {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  width: min(100%, 640px);
+  padding: var(--dc-s3);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: inset 0 0 0 1px var(--dc-hair);
+  text-align: start;
+}
+.dc-data-first-title {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-first-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.dc-data-first-scroll:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-first-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.dc-data-first-table :is(th, td) {
+  max-width: 16ch;
+  padding: var(--dc-s1) var(--dc-s2);
+  overflow: hidden;
+  border-bottom: 1px solid var(--dc-hair);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-first-table th {
+  background: var(--oc-muted-surface);
+  font-weight: 600;
+}
+.dc-data-first-table :is(th, td):is([data-type='number'], [data-type='money'], [data-type='percent']) {
+  text-align: end;
+}
+.dc-data-first .dc-row-actions {
+  justify-content: flex-end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-data-view[data-broken='true'] .dc-data-grid {
+    transition: none;
+  }
+}
+
+/* Forced colours (Windows High Contrast) drop box shadows, so the cards' edges went with them: a real edge instead,
+   drawn inside the box so nothing moves. Text parts have no card and keep none. */
+@media (forced-colors: active) {
+  .dc-data-part:not([data-kind='text']),
+  .dc-data-first,
+  .dc-data-trace,
+  .dc-data-skel {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  .dc-data-chip,
+  .dc-data-problems {
+    outline: 1px solid ButtonBorder;
+    outline-offset: -1px;
+  }
+  .dc-data-mark:focus-visible,
+  .dc-data-rows:focus-visible,
+  .dc-data-first-scroll:focus-visible,
+  .dc-data-problems-toggle:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  /* A drawing's words (numbers, axes, legends, notes) are painted with the theme's colours inline, which forced
+     colours leave alone: on the system's canvas they take its text colour. Series keep their own colours, so lines
+     and bars stay apart; colour is never their only sign (each has a legend entry and a name). !important beats the
+     inline paint, and only here. */
+  .dc-data-svg text {
+    fill: CanvasText !important;
+    fill-opacity: 1;
+  }
+}

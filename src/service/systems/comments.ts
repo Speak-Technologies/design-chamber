@@ -27,7 +27,7 @@ import { isBoardEntryKey } from '../../shared/system-board.ts';
 import type { CommentStatus, IsoDate, SystemComment } from '../../shared/types.ts';
 import type { ChangeHub, Logger, ServiceContext, SettingsStore } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { LINK_SENTENCE, resolveInside, resolvePlainTarget, samePath, writeFileAtomic } from '../paths.ts';
+import { chamberFolderOf, LINK_SENTENCE, resolveInside, resolvePlainTarget, samePath, writeFileAtomic } from '../paths.ts';
 import { ensureSystemStore, guardSystemWrite, SYSTEM_GONE_MESSAGE, type SystemStore } from './store.ts';
 
 export const SYSTEM_COMMENTS_SEGMENTS = ['.chamber', 'comments.json'] as const;
@@ -185,11 +185,16 @@ export const createSystemCommentsStore = (deps: SystemCommentsDeps): SystemComme
 
   const read = async (id: string, dir: string): Promise<SystemCommentsRead> => {
     let file: string;
+    // A `.chamber` that is a link (looping, dangling, elsewhere) or not a folder is unusable, whatever the realpath says.
+    if ((await chamberFolderOf(dir)) === 'refused') {
+      log.warn('systems.comments-damaged', { system: id, code: 'link' });
+      return { kind: 'damaged', comments: [] };
+    }
     try {
       file = await resolvePlainTarget(dir, SYSTEM_COMMENTS_SEGMENTS, { allowAbsent: true });
     } catch (error) {
       // A link (`.chamber` or the file) or a folder at the file's place: unusable, never followed.
-      if (error instanceof ApiError) {
+      if (error instanceof ApiError || codeOf(error) === 'ELOOP') {
         log.warn('systems.comments-damaged', { system: id, code: 'link' });
         return { kind: 'damaged', comments: [] };
       }
@@ -228,8 +233,13 @@ export const createSystemCommentsStore = (deps: SystemCommentsDeps): SystemComme
       if (codeOf(error) === 'ENOENT') throw new ApiError('not-found', SYSTEM_GONE_MESSAGE);
       if (codeOf(error) !== 'EEXIST') throw error;
     }
-    const real = await resolveInside(dir, ['.chamber']);
-    if (!samePath(real, lexical)) throw new ApiError('invalid', LINK_SENTENCE);
+    // A looping or dangling link has no real path: the same sentence as any other link, never a 500.
+    const real = await resolveInside(dir, ['.chamber']).catch((error: unknown) => {
+      if (codeOf(error) === 'ELOOP') throw new ApiError('invalid', LINK_SENTENCE);
+      throw error;
+    });
+    // A dangling link resolves to its own path (nothing there to follow): the lstat says what it is.
+    if (!samePath(real, lexical) || (await chamberFolderOf(dir)) === 'refused') throw new ApiError('invalid', LINK_SENTENCE);
     return lexical;
   };
 
@@ -250,7 +260,10 @@ export const createSystemCommentsStore = (deps: SystemCommentsDeps): SystemComme
   const write = async (id: string, dir: string, text: string): Promise<void> => {
     await chamberDir(dir);
     // Resolved after the mkdir and the set-aside, so a link put there meanwhile is refused, never written through.
-    const target = await resolvePlainTarget(dir, SYSTEM_COMMENTS_SEGMENTS, { allowAbsent: true });
+    const target = await resolvePlainTarget(dir, SYSTEM_COMMENTS_SEGMENTS, { allowAbsent: true }).catch((error: unknown) => {
+      if (codeOf(error) === 'ELOOP') throw new ApiError('invalid', LINK_SENTENCE);
+      throw error;
+    });
     await guardSystemWrite(settings.root(), target, id, log);
     await writeFileAtomic(target, text, { createDirs: false });
   };

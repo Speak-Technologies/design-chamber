@@ -98,6 +98,19 @@ const writeProject = async (project: TmpRoot): Promise<void> => {
   await project.write('.hidden/x.css', ':root { --hidden: 1px; }');
 };
 
+test('a scan names the themes other than light and dark it left out, and says nothing when there are none (A8)', async (t) => {
+  const { scan } = await serve(t);
+  const themed = await useTmpRoot(t, 'dc-themed-');
+  await themed.write('src/theme.css', ':root { --bg: #ffffff; }\n[data-theme="ocean"] { --bg: #001122; }\n.theme-contrast { --bg: #000000; }\n[data-theme=dark] { --bg: #111111; }\n');
+  const withThemes = summaryOf((await scan(themed.root)).answer) as ScanSummary & { otherThemes?: string[] };
+  assert.deepEqual(withThemes.otherThemes, ['ocean', 'contrast']);
+  assert.deepEqual(withThemes.counts.colours, 1, 'the themes are not tokens');
+  const plain = await useTmpRoot(t, 'dc-plain-');
+  await plain.write('src/theme.css', ':root { --bg: #ffffff; }\n');
+  const without = summaryOf((await scan(plain.root)).answer);
+  assert.equal(Object.hasOwn(without, 'otherThemes'), false, 'a project with none answers exactly what it did before');
+});
+
 test('the three routes refuse a missing or wrong token with 401, and :scanId is gated', async (t) => {
   const { call } = await serve(t);
   for (const token of [null, 'wrong-token']) {

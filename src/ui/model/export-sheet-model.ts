@@ -10,8 +10,11 @@ import { fileSize, plural } from './format.ts';
 export type PictureKind = 'png' | 'pdf';
 /** What the sheet can be opened for: the two picture files, or the slides (PPTX, canvas only). */
 export type SheetKind = PictureKind | 'pptx';
-/** `wall`: one picture of the whole wall (PNG, canvas only); `screen`: the screen the sheet was opened for. */
-export type WhatChoice = 'all' | 'screen' | 'wall';
+/**
+ * `wall`: one picture of the whole wall (PNG, canvas only); `screen`: the screen the sheet was opened for; `openwall`: every
+ * screen on the open wall (Phase 4 AD-C4, only when the canvas has several walls: `all` then means every wall).
+ */
+export type WhatChoice = 'all' | 'screen' | 'wall' | 'openwall';
 
 export type ExportChoices = {
   what: WhatChoice;
@@ -59,7 +62,7 @@ export const readRememberedExport = (raw: unknown): RememberedExport => {
 
 /** "This screen" is not remembered: it depends on where the sheet was opened from. */
 export const rememberedOf = (choices: ExportChoices, previous: RememberedExport): RememberedExport => ({
-  what: choices.what === 'screen' ? previous.what : choices.what,
+  what: choices.what === 'screen' ? previous.what : choices.what === 'openwall' ? 'all' : choices.what,
   off: [...choices.off],
   length: choices.length,
   scale: choices.scale,
@@ -76,6 +79,8 @@ export type SheetContext = {
   screen: string | null;
   /** Slides: the size Present was last used at, the deck's default when nothing was chosen before. */
   presentViewport?: string | null;
+  /** The open wall, when the canvas has several (the sheet then offers "This wall" and "All walls"); null or absent otherwise. */
+  wall?: { id: string; name: string } | null;
 };
 
 /** The size a deck starts at: the one chosen last time, else the Present size, else the first; null when the design has no sizes. */
@@ -91,7 +96,8 @@ export const initialChoices = (context: SheetContext, remembered: RememberedExpo
   const ids = new Set(context.viewports.map((viewport) => viewport.id));
   let off = remembered.off.filter((id) => ids.has(id));
   if (off.length >= ids.size) off = [];
-  const what: WhatChoice = context.isPage ? 'all' : context.screen !== null ? 'screen' : remembered.what === 'wall' && context.kind === 'png' ? 'wall' : 'all';
+  const several = !context.isPage && context.wall !== undefined && context.wall !== null;
+  const what: WhatChoice = context.isPage ? 'all' : context.screen !== null ? 'screen' : remembered.what === 'wall' && context.kind === 'png' ? 'wall' : several ? 'openwall' : 'all';
   return {
     what,
     screen: context.isPage ? null : context.screen,
@@ -138,7 +144,8 @@ export const sheetLayout = (context: SheetContext & { screenTitle: string | null
     ? null
     : [
         ...(context.kind === 'png' ? [{ id: 'wall' as const, label: 'Whole wall', hint: 'One picture, laid out like the wall', disabled: false }] : []),
-        { id: 'all', label: 'Every screen', hint: context.kind === 'png' ? 'One picture per screen and size, in a ZIP' : 'One page per screen and size', disabled: false },
+        ...(context.wall ? [{ id: 'openwall' as const, label: `This wall: ${context.wall.name}`, hint: context.kind === 'png' ? 'One picture per screen on this wall, in a ZIP' : 'One page per screen on this wall', disabled: false }] : []),
+        { id: 'all', label: context.wall ? 'All walls' : 'Every screen', hint: context.kind === 'png' ? 'One picture per screen and size, in a ZIP' : 'One page per screen and size', disabled: false },
         { id: 'screen', label: 'This screen', hint: context.screenTitle ?? SCREEN_HINT_NONE, disabled: context.screen === null },
       ];
   const wall = choices.what === 'wall';
@@ -182,11 +189,16 @@ export const wallShowAt = (saved: { directionViewport: Readonly<Record<string, s
 };
 
 /** The request for these choices. `version` (B14-3) exports a saved version, "v12"; `showAt` lays the whole wall out as the user sees it. */
-export const exportBodyOf = (input: { kind: SheetKind; slug: string; viewports: readonly Viewport[]; version: string | null; showAt?: WallShowAt | null }, choices: ExportChoices): ExportPlanBody => {
+export const exportBodyOf = (input: { kind: SheetKind; slug: string; viewports: readonly Viewport[]; version: string | null; showAt?: WallShowAt | null; wall?: string | null }, choices: ExportChoices): ExportPlanBody => {
   if (input.kind === 'pptx') return { kind: 'pptx', slug: input.slug, options: { viewport: choices.slideSize ?? input.viewports[0]?.id ?? '', includeDirections: choices.includeDirections, notes: choices.notes } };
   const version = input.version === null ? {} : { version: input.version };
   if (input.kind === 'png' && choices.what === 'wall') return { kind: 'wall', slug: input.slug, ...version, ...(input.showAt ? { showAt: input.showAt } : {}) };
-  const what = choices.what === 'screen' && choices.screen !== null ? { scope: 'screens' as const, screens: [choices.screen] } : { scope: 'all' as const };
+  const what =
+    choices.what === 'screen' && choices.screen !== null
+      ? { scope: 'screens' as const, screens: [choices.screen] }
+      : choices.what === 'openwall' && input.wall !== undefined && input.wall !== null
+        ? { scope: 'wall' as const, wall: input.wall }
+        : { scope: 'all' as const };
   const viewports = input.viewports.map((viewport) => viewport.id).filter((id) => !choices.off.includes(id));
   return input.kind === 'png'
     ? { kind: 'png', slug: input.slug, ...version, options: { what, viewports, length: choices.length, scale: choices.scale } }
@@ -313,12 +325,45 @@ export type ExportNotice = {
   fades: boolean;
 };
 
-const KIND_NOUN: Record<ExportJobView['kind'], string> = { png: 'picture', wall: 'picture', pdf: 'page', pptx: 'slide', handoff: 'file', capture: 'picture' };
+// The board and data kinds (Phase 4 C23) are in the contract before W6 and WP-D8 build them; their words are theirs to settle.
+const KIND_NOUN: Record<ExportJobView['kind'], string> = {
+  png: 'picture',
+  wall: 'picture',
+  pdf: 'page',
+  pptx: 'slide',
+  handoff: 'file',
+  capture: 'picture',
+  'board-png': 'picture',
+  'board-pdf': 'page',
+  'board-svg': 'picture',
+  'board-zip': 'file',
+  'board-import': 'file',
+  'data-png': 'picture',
+  'data-pdf': 'page',
+  'data-html': 'file',
+  'data-csv': 'file',
+};
 
 /** The running title, by what is being made: the count lives in the bar's own line, so the two never say the same thing. */
-const RUNNING_TITLE: Record<ExportJobView['kind'], string> = { png: 'Exporting pictures…', wall: 'Exporting the wall…', pdf: 'Exporting the PDF…', pptx: 'Exporting slides…', handoff: 'Exporting…', capture: 'Exporting…' };
+const RUNNING_TITLE: Record<ExportJobView['kind'], string> = {
+  png: 'Exporting pictures…',
+  wall: 'Exporting the wall…',
+  pdf: 'Exporting the PDF…',
+  pptx: 'Exporting slides…',
+  handoff: 'Exporting…',
+  capture: 'Exporting…',
+  'board-png': 'Exporting pictures…',
+  'board-pdf': 'Exporting the PDF…',
+  'board-svg': 'Exporting pictures…',
+  'board-zip': 'Exporting…',
+  'board-import': 'Importing the board…',
+  'data-png': 'Exporting pictures…',
+  'data-pdf': 'Exporting the PDF…',
+  'data-html': 'Exporting…',
+  'data-csv': 'Exporting…',
+};
 /** What one step of a running job is called ("Screen 2 of 6" for the wall, whose count is screens). */
-const STEP_NOUN: Partial<Record<ExportJobView['kind'], string>> = { png: 'Picture', wall: 'Screen', pdf: 'Page', pptx: 'Slide' };
+const STEP_NOUN: Partial<Record<ExportJobView['kind'], string>> = { png: 'Picture', wall: 'Screen', pdf: 'Page', pptx: 'Slide', 'board-png': 'Picture', 'board-pdf': 'Page', 'board-svg': 'File', 'board-zip': 'File' };
 
 /** Sentence the job tracker uses when the service no longer knows a job (it restarted). */
 export const JOB_LOST_SENTENCE = 'The export stopped because Design Chamber restarted. Export again.';

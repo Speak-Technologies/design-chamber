@@ -15,9 +15,15 @@
 // clear route takes only the queue. The queue itself is `queue-file.ts` (shared with a design
 // system's ledger, Phase 2.5 §5.3).
 
+import { isDesignStylesheetRel } from '../../shared/css-edit.ts';
+import { isMediaAssetRel } from '../../shared/media-sniff.ts';
+import { checkPatch, LAYOUT_FILE, patchOf, type PatchOp } from '../../shared/layout-json.ts';
 import {
+  BOARD_FILE_BYTES_MAX,
+  BOARDS_MAX,
   COMMENT_ID_PATTERN,
   COMMENTS_MAX,
+  DRAWINGS_FILE,
   EDIT_ID_PATTERN,
   EDITS_FILE_MAX_BYTES,
   HAND_EDIT_QUOTE_MAX,
@@ -29,6 +35,7 @@ import {
   SOURCE_TEXT_MAX,
   TEXT_EDIT_MAX,
   TWEAKS_MAX,
+  USER_EDIT_COALESCE_MS,
   USER_UNDO_KEEP,
   USER_UNDO_TTL_MS,
 } from '../../shared/limits.ts';
@@ -46,13 +53,37 @@ import { isOwnTrashPlace } from './trash.ts';
 export type UndoStep =
   /** `start` and `inserted` are UTF-16 offsets in the decoded text; `removed` is the raw source text the edit replaced. */
   | { kind: 'splice'; file: string; start: number; inserted: number; removed: string; afterSha: string; beforeSha: string }
-  /** `before` is the raw `screens` value; `afterStamp` the screen-list stamp the edit left. */
-  | { kind: 'screens'; before: JsonValue[]; afterStamp: string }
+  /**
+   * Several splices in one file, one write (op `replace-text`, WP-C6): each run is where the edit's text now sits
+   * (`start`, `inserted`, in the text the edit left, ascending, never overlapping) and the raw text it replaced
+   * (`removed`). Undo puts them all back in one write, only while the file hashes to `afterSha`, and checks the result
+   * hashes to `beforeSha`. Only the replaced text is kept, never the file around it.
+   */
+  | { kind: 'splices'; file: string; runs: SpliceRun[]; afterSha: string; beforeSha: string }
+  /**
+   * `before` is the raw `screens` value; `afterStamp` the screen-list stamp the edit left. `viewports`
+   * (op `size`, AD-C7): the raw `viewports` value before (null: the key was absent) and the hash of the
+   * value the edit wrote (`viewportsShaOf`); undo puts `before` back only while that hash still holds.
+   */
+  | { kind: 'screens'; before: JsonValue[]; afterStamp: string; viewports?: { before: JsonValue[] | null; afterSha: string } }
   /** The forward move (`from` → `to`); undo moves `to` back to `from` while it still hashes to `sha`. */
   | { kind: 'move'; from: string; to: string; sha: string }
   /** A file the edit created; undo moves it to the trash (never a hard delete) while it still hashes to `sha`. */
   | { kind: 'create'; file: string; sha: string }
-  | { kind: 'comments'; moves: { id: string; from: string; to: string }[] };
+  /**
+   * A media file op `media` added under `assets/` (WP-C5b, AD-H6): undo leaves it where it is (the person's file; the
+   * tag the same undo puts back no longer names it). Kept so the record says what the edit made.
+   */
+  | { kind: 'asset'; file: string; sha: string }
+  | { kind: 'comments'; moves: { id: string; from: string; to: string }[] }
+  /**
+   * A layout.json patch (Phase 4 AD-C3): `inverse` puts back the previous value of every path the edit
+   * touched; `wrote` is what the edit left at each of them, the per-path guard. Never whole-file bytes,
+   * so an undo still works after the agent rewrote design.json or the user moved another board.
+   */
+  | { kind: 'layout'; inverse: PatchOp[]; wrote: PatchOp[] };
+
+export type SpliceRun = { start: number; inserted: number; removed: string };
 
 export type UndoRecord = {
   id: string;
@@ -83,8 +114,13 @@ export const emptyEditsFile = (): EditsFile => ({ v: 1, seq: 0, ledger: [], drop
 
 /** Characters of the raw text one splice may put back (entity-heavy text, §2.1). */
 export const UNDO_REMOVED_MAX = TEXT_EDIT_MAX * 8;
-/** Steps one undo record may hold (keep-direction with four members is well under). */
-export const UNDO_STEPS_MAX = 32;
+/**
+ * Steps one undo record may hold: a wall delete moves every screen on the wall (up to `SCREENS_MAX`)
+ * to the trash, plus the list and layout.json steps (Phase 4 WP-C3).
+ */
+export const UNDO_STEPS_MAX = SCREENS_MAX + 8;
+/** Runs one `splices` step may hold: one per place a Replace all may change (`FIND_MATCHES_MAX`). */
+export const UNDO_RUNS_MAX = 10_000;
 /** Characters of an undo record's label. */
 export const UNDO_LABEL_MAX = 200;
 
@@ -110,6 +146,12 @@ export const screenIdOfFile = (rel: string): string | null => {
 
 /** The design-relative files a hand edit may ever write (07-7): never assets, DESIGN.md, `.chamber`, `.versions`. */
 export const isEditableRel = (rel: string): boolean => rel === 'index.html' || rel === 'tokens.css' || screenIdOfFile(rel) !== null;
+
+/** Phase 4: layout.json, written only by op `layout` (and its undo); never a text, splice or move place. */
+export const isLayoutRel = (rel: string): boolean => rel === LAYOUT_FILE;
+
+/** A canvas's drawings.json: written here only by op `replace-text` (and its undo); every other change is a drawings save. */
+export const isDrawingsRel = (rel: string): boolean => rel === DRAWINGS_FILE;
 
 /** A ledger entry's `file`: an editable file or design.json (screen-list edits). */
 const isLedgerFile = (value: unknown): value is string => typeof value === 'string' && (value === 'design.json' || isEditableRel(value));
@@ -183,8 +225,97 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
       const of = quote(value.of);
       return of === null ? null : { ...base, kind: 'undo', of };
     }
+    // Phase 4 AD-C3. A layout change with nothing moved, resized or tidied (a lock, a guide, the
+    // thumbnail) tells the agent nothing, so it adds no entry.
+    case 'layout': {
+      const wall = quote(value.wall);
+      const { moved, resized, tidied } = value;
+      if (wall === null || !isCount(moved, BOARDS_MAX) || !isCount(resized, BOARDS_MAX) || typeof tidied !== 'boolean') return null;
+      if (moved === 0 && resized === 0 && !tidied) return null;
+      return { ...base, kind: 'layout', wall, moved, resized, tidied };
+    }
+    case 'note': {
+      const text = quote(value.text);
+      const wall = quote(value.wall);
+      const { action, noteKind } = value;
+      if (text === null || wall === null || !(action === 'add' || action === 'edit' || action === 'delete')) return null;
+      if (!(noteKind === 'note' || noteKind === 'sticky' || noteKind === 'section' || noteKind === 'arrow' || noteKind === 'link')) return null;
+      return { ...base, kind: 'note', action, noteKind, text, wall };
+    }
+    // Phase 4 WP-C5a (AD-H2, AD-H5): one entry per style or element edit; every field a short quote.
+    case 'style': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const property = quote(value.property);
+      const before = quote(value.before);
+      const after = quote(value.after);
+      if ((value.screen !== null && screen === null) || element === null || property === null || before === null || after === null) return null;
+      if (!isCount(value.count, BOARDS_MAX) || value.count < 1) return null;
+      return { ...base, kind: 'style', screen, element, property, before, after, count: value.count };
+    }
+    case 'element': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const { action } = value;
+      if ((value.screen !== null && screen === null) || element === null) return null;
+      if (!(action === 'move' || action === 'resize' || action === 'group' || action === 'ungroup' || action === 'delete' || action === 'lock' || action === 'unlock')) return null;
+      return { ...base, kind: 'element', screen, element, action };
+    }
+    // Phase 4 WP-C5b (AD-H6): a Replace names the new file under assets/.
+    case 'media': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      if ((value.screen !== null && screen === null) || element === null || typeof value.file !== 'string' || !isMediaAssetRel(value.file)) return null;
+      return { ...base, kind: 'media', screen, element, file: value.file };
+    }
+    // Phase 4 WP-C6 (AD-H7): a destination set or removed; Replace all as one line with its counts.
+    case 'goto': {
+      const screen = value.screen === null ? null : quote(value.screen);
+      const element = quote(value.element);
+      const target = value.target === null ? null : quote(value.target);
+      if ((value.screen !== null && screen === null) || element === null || (value.target !== null && target === null)) return null;
+      return { ...base, kind: 'goto', screen, element, target };
+    }
+    case 'replace-text': {
+      const find = quote(value.find);
+      const replace = quote(value.replace);
+      if (find === null || find === '' || replace === null || !isCount(value.count) || value.count < 1 || !isCount(value.screens, SCREENS_MAX)) return null;
+      const { drawings } = value;
+      if (drawings !== undefined && (!isCount(drawings, value.count) || drawings < 1)) return null;
+      return { ...base, kind: 'replace-text', find, replace, count: value.count, screens: value.screens, ...(drawings === undefined ? {} : { drawings }) };
+    }
+    // Phase 4 WP-C3 (AD-C4): one entry per wall action. A move of no screens (how a wall reorder,
+    // which tells the agent nothing, reports itself) adds no entry.
+    case 'wall': {
+      const name = quote(value.name);
+      const { action, count } = value;
+      if (name === null || !isCount(count, SCREENS_MAX)) return null;
+      if (!(action === 'add' || action === 'rename' || action === 'duplicate' || action === 'delete' || action === 'move')) return null;
+      if (action === 'move' && count === 0) return null;
+      return { ...base, kind: 'wall', action, name, count };
+    }
+    // Phase 4 WP-C4 (AD-C7): one entry per size action; the label is the size's name or its new dimensions.
+    case 'size': {
+      const screen = quote(value.screen);
+      const label = quote(value.label);
+      const { action } = value;
+      if (screen === null || label === null || !(action === 'add' || action === 'change' || action === 'save-width' || action === 'rename' || action === 'remove')) return null;
+      if (action !== 'rename') return { ...base, kind: 'size', screen, action, label };
+      const from = quote(value.from);
+      return from === null ? null : { ...base, kind: 'size', screen, action, label, from };
+    }
     default:
       return null;
+  }
+};
+
+/** A stored layout patch as tuples, checked again (paths closed, values plain JSON), or null. */
+const storedPatch = (value: unknown): PatchOp[] | null => {
+  try {
+    // Lenient: an inverse may put back a value the tolerant read ignored (it was there before the edit).
+    return patchOf(checkPatch(value, false));
+  } catch {
+    return null;
   }
 };
 
@@ -192,20 +323,45 @@ export const parseHandEdit = (value: unknown): HandEdit | null => {
 const isPlace = (value: unknown, slug: string, trash: boolean): value is string =>
   typeof value === 'string' && (isEditableRel(value) || (trash && isOwnTrashPlace(value, slug)));
 
+/** A splice's file: an editable file, or a design stylesheet a shared rule edit wrote (WP-C5b, T7). */
+const isSplicePlace = (value: unknown, slug: string): value is string => isPlace(value, slug, false) || (typeof value === 'string' && isDesignStylesheetRel(value));
+
 /** One undo step, or null. Paths are checked again with `resolvePlainTarget` when the undo runs. */
 export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => {
   if (!isObj(value)) return null;
   switch (value.kind) {
     case 'splice': {
       const { file, start, inserted, removed, afterSha, beforeSha } = value;
-      if (!isPlace(file, slug, false) || !isCount(start, SOURCE_TEXT_MAX) || !isCount(inserted, SOURCE_TEXT_MAX)) return null;
+      if (!isSplicePlace(file, slug) || !isCount(start, SOURCE_TEXT_MAX) || !isCount(inserted, SOURCE_TEXT_MAX)) return null;
       if (typeof removed !== 'string' || removed.length > UNDO_REMOVED_MAX || !isSha(afterSha) || !isSha(beforeSha)) return null;
       return { kind: 'splice', file, start, inserted, removed, afterSha, beforeSha };
+    }
+    case 'splices': {
+      const { file, runs, afterSha, beforeSha } = value;
+      // Only what a Replace writes: the page's entry, a screen file or a canvas's drawings, never tokens.css or a stylesheet.
+      if (typeof file !== 'string' || !(file === 'index.html' || screenIdOfFile(file) !== null || isDrawingsRel(file)) || !isSha(afterSha) || !isSha(beforeSha)) return null;
+      const longest = isDrawingsRel(file) ? BOARD_FILE_BYTES_MAX : SOURCE_TEXT_MAX;
+      if (!Array.isArray(runs) || runs.length === 0 || runs.length > UNDO_RUNS_MAX) return null;
+      const parsed: SpliceRun[] = [];
+      let end = 0;
+      for (const run of runs) {
+        if (!isObj(run)) return null;
+        const { start, inserted, removed } = run;
+        if (!isCount(start, longest) || !isCount(inserted, longest) || typeof removed !== 'string' || removed.length > UNDO_REMOVED_MAX) return null;
+        // Ascending and apart: undo rebuilds the file from the front, so every offset must follow the one before.
+        if (start < end) return null;
+        end = start + inserted;
+        parsed.push({ start, inserted, removed });
+      }
+      return { kind: 'splices', file, runs: parsed, afterSha, beforeSha };
     }
     case 'screens': {
       // Parsed from JSON, so every element is a JsonValue already.
       if (!Array.isArray(value.before) || !isSha(value.afterStamp)) return null;
-      return { kind: 'screens', before: value.before as JsonValue[], afterStamp: value.afterStamp };
+      if (value.viewports === undefined) return { kind: 'screens', before: value.before as JsonValue[], afterStamp: value.afterStamp };
+      const sizes = value.viewports;
+      if (!isObj(sizes) || !(sizes.before === null || Array.isArray(sizes.before)) || !isSha(sizes.afterSha)) return null;
+      return { kind: 'screens', before: value.before as JsonValue[], afterStamp: value.afterStamp, viewports: { before: sizes.before as JsonValue[] | null, afterSha: sizes.afterSha } };
     }
     case 'move': {
       const { from, to, sha } = value;
@@ -216,6 +372,11 @@ export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => 
       const { file, sha } = value;
       if (typeof file !== 'string' || screenIdOfFile(file) === null || !isSha(sha)) return null;
       return { kind: 'create', file, sha };
+    }
+    case 'asset': {
+      const { file, sha } = value;
+      if (typeof file !== 'string' || !isMediaAssetRel(file) || !isSha(sha)) return null;
+      return { kind: 'asset', file, sha };
     }
     case 'comments': {
       if (!Array.isArray(value.moves) || value.moves.length > COMMENTS_MAX) return null;
@@ -228,6 +389,12 @@ export const parseUndoStep = (value: unknown, slug: string): UndoStep | null => 
         moves.push({ id, from, to });
       }
       return { kind: 'comments', moves };
+    }
+    case 'layout': {
+      const inverse = storedPatch(value.inverse);
+      const wrote = storedPatch(value.wrote);
+      if (inverse === null || wrote === null) return null;
+      return { kind: 'layout', inverse, wrote };
     }
     default:
       return null;
@@ -322,10 +489,40 @@ export type NewEdit = { editId: string; at: IsoDate; label: string; body: HandEd
  * entry) and its undo record (when it has steps), then the prune by age and count.
  */
 export const appendEdit = (file: EditsFile, edit: NewEdit, nowMs: number): EditsFile => {
-  const { file: withLedger, seq } = appendLedger(file, { ...edit.body, at: edit.at, editId: edit.editId });
+  const { file: withLedger, seq } = appendLedger(mergeTarget(file, edit, nowMs), mergedBody(file, edit, nowMs));
   if (edit.steps.length === 0) return pruneUndo(withLedger, nowMs);
   const record: UndoRecord = { id: edit.editId, at: edit.at, label: clip(oneLine(edit.label), UNDO_LABEL_MAX), ledgerSeq: seq, steps: edit.steps };
   return pruneUndo({ ...withLedger, undo: [...withLedger.undo.filter((one) => one.id !== record.id), record] }, nowMs);
+};
+
+/**
+ * Phase 4 AD-C3: one `layout` entry per wall per coalesce window. When the newest unsent entry is a
+ * layout entry on the same wall from within `USER_EDIT_COALESCE_MS`, it is replaced by one entry with
+ * the counts added up (a new seq, so a message that already quoted the old one is never contradicted).
+ */
+const mergeable = (file: EditsFile, edit: NewEdit, nowMs: number): Extract<HandEdit, { kind: 'layout' }> | null => {
+  if (edit.body.kind !== 'layout') return null;
+  const last = file.ledger.at(-1);
+  if (last === undefined || last.kind !== 'layout' || last.wall !== quote(edit.body.wall)) return null;
+  const age = nowMs - Date.parse(last.at);
+  return age >= 0 && age <= USER_EDIT_COALESCE_MS ? last : null;
+};
+
+const mergeTarget = (file: EditsFile, edit: NewEdit, nowMs: number): EditsFile => {
+  const last = mergeable(file, edit, nowMs);
+  return last === null ? file : { ...file, ledger: file.ledger.slice(0, -1) };
+};
+
+const mergedBody = (file: EditsFile, edit: NewEdit, nowMs: number): Readonly<Obj> => {
+  const last = mergeable(file, edit, nowMs);
+  const own = { ...edit.body, at: edit.at, editId: edit.editId };
+  if (last === null || edit.body.kind !== 'layout') return own;
+  return {
+    ...own,
+    moved: Math.min(BOARDS_MAX, last.moved + edit.body.moved),
+    resized: Math.min(BOARDS_MAX, last.resized + edit.body.resized),
+    tidied: last.tidied || edit.body.tidied,
+  };
 };
 
 /**
@@ -334,7 +531,8 @@ export const appendEdit = (file: EditsFile, edit: NewEdit, nowMs: number): Edits
  */
 export const applyUndone = (file: EditsFile, record: UndoRecord, at: IsoDate, nowMs: number): EditsFile => {
   const undo = file.undo.filter((one) => one.id !== record.id);
-  const unsent = record.ledgerSeq !== null && file.ledger.some((entry) => entry.seq === record.ledgerSeq);
+  // A layout entry may hold several edits merged (`mergedBody`), so it is never removed for one of them.
+  const unsent = record.ledgerSeq !== null && file.ledger.some((entry) => entry.seq === record.ledgerSeq && entry.kind !== 'layout');
   if (unsent) return pruneUndo({ ...file, undo, ledger: file.ledger.filter((entry) => entry.seq !== record.ledgerSeq) }, nowMs);
   const { file: withLedger } = appendLedger({ ...file, undo }, { kind: 'undo', of: record.label, at, editId: record.id });
   return pruneUndo(withLedger, nowMs);

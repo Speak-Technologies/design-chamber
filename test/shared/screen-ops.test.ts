@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { normalizeDesign } from '../../src/shared/design-json.ts';
-import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, TITLE_MAX } from '../../src/shared/limits.ts';
+import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREEN_ID_PATTERN, SCREENS_MAX, SCREENS_PER_WALL_MAX, TITLE_MAX } from '../../src/shared/limits.ts';
 import {
   collapseFlowSteps,
   copyTitle,
@@ -56,6 +56,26 @@ describe('listedSlots', () => {
     const slots = listedSlots(many);
     assert.equal(slots.length, SCREENS_MAX);
     assert.deepEqual(slots.map((slot) => slot.id), normalisedIds(many));
+  });
+});
+
+describe('the screen cap and a build with a lower one', () => {
+  test('a canvas holds 120 screens, 40 to a wall (Phase 4 PR 5, C7)', () => {
+    assert.equal(SCREENS_MAX, 120);
+    assert.equal(SCREENS_PER_WALL_MAX, 40);
+  });
+
+  test('past its cap a build lists only the first screens, and a screen action keeps every other entry in place, byte for byte', () => {
+    // An older build had a cap of 40 and met a 120-screen canvas the same way this build meets one past
+    // its own cap: the entries past the cap are not listed, so no action reads or moves them.
+    const many: JsonValue[] = Array.from({ length: SCREENS_MAX + 5 }, (_, n) => ({ id: `s${n}`, title: `S${n}`, file: `screens/s${n}.html`, 'x-later': n }));
+    const listed = listedSlots(many).map((slot) => slot.id);
+    assert.equal(listed.length, SCREENS_MAX);
+    const reversed = reorderRaw(many, [...listed].reverse());
+    assert.ok(reversed !== null);
+    assert.equal(reversed.length, many.length);
+    for (let index = SCREENS_MAX; index < many.length; index += 1) assert.deepEqual(reversed[index], many[index], `entry ${index} past the cap stays where it was`);
+    assert.deepEqual(reversed.slice(0, SCREENS_MAX).map((entry) => (entry as { id: string }).id), [...listed].reverse());
   });
 });
 
@@ -261,7 +281,7 @@ describe('the copy and removal', () => {
 
   test('FLOW_CAP_MESSAGE names the step cap in plain words', () => {
     assert.equal(FLOW_CAP_MESSAGE, `A flow holds up to ${FLOW_STEPS_MAX} steps.`);
-    assert.equal(FLOW_CAP_MESSAGE, 'A flow holds up to 12 steps.');
+    assert.equal(FLOW_CAP_MESSAGE, 'A flow holds up to 20 steps.');
   });
 
   test('duplicateRaw drops the row mark and rowColumns unless keepRow, so only a member\'s copy joins its row (T12)', () => {
@@ -291,7 +311,7 @@ describe('the copy and removal', () => {
 
   test('ROW_CAP_MESSAGE names the member cap in plain words', () => {
     assert.equal(ROW_CAP_MESSAGE, `A row holds up to ${ROW_SCREENS_MAX} screens.`);
-    assert.equal(ROW_CAP_MESSAGE, 'A row holds up to 12 screens.');
+    assert.equal(ROW_CAP_MESSAGE, 'A row holds up to 20 screens.');
   });
 
   test('removeRaw drops every entry carrying a named id (a hidden duplicate must not come back as the screen); the rest stays', () => {

@@ -102,7 +102,7 @@ describe('buildAgentGuide (§4)', () => {
       'at most 63 characters',             // 2 slug rule
       'A **page** is one `index.html`',    // 3 page
       'A **canvas** is a wall of screens', // 3 canvas
-      'A very tall page',                  // 3 tall-page hint
+      '- Whiteboard: a free board',        // 3 plan boards: the Types list (whiteboards ship)
       'Write `design.json` first',         // 4 write order
       'No CDNs, no Google Fonts',          // 5 offline
       'Relative paths only',               // 6
@@ -143,7 +143,7 @@ describe('buildAgentGuide (§4)', () => {
         `- The folder names are in \`${foldersFile}\`. Read it, never write it. If the folder doesn't exist, say so and name the closest ones; never invent a folder.`,
         '- Never create, rename or delete folders, and never move files to organise them. The user does that in the library.',
         '## The library',
-        'The user browses designs and design systems in the library, as tiles or a list, filtered by project, folder, kind and system. Point the user there when they ask where a design is.',
+        'The user browses everything here in the library. Point the user there when they ask where a design is.',
         "To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools.",
         '## Design rules',
       ];
@@ -165,7 +165,7 @@ describe('buildAgentGuide (§4)', () => {
   test('use-the-project §2.5: the read tools, then the launcher with list or read for an agent without them, else the files', () => {
     const command = "sh '/home/you/Documents/Designs/.chamber/bin/dc' check <slug>";
     const withCommand = buildAgentGuide({ root: POSIX_ROOT, platform: 'linux', checkCommand: command });
-    assert.ok(withCommand.includes("To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools.\nIf you don't have them, run the check command above with `list` or `read <slug>` in place of `check <slug>`.\n"));
+    assert.ok(withCommand.includes("To see the library, the user's pins and what they have open, use the `design_list` and `design_read` tools. To see one part of a design up close, use `design_look`.\nIf you don't have them, run the check command above with `list`, `read <slug>` or `look <slug>` in place of `check <slug>`.\n"));
     const without = buildAgentGuide({ root: POSIX_ROOT, platform: 'linux' });
     assert.ok(without.includes("If you don't have them, read the comments in a design's design.json and its `.chamber/check.json` yourself; never change either.\n"));
     assert.ok(without.includes(`- ${PROJECT_LINE}\n`), 'the follow-the-project line, word for word');
@@ -272,7 +272,7 @@ describe('buildSkillDoc (§5.1, §5.2)', () => {
 
   test('body: reads the guide first and repeats points 2 to 6', () => {
     const doc = buildSkillDoc({ root: POSIX_ROOT, guidePath: POSIX_GUIDE });
-    for (const needle of [`Read \`${POSIX_GUIDE}\` first`, `${POSIX_ROOT}/<slug>/`, 'at most 63 characters', 'canvas', 'A very tall page', 'Write `design.json` first', 'no Google Fonts', 'Relative paths only', '`.chamber/`', '`/page <brief>`']) {
+    for (const needle of [`Read \`${POSIX_GUIDE}\` first`, `${POSIX_ROOT}/<slug>/`, 'at most 63 characters', 'canvas', 'A brainstorm, retro or architecture board is a plan', 'Write `design.json` first', 'no Google Fonts', 'Relative paths only', '`.chamber/`', '`/page <brief>`']) {
       assert.ok(doc.includes(needle), `missing: ${needle}`);
     }
     assert.ok(buildSkillDoc({ root: WIN_ROOT, guidePath: WIN_GUIDE }).includes(`${WIN_ROOT}\\<slug>\\`));

@@ -5,11 +5,12 @@
 // and the file always agree.
 
 import type { ExportLength, ExportPlanResponse, ExportWhat } from '../../shared/api.ts';
-import { EXPORT_ARTBOARDS_MAX, EXPORT_FILE_BYTES_MAX } from '../../shared/limits.ts';
+import { EXPORT_ARTBOARDS_MAX, EXPORT_FILE_BYTES_MAX, PDF_PAGES_MAX } from '../../shared/limits.ts';
 import type { DesignJson, Screen, Viewport } from '../../shared/types.ts';
 import { NO_CHOICES, planWall, wallRowPlans } from '../../shared/wall-rows.ts';
 import { ENTRY_FILE, screenFileOf } from '../../shared/design-json.ts';
-import { pdfPictureSize, pictureSize } from './capture.ts';
+import { resolveWalls, screensOfWall, wallMembers, type WallsResolution } from '../../shared/walls.ts';
+import { pdfPictureSize, pictureSize, printExportPages } from './capture.ts';
 
 /**
  * Bytes per output pixel at 1x (AD-3): an upper bound for screens, which are mostly flat colour.
@@ -28,6 +29,8 @@ export const UNMEASURED_LENGTH_FACTOR = 3;
 
 export const NO_BROWSER_SENTENCE = 'Needs Chrome, Edge or Chromium. Choose one in Settings, Browser for thumbnails.';
 export const TOO_LARGE_SENTENCE = 'This export would be over 500 MB. Export fewer screens or use 1x.';
+/** A PDF whose print sizes run to more pages than one file holds (WP-C4): said by the plan, and by the job when it finds more. */
+export const PDF_PAGES_SENTENCE = `This PDF would have more than ${PDF_PAGES_MAX.toLocaleString('en-US')} pages. Export fewer screens or one wall at a time.`;
 export const TOO_MANY_SENTENCE = `This export would make more than ${EXPORT_ARTBOARDS_MAX} pictures. Export fewer screens or sizes.`;
 export const NO_SCREENS_SENTENCE = 'This canvas has no screens yet.';
 export const NOTHING_WRITTEN_SENTENCE = "None of these screens is written yet, so there's nothing to export.";
@@ -61,6 +64,8 @@ export type PlanInput = {
   browser: 'ready' | 'missing';
   /** Measured document heights from the last check, by `<screen or ''>@<viewport>`; absent ones are estimated. */
   docHeights?: ReadonlyMap<string, number>;
+  /** A canvas's walls with the user's arrangement (AD-C4); the agent's alone when not given. */
+  walls?: WallsResolution;
 };
 
 export type ExportPlan = { response: ExportPlanResponse; artboards: ExportArtboard[] };
@@ -98,6 +103,16 @@ export const wallOrder = (design: DesignJson): Screen[] => {
   return ordered;
 };
 
+/**
+ * The screens an export takes, in order (AD-C4): one wall's (the screens it shows), else every wall in
+ * turn with every screen on it ("All walls"; nothing is left out), each wall in wall order.
+ */
+export const exportOrder = (design: DesignJson, what: ExportWhat, walls: WallsResolution): Screen[] => {
+  if (what.scope === 'wall') return wallOrder({ ...design, screens: screensOfWall(design.screens, walls, what.wall) });
+  if (walls.walls.length <= 1) return wallOrder(design);
+  return walls.walls.flatMap((wall) => wallOrder({ ...design, screens: wallMembers(design.screens, walls, wall.id) }));
+};
+
 /** The sizes a screen is made at: its own list, or every viewport of the design. */
 const shownAt = (screen: Screen, viewport: Viewport): boolean => screen.viewports === undefined || screen.viewports.includes(viewport.id);
 
@@ -123,9 +138,10 @@ export const planExport = (input: PlanInput): ExportPlan => {
       unwritten.push(design.title);
     }
   } else {
-    const wanted = input.what.scope === 'all' ? null : new Set(input.what.screens);
+    // A wall scope (AD-C4) takes the screens that wall shows; the route checked the wall is there.
+    const wanted = input.what.scope === 'screens' ? new Set(input.what.screens) : null;
     const byId = new Map(design.screens.map((screen) => [screen.id, screen] as const));
-    for (const screen of wallOrder(design)) {
+    for (const screen of exportOrder(design, input.what, input.walls ?? resolveWalls(design, null))) {
       if (wanted !== null && !wanted.has(screen.id)) continue;
       const file = screenFileOf(screen.id);
       if (!input.exists(file)) {
@@ -154,14 +170,23 @@ export const planExport = (input: PlanInput): ExportPlan => {
   }
 
   let estimate = 0;
+  let pdfPages = 0;
   for (const artboard of artboards) {
     const measured = input.docHeights?.get(docHeightKey(artboard.screen, artboard.viewport.id));
     const docHeight = measured ?? artboard.viewport.height * UNMEASURED_LENGTH_FACTOR;
+    if (input.kind === 'pdf' && artboard.viewport.kind === 'print') {
+      // A print size (WP-C4) is one PDF page per printed page, each the paper size.
+      const print = printExportPages({ viewport: artboard.viewport, length: input.length, docHeight });
+      estimate += pictureBytes(print.size) * print.pages;
+      pdfPages += print.pages;
+      continue;
+    }
     const size =
       input.kind === 'pdf'
         ? pdfPictureSize({ viewport: artboard.viewport, length: input.length, docHeight })
         : pictureSize({ viewport: artboard.viewport, length: input.length, docHeight, scale: input.scale });
     estimate += pictureBytes(size);
+    pdfPages += 1;
   }
 
   const nothing = artboards.length === 0;
@@ -172,7 +197,9 @@ export const planExport = (input: PlanInput): ExportPlan => {
       ? refusal('no-browser', NO_BROWSER_SENTENCE)
       : artboards.length > EXPORT_ARTBOARDS_MAX
         ? refusal('too-many', TOO_MANY_SENTENCE)
-        : estimate > EXPORT_FILE_BYTES_MAX
+        : input.kind === 'pdf' && pdfPages > PDF_PAGES_MAX
+          ? refusal('too-many', PDF_PAGES_SENTENCE)
+          : estimate > EXPORT_FILE_BYTES_MAX
           ? refusal('too-large', TOO_LARGE_SENTENCE)
           : null;
 
@@ -182,7 +209,7 @@ export const planExport = (input: PlanInput): ExportPlan => {
       browser: input.browser,
       artboards: artboards.length,
       files: nothing ? 0 : 1,
-      pages: input.kind === 'pdf' ? artboards.length : 0,
+      pages: input.kind === 'pdf' ? pdfPages : 0,
       estimateBytes: estimate,
       refusal: refused,
       skipped: { unwritten, missingSize },

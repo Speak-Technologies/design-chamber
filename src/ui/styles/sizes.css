@@ -1,0 +1,339 @@
+/*
+ * Sizes (Phase 4 C4, AD-C7): the Add size and Change size picker, the one-field dialogs (Save as a size, Rename size), the width
+ * handle of a responsive board and the page strip of a print board. Host tokens only (--oc-*, --dc-*), the same rows and radios
+ * the walls sheets use. Motion is opacity and transform, 120 ms ease-out, and off under reduced motion.
+ */
+
+/* ---- the picker ---- */
+.dc-size-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s4);
+  min-width: 0;
+}
+.dc-size-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-size-group-title {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+.dc-size-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+}
+.dc-size-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--dc-s2);
+  min-height: var(--dc-touch);
+  padding: var(--dc-s2) var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  cursor: pointer;
+}
+.dc-size-choice:has(:checked) {
+  border-color: color-mix(in srgb, var(--oc-primary) 45%, var(--oc-border));
+  background: color-mix(in srgb, var(--oc-primary) 6%, transparent);
+}
+.dc-size-choice:has(:focus-visible) {
+  box-shadow: var(--dc-ring);
+}
+.dc-size-choice[data-off='true'] {
+  cursor: not-allowed;
+}
+.dc-size-choice[data-off='true'] .dc-size-choice-label {
+  color: var(--oc-muted);
+}
+.dc-size-choice-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--dc-s2);
+  min-width: 0;
+}
+.dc-size-choice-label {
+  font-size: 0.875rem;
+}
+.dc-size-choice-detail {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.dc-size-choice-off {
+  flex-basis: 100%;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-size-orientation,
+.dc-size-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2) var(--dc-s4);
+}
+.dc-size-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-height: var(--dc-touch);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.dc-size-kind:has(:focus-visible) {
+  box-shadow: var(--dc-ring);
+  border-radius: var(--dc-r);
+}
+.dc-size-custom {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  padding: var(--dc-s2) 0 0;
+}
+.dc-size-custom[hidden] {
+  display: none;
+}
+.dc-size-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--dc-s3);
+}
+.dc-size-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-size-input {
+  min-height: var(--dc-touch);
+}
+.dc-size-hint {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-size-note {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-size-problem[hidden] {
+  display: none;
+}
+
+/* ---- the layer over the wall: width handles, page strips ---- */
+.dc-sizes-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dc-width-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+  margin: calc(var(--dc-touch) / -2) 0 0 calc(var(--dc-touch) / -2);
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+  outline: none;
+}
+.dc-width-grip {
+  width: 6px;
+  height: 28px;
+  border: 1px solid var(--oc-border);
+  border-radius: 999px;
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  transition: background-color 120ms ease-out;
+}
+.dc-width-handle:hover .dc-width-grip,
+.dc-width-handle[data-live='true'] .dc-width-grip {
+  background: var(--oc-primary);
+  border-color: var(--oc-primary);
+}
+.dc-width-handle:focus-visible .dc-width-grip {
+  box-shadow: var(--dc-ring);
+  background: var(--oc-primary);
+  border-color: var(--oc-primary);
+}
+.dc-width-ghost {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border: 1px dashed var(--oc-primary);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--oc-primary) 6%, transparent);
+  pointer-events: none;
+}
+.dc-width-ghost[data-snapped='true'] {
+  border-style: solid;
+}
+.dc-width-ghost[hidden],
+.dc-width-readout[hidden] {
+  display: none;
+}
+.dc-width-readout {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: var(--dc-s2) 0 0 var(--dc-s2);
+  padding: 2px var(--dc-s2);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* ---- a print board's pages ---- */
+.dc-page-strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  padding: var(--dc-s1) 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  pointer-events: auto;
+}
+.dc-page-strip-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-page-chip {
+  min-width: 20px;
+  padding: 0 var(--dc-s1);
+  border: 1px solid var(--dc-hair);
+  border-radius: var(--dc-r);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.dc-page-strip-more[hidden],
+.dc-page-strip-toggle[hidden] {
+  display: none;
+}
+.dc-page-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 0;
+  border-top: 1px dashed color-mix(in srgb, var(--oc-primary) 60%, transparent);
+  pointer-events: none;
+}
+.dc-page-line-label {
+  position: absolute;
+  right: var(--dc-s1);
+  top: 2px;
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-width-grip {
+    transition: none;
+  }
+}
+
+/* ---- a board's size in its label: the button that opens the sizes menu ---- */
+.dc-label-dims[data-sizes='true'] {
+  cursor: pointer;
+  border-radius: var(--dc-r);
+}
+.dc-label-dims[data-sizes='true']:hover {
+  color: var(--oc-fg);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.dc-label-dims[data-sizes='true']:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+
+/* ---- a finger on a board's label, at any zoom ----
+ * The label line is 22 px. On a coarse pointer the strip reaches 22 px further up, its line still at its foot where it was, and
+ * the size and the ⋯ fill that height: each is a 44 px tall target whatever the zoom. Across, they sit side by side and never
+ * share a hit area: the ⋯ keeps 44 px, the size takes what the line leaves (the screen name gives way first), and on a label too
+ * narrow for more the ⋯ is the one target (its menu has Sizes).
+ * The room above belongs to those controls only: the strip takes presses on its line as before (a layer under its children),
+ * so a board in the row above keeps its foot. Group headers keep clear of it (board-set.ts `placeHead`). */
+[data-dc-pointer='coarse'] .dc-label {
+  height: var(--dc-touch);
+  margin-top: calc(22px - var(--dc-touch));
+  padding-top: calc(var(--dc-touch) - 22px);
+  pointer-events: none;
+}
+[data-dc-pointer='coarse'] .dc-label::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  height: 22px;
+  pointer-events: auto;
+}
+/* A group header is a `.dc-label` too, but board-set.ts places it by its own height: the board label's reach would lift it
+   onto the board above. */
+[data-dc-pointer='coarse'] .dc-label.dc-direction-head {
+  height: auto;
+  margin-top: 0;
+  padding-top: 0;
+}
+[data-dc-pointer='coarse'] .dc-label .dc-label-text {
+  /* The size reaches above the line inside the text's own box. */
+  margin-top: calc(22px - var(--dc-touch));
+  padding-top: calc(var(--dc-touch) - 22px);
+}
+/* The screen name gives way before a size that is a button, and an empty status takes no gap. */
+[data-dc-pointer='coarse'] .dc-label .dc-label-status:empty {
+  display: none;
+}
+[data-dc-pointer='coarse'] .dc-label .dc-label-text:has(.dc-label-dims[data-sizes='true']) .dc-label-name {
+  flex-shrink: 1000;
+}
+/* Where the label has a ⋯ (the target when the line is tight), the name keeps its first letter. */
+[data-dc-pointer='coarse'] .dc-label:has(> .dc-label-menu:not([hidden])) .dc-label-name {
+  min-width: 1.6em;
+}
+[data-dc-pointer='coarse'] .dc-label .dc-label-dims[data-sizes='true'] {
+  /* No floor across: a size wider than its room would run on under the ⋯ (or past its label) and take its presses. */
+  min-width: 0;
+  margin-top: calc(22px - var(--dc-touch));
+  padding-top: calc(var(--dc-touch) - 22px);
+  line-height: 22px;
+}
+[data-dc-pointer='coarse'] .dc-label .dc-label-menu {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+  margin-top: calc(22px - var(--dc-touch));
+  padding-top: calc(var(--dc-touch) - 22px);
+  /* A press tints the line, not the reach above it. */
+  background-clip: content-box;
+}
+/* Every control in the strip (the size, the ⋯, Keep, a status chip) takes its own presses; a ⋯ off while a change runs does not. */
+[data-dc-pointer='coarse'] .dc-label :is(button, [role='button'], [tabindex]):not([aria-disabled='true']) {
+  pointer-events: auto;
+}

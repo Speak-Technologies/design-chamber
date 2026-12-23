@@ -44,6 +44,7 @@ export const entriesOf = (detail: SystemDetail, section: SystemSection): string[
   for (const component of detail.components) add('component', component.id);
   for (const pattern of detail.patterns) add('pattern', pattern.id);
   for (const entry of detail.brand) add('brand', entry.id);
+  for (const screen of detail.screens) add('screen', screen.id);
   detail.logos.forEach((_logo, index) => add('logo', String(index)));
   (detail.icons ?? []).forEach((_icon, index) => add('icon', String(index)));
   return keys.filter((key) => sectionOfHit(detail, key) === section);
@@ -114,6 +115,19 @@ export type BoardSendOutcome = 'sent' | 'composed' | 'outbox' | 'new-session';
 
 export const MARK_FAILED = 'Sent, but the comments could not be marked as sent. Resolve them by hand so they are not sent again.';
 
+/**
+ * What a busy chat gets: the text is only in its message box, so the comments stay open until the user has sent it there and
+ * says so (KI-43). The same words are the toast and the notice above the Send button.
+ */
+export const COMPOSED_NOTICE = 'Added to the chat’s message box. Send it there, then mark these sent.';
+
+/** The ids of a send that went to the message box which are still open (one resolved or sent meanwhile no longer waits). */
+export const waitingForSend = (ids: readonly string[], comments: readonly Pick<SystemComment, 'id' | 'status'>[]): string[] =>
+  ids.filter((id) => comments.some((comment) => comment.id === id && comment.status === 'open'));
+
+/** The label of the notice's action: what pressing it does, to how many. */
+export const markSentLabel = (count: number): string => (count === 1 ? 'Mark sent' : `Mark ${count} sent`);
+
 /** The toast after a send. One comment is named by its number. */
 export const boardSendResult = (input: { outcome: BoardSendOutcome; sent: number; omitted: number; number: number | null; markFailed?: boolean }): { kind: 'success' | 'info'; message: string } => {
   const { outcome, sent, omitted, number } = input;
@@ -122,7 +136,7 @@ export const boardSendResult = (input: { outcome: BoardSendOutcome; sent: number
   if (omitted > 0) return { kind: 'info', message: `${sent} of ${sent + omitted} comments sent. Send again for the rest.` };
   const what = sent === 1 && number !== null ? `comment ${number}` : plural(sent, 'comment');
   if (outcome === 'new-session') return { kind: 'success', message: `Started a new chat with ${what}.` };
-  if (outcome === 'composed') return { kind: 'info', message: `The agent is busy, so ${what} ${sent === 1 ? 'is' : 'are'} waiting in the composer.` };
+  if (outcome === 'composed') return { kind: 'info', message: COMPOSED_NOTICE };
   if (outcome === 'outbox') return { kind: 'success', message: `Opening the system’s chat with ${what}.` };
   return { kind: 'success', message: `${what.charAt(0).toUpperCase()}${what.slice(1)} sent to the chat.` };
 };

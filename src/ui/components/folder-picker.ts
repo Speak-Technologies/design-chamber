@@ -4,7 +4,7 @@
 // only; names and paths are text, never markup. A locked row (the project a design was made for)
 // says why and never writes.
 
-import { mountCheckbox, mountSearchField, mountTextField, type CheckboxHandle, type SearchFieldHandle, type TextFieldHandle } from '@openchamber/sdk/ui';
+import { mountCheckbox, type CheckboxHandle, type SearchFieldHandle, type TextFieldHandle } from '@openchamber/sdk/ui';
 
 import type { MembershipTarget } from '../../shared/api.ts';
 import type { DesignSummary } from '../../shared/types.ts';
@@ -12,6 +12,7 @@ import { guestHost, store } from '../guest.ts';
 import { filterRows, keyOfTarget, pickerTargets, showSearch, targetOfKey, type PickRow, type TargetKey } from '../model/folder-picker-model.ts';
 import { folderNameProblem, type ProjectInfo } from '../model/list-model.ts';
 import { createScope, errorText, h } from './dom.ts';
+import { searchField, textField } from './fields.ts';
 import { banner, btn, type BtnHandle } from './kit.ts';
 import { folders, type FoldersState } from './folders-store.ts';
 import { icon } from './icons.ts';
@@ -98,7 +99,7 @@ export const mountFolderPicker = (holder: HTMLElement, options: FolderPickerOpti
 
   const el = h('div', { class: 'dc-pick' });
   const searchWrap = h('div', { class: 'dc-pick-search', hidden: true });
-  const search: SearchFieldHandle = scope.own(mountSearchField(searchWrap, { value: '', placeholder: searchPlaceholder, label: searchPlaceholder, onChange: (value) => {
+  const search: SearchFieldHandle = scope.own(searchField(searchWrap, { value: '', placeholder: searchPlaceholder, label: searchPlaceholder, onChange: (value) => {
     query = value;
     status = null;
     paint();
@@ -375,7 +376,7 @@ export const mountFolderPicker = (holder: HTMLElement, options: FolderPickerOpti
     if (wantOpen && createField === null) {
       createBox.replaceChildren();
       const fieldHost = h('div', { class: 'dc-pick-new-field' });
-      createField = mountTextField(fieldHost, {
+      createField = textField(fieldHost, {
         label: 'Folder name',
         value: createValue,
         placeholder: 'Q4 launch',

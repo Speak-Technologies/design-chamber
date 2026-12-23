@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import type { PresentSequence } from '../../src/shared/present-sequence.ts';
 import type { Comment, Viewport } from '../../src/shared/types.ts';
 import {
+  swipeOf,
   barHides,
   commentArmedHint,
   counterText,
@@ -13,6 +14,7 @@ import {
   noScreenNotice,
   otherSizeAction,
   otherSizeComments,
+  paintKeepingKeys,
   pinsLabel,
   presentCamera,
   presentMenuEntries,
@@ -96,10 +98,10 @@ describe('the bar’s layout', () => {
     assert.equal(foldsPins('page', 200), false);
     assert.equal(foldsPins('rail', 0), false);
   });
-  test('only the page’s bar hides, and never while it is in use', () => {
-    const idle = { surface: 'page' as const, idle: true, focusInside: false, menuOpen: false, cardOpen: false, armed: false, hovered: false };
+  test('the bar hides except on a phone, and never while it is in use', () => {
+    const idle = { phone: false, idle: true, focusInside: false, menuOpen: false, cardOpen: false, armed: false, hovered: false };
     assert.equal(barHides(idle), true);
-    assert.equal(barHides({ ...idle, surface: 'rail' }), false);
+    assert.equal(barHides({ ...idle, phone: true }), false);
     assert.equal(barHides({ ...idle, idle: false }), false);
     for (const key of ['focusInside', 'menuOpen', 'cardOpen', 'armed', 'hovered'] as const) assert.equal(barHides({ ...idle, [key]: true }), false, key);
   });
@@ -151,7 +153,7 @@ describe('moving without a blank: which screens wait loaded beside the stage', (
     assert.deepEqual(presentNeighbours([null], 0, 2), []);
     assert.deepEqual(presentNeighbours([], 0, 2), []);
   });
-  test('within the live budget: the page and the rail keep two, a phone one, never below none', () => {
+  test('within the live budget: the page, the rail and a phone (4 live: the stage and two spares) keep two, a budget of 2 one, never below none', () => {
     assert.equal(presentPreloadCount(12), 2);
     assert.equal(presentPreloadCount(4), 2);
     assert.equal(presentPreloadCount(2), 1);
@@ -186,5 +188,45 @@ describe('the bar follows the picture', () => {
   test('"There is no screen 9." says the number the user typed', () => {
     assert.equal(noScreenNotice(9), 'There is no screen 9.');
     assert.equal(noScreenNotice(0), 'There is no screen 0.');
+  });
+});
+
+test('a swipe is a long, quick, mostly sideways press: left is next, right is previous', () => {
+  assert.equal(swipeOf(-90, 5, 200), 'next');
+  assert.equal(swipeOf(90, -5, 200), 'previous');
+  assert.equal(swipeOf(-10, 0, 200), null);
+  assert.equal(swipeOf(-90, 80, 200), null);
+  assert.equal(swipeOf(-90, 5, 5_000), null);
+});
+
+describe('Present’s bar keeps the keys', () => {
+  /** A focused button, Present's box and the bar holding the button, as far as the rule reads them. */
+  const scene = (inBar: boolean) => {
+    const held = { disabled: false, hidden: false, closest: (selector: string) => (selector === '[hidden]' && held.hidden ? held : null) };
+    let focused = 0;
+    const home = { ownerDocument: { activeElement: held }, focus: () => void (focused += 1) } as unknown as HTMLElement;
+    const bar = { contains: (node: unknown) => inBar && node === held };
+    return { held, home, bar, focused: () => focused };
+  };
+
+  test('a button turned off while it holds the focus hands the focus to Present', () => {
+    const s = scene(true);
+    paintKeepingKeys(s.bar, s.home, () => void (s.held.disabled = true));
+    assert.equal(s.focused(), 1);
+  });
+
+  test('a button hidden while it holds the focus hands it over too', () => {
+    const s = scene(true);
+    paintKeepingKeys(s.bar, s.home, () => void (s.held.hidden = true));
+    assert.equal(s.focused(), 1);
+  });
+
+  test('a button still on, or one outside the bar, keeps the focus', () => {
+    const on = scene(true);
+    paintKeepingKeys(on.bar, on.home, () => undefined);
+    assert.equal(on.focused(), 0);
+    const outside = scene(false);
+    paintKeepingKeys(outside.bar, outside.home, () => void (outside.held.disabled = true));
+    assert.equal(outside.focused(), 0);
   });
 });

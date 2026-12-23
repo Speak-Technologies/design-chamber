@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { docHygiene, entryKeyOf, runStaticChecks, screenSetFindings, tokenFindings, tweakFindings } from '../../../src/service/check/static.ts';
 import { findingMessage, withMessage } from '../../../src/shared/checks.ts';
 import { flowProblemOf, parseDesignJsonText, rowProblemOf } from '../../../src/shared/design-json.ts';
+import { FLOW_STEPS_MAX, ROW_SCREENS_MAX } from '../../../src/shared/limits.ts';
 import type { FlowProblem, RowProblem, Tweak } from '../../../src/shared/types.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
@@ -33,6 +34,11 @@ test('docHygiene: a complete document has no findings; each missing piece has it
 test('docHygiene is tolerant: BOM, upper case, attribute order, single quotes; comments are skipped', () => {
   assert.deepEqual(docHygiene('﻿<!DOCTYPE HTML><HTML LANG=en><HEAD><META CONTENT="text/html" HTTP-EQUIV="Content-Type"><meta content="width=1" name=\'viewport\'><TITLE>x</TITLE></HEAD></HTML>'), []);
   assert.ok(docHygiene(`<!-- <title>fake</title> <meta name="viewport"> -->${GOOD.replace('<title>Home</title>', '').replace('<meta name="viewport" content="width=device-width">', '')}`).includes('doc-title'));
+});
+
+test('tokenFindings: a colour at the very start of a block or attribute is counted too', () => {
+  const html = '<style>a{color:#123456}</style><p style="color:#123456">x</p>';
+  assert.deepEqual(tokenFindings({ tokensCss: ':root { --long-enough-name:            #1f6feb; }', html }).literals, ['#123456', '#123456']);
 });
 
 test('tokenFindings: redefinitions, hardcoded colours, and what is not counted', () => {
@@ -266,7 +272,7 @@ test('runStaticChecks: each flow warning becomes a design-json-flow finding with
   const cases: { slug: string; problem: FlowProblem; screens: Record<string, unknown>[]; viewports?: Record<string, unknown>[] }[] = [
     { slug: 'flow-invalid', problem: 'invalid', screens: [flowScreen('cart', 42)] },
     { slug: 'flow-single', problem: 'single-step', screens: [flowScreen('cart', 'Checkout')] },
-    { slug: 'flow-long', problem: 'too-long', screens: Array.from({ length: 13 }, (_, i) => flowScreen(`s${i}`, 'Checkout')) },
+    { slug: 'flow-long', problem: 'too-long', screens: Array.from({ length: FLOW_STEPS_MAX + 1 }, (_, i) => flowScreen(`s${i}`, 'Checkout')) },
     {
       slug: 'flow-on-direction',
       problem: 'on-direction',
@@ -311,7 +317,7 @@ test('runStaticChecks: each flow warning becomes a design-json-flow finding with
 
 test('runStaticChecks: a flow finding carries the screen, the cleaned name and the step count', async (t) => {
   const tmp = await useTmpRoot(t);
-  const screens = Array.from({ length: 13 }, (_, i) => flowScreen(`s${i}`, '  Check   out  '));
+  const screens = Array.from({ length: FLOW_STEPS_MAX + 1 }, (_, i) => flowScreen(`s${i}`, '  Check   out  '));
   const designObj = designJson({ screens });
   const dir = await tmp.writeDesign('flow-facts', { 'design.json': designObj });
   const { run } = await flowRun(dir, designObj, 'flow-facts');
@@ -319,7 +325,7 @@ test('runStaticChecks: a flow finding carries the screen, the cleaned name and t
   assert.ok(finding);
   assert.equal(finding.screen, 's0');
   assert.equal(finding.params?.flowName, 'Check out');
-  assert.equal(finding.params?.count, 13);
+  assert.equal(finding.params?.count, FLOW_STEPS_MAX + 1);
 });
 
 test('runStaticChecks: a non-flow design.json warning still maps to design-json-field', async (t) => {
@@ -349,7 +355,7 @@ test('runStaticChecks: each row warning becomes a design-json-row finding with t
   const cases: { slug: string; problem: RowProblem; screens: Record<string, unknown>[]; viewports?: Record<string, unknown>[] }[] = [
     { slug: 'row-invalid', problem: 'invalid', screens: [rowScreen('home-a', 42)] },
     { slug: 'row-single', problem: 'single-screen', screens: [rowScreen('home-a', 'Home')] },
-    { slug: 'row-long', problem: 'too-long', screens: Array.from({ length: 13 }, (_, i) => rowScreen(`s${i}`, 'Home')) },
+    { slug: 'row-long', problem: 'too-long', screens: Array.from({ length: ROW_SCREENS_MAX + 1 }, (_, i) => rowScreen(`s${i}`, 'Home')) },
     {
       slug: 'row-on-direction',
       problem: 'on-direction',
@@ -401,7 +407,7 @@ test('runStaticChecks: each row warning becomes a design-json-row finding with t
 
 test('runStaticChecks: a row finding carries the screen, the cleaned name and the screen count', async (t) => {
   const tmp = await useTmpRoot(t);
-  const screens = Array.from({ length: 13 }, (_, i) => rowScreen(`s${i}`, '  Home   page  '));
+  const screens = Array.from({ length: ROW_SCREENS_MAX + 1 }, (_, i) => rowScreen(`s${i}`, '  Home   page  '));
   const designObj = designJson({ screens });
   const dir = await tmp.writeDesign('row-facts', { 'design.json': designObj });
   const { run } = await flowRun(dir, designObj, 'row-facts');
@@ -409,7 +415,7 @@ test('runStaticChecks: a row finding carries the screen, the cleaned name and th
   assert.ok(finding);
   assert.equal(finding.screen, 's0');
   assert.equal(finding.params?.rowName, 'Home page');
-  assert.equal(finding.params?.count, 13);
+  assert.equal(finding.params?.count, ROW_SCREENS_MAX + 1);
   // The flow code is untouched: this is a row finding only.
   assert.ok(!run.findings.some((f) => f.code === 'design-json-flow'));
 });

@@ -366,7 +366,7 @@ describe('@media frequencies → breakpoints → viewports', () => {
     assert.deepEqual(suggestViewports([bp(1280, 'min'), bp(1600, 'min')]).map((v) => v.id), ['phone', 'laptop'], 'desktop is dropped when a laptop is suggested');
     assert.deepEqual(suggestViewports([]), []);
     assert.deepEqual(suggestViewports([bp(480, 'max')])[0], { id: 'phone', label: 'Phone', width: 390, height: 844 });
-    assert.deepEqual(suggestViewports([bp(768, 'min')])[1], { id: 'tablet', label: 'Tablet', width: 768, height: 1024 });
+    assert.deepEqual(suggestViewports([bp(768, 'min')])[1], { id: 'tablet', label: 'Tablet', width: 834, height: 1194 });
   });
 
   test('a Tailwind screen and a CSS @media at the same width merge into one breakpoint', async (t) => {

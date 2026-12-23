@@ -39,7 +39,7 @@ const swallow = (what: string) => (error: unknown): void => {
 
 /** Best-effort host calls: the UI treats toasts, links, clipboard and view prefs as optional, so these never reject. */
 export const host = {
-  snapshot: (): HostReadyContext | null => guestHost.ready.get(),
+  snapshot: (): HostReadyContext | null => guestHost.snapshot(),
   session: (): SessionSnapshot | null => guestHost.session.get(),
   /** Every ready snapshot (theme switches included), starting with the current one. */
   onReady: (listener: (context: HostReadyContext) => void): (() => void) =>

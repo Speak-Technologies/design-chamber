@@ -29,14 +29,18 @@ service enforces).
 |---|---|---|
 | Font | `.woff2 .woff .ttf .otf` | 5 MB |
 | Logo (picture) | `.svg .png .jpg .jpeg .webp` | 10 MB |
-| Source | `.pdf .md .txt`, or any picture or font above | 20 MB for documents, the picture or font limit otherwise |
+| Source | `.pdf .md .txt`, or any picture or font above | 32 MB for documents, the picture or font limit otherwise |
+| Media (Phase 4, for asset groups) | `.svg .png .jpg .jpeg .webp .gif`, `.mp4 .webm`, `.pdf` | 10 MB for pictures, 32 MB for video and PDF |
 
 - The file's **contents** must match its ending: font and picture files start with their format's
   signature, an SVG is text whose first element is `<svg`, Markdown and text are valid UTF-8 with no
   NUL. A renamed file is refused ("logo.png isn't a real PNG file.", "This font file can't be used.").
 - Any other type is refused by its name and never opened ("brand.key isn't a file type design systems
   use."), so key files and `.env` files in a brand folder stay unread.
-- A system holds at most 400 files and 100 MB across `assets/` and `sources/`.
+- A system holds at most 1,000 files and 256 MB across `assets/` and `sources/`.
+- A video is an MP4 whose first box is `ftyp` (a QuickTime `.mov` renamed to `.mp4` is refused) or a WebM whose header
+  says `webm` (a Matroska `.mkv` renamed is refused). A video or a GIF comes in only as media: sent as a logo or source,
+  or found in a brand folder, it is refused ("clip.mp4 is a video. Add it to an asset group.").
 - Each refused file is named with its reason; the others are still added.
 
 ## Names
@@ -56,12 +60,42 @@ The answer names the final file.
 - `.chamber/state.json` lists the file under the brand source.
 - The change counts as the user's own: the system gets a new revision at once and the panel refreshes.
 
+## Logo or Reference (Phase 4)
+A picture (svg, png, jpg, webp) is either a **logo** or a **reference**. A logo is part of the system:
+the board, the living page, the copy a design gets and the export all carry it. A reference is a
+picture the agent looks at (a screenshot of the product, a mood image) and nothing else: it is kept in
+`sources/references/`, recorded in `system.json` as a `logos` entry with `"role": "reference"`, and
+the reader leaves it out of the logos, so it is never copied into a design, exported or drawn on the
+living page. An entry with no `role` (every system made before this) is a logo, exactly as before.
+- **In the sheet** each picture row has a Logo / Reference choice, started on the service's own guess.
+  A reference sends as a `source` upload; the answer's kind stays `source` on the wire.
+- **The guess.** An SVG, or a picture whose size can't be read, is a logo. A raster picture is a logo
+  when its long side is at most 512 px and its shape is no wider or taller than 3 to 1; anything else
+  is a reference. Pictures added from a folder are filed by this guess; a picture added by hand goes
+  where the person chose.
+- A reference with a missing file or in the wrong folder shows up as a problem on the system, like a logo.
+
+## Asset groups and media (Phase 4)
+A design system's pictures, videos and PDFs can sit in named **asset groups** (`system.json` `assetGroups`, each
+`{ id, name, tile, items }`). The full rules are in [design systems: asset groups](design-systems.md#asset-groups-and-the-cover-phase-4).
+- A media file goes in `assets/media/`. Without a group it shows in **Other**; with one it is added at the end of that
+  group in the same compare-and-swap write as any other entry. A group that is gone is refused before anything is written.
+- Video and PDF are sent **staged on disk** (`POST /uploads` with `purpose: "media"`, PR 4's disk staging): the service
+  checks the name and size first, then the file's head (never the whole 32 MB in memory), hashes it in pieces and moves
+  it into place with a no-replace move. At most 2 media uploads are open at once ("Other files are still uploading.").
+  A staged upload is only taken as media, and its file never outlives the call.
+- Media files are not copied into designs: a design's `system/` copy carries tokens, fonts and logos as before.
+- To clear a file out, use **Files** on the system page: it moves files to the trash with Undo and takes the file's own
+  `system.json` entries with it ([design systems: files](design-systems.md#files-phase-4)).
+
 ## Not yet
 A design system kept in a project repo will refuse brand files (the agent adds them in the repo);
 until that part is built such a system answers "not built yet" and nothing is written.
 
 ## Where it lives
-`src/service/uploads.ts` (base64 uploads), `src/service/systems/assets.ts` (checks, names, writes,
-system.json), `src/service/systems/scan-folder.ts` (the folder rules), `src/service/routes/system-assets.ts`.
+`src/service/uploads.ts` (base64 uploads), `src/service/staged-uploads.ts` (disk staging, `purpose: "media"`),
+`src/service/systems/assets.ts` (checks, names, writes, system.json, filing in a group),
+`src/service/systems/scan-folder.ts` (the folder rules), `src/service/routes/system-assets.ts`. Tests:
+`test/service/systems/asset-groups-routes.test.ts` (hostile files and names, oversize, links, a repo home).
 Tests: `test/service/core/uploads-binary.test.ts`, `test/service/systems/assets.test.ts`,
 `test/service/systems/assets-routes.test.ts`.

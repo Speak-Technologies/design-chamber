@@ -53,7 +53,7 @@ jobs:
           tree="$RUNNER_TEMP/release-tree"
           mkdir -p "$tree"
           # Same list as INCLUDE in scripts/pack.mjs (test/package-tree.test.ts keeps them equal).
-          for item in package.json dist rules LICENSE README.md; do
+          for item in package.json dist rules LICENSE THIRD-PARTY.md README.md; do
             cp -R "$item" "$tree/"
           done
           ls -A "$tree"
@@ -95,4 +95,4 @@ jobs:
           gh release create "$TAG" "design-chamber-$VERSION.zip" \
             --title "Design Chamber $VERSION" \
             --generate-notes \
-            --notes "Install: Settings → Extensions → Add from Git, then paste https://github.com/${GITHUB_REPOSITORY}#release (or #release-v$VERSION to stay on this version). Needs OpenChamber 2.7.0 or later."
+            --notes "Install: Settings → Extensions → Add from Git, then paste https://github.com/${GITHUB_REPOSITORY}#release (or #release-v$VERSION to stay on this version). Needs OpenChamber 2.8.0 or later."

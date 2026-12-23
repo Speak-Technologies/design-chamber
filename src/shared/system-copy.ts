@@ -2,6 +2,8 @@
 // the COPY.json reader, the overrides and own tokens of a design, drift, and what the design shows.
 // Pure and Node-free: the service routes, the list, the checks and the UI decide the same way.
 
+import type { DesignToken } from './api.ts';
+import { checkValue } from './css-safe.ts';
 import { isIsoDate } from './design-json.ts';
 import { SHA256_PATTERN, SYSTEM_ID_PATTERN, SYSTEM_NAME_MAX, VERSION_ID_PATTERN } from './limits.ts';
 import { isDarkContext, isLightContext } from './token-edit.ts';
@@ -88,6 +90,51 @@ export const tokenValues = (css: string | null): Map<string, ModeValues> => {
 };
 
 const shown = (values: ModeValues): string => values.light ?? values.dark ?? '';
+
+/** A design's own tokens.css read for the Properties panel: at most this many bytes (a bigger file gives no tokens). */
+export const DESIGN_TOKENS_FILE_MAX = 256 * 1024;
+/** Tokens one design offers the panel. */
+export const DESIGN_TOKENS_MAX = 200;
+/** Characters of one token value; a longer one is left out (never cut: a cut value is another value). */
+export const DESIGN_TOKEN_VALUE_MAX = 200;
+/** A custom property name that is safe inside `var()`. */
+export const DESIGN_TOKEN_NAME = /^--[A-Za-z0-9_-]{1,64}$/;
+
+/** `:root` or `html` on its own, outside every at-rule: the scope a token applies to the whole page in. */
+const isPageScope = (declaration: Declaration): boolean => {
+  const { context } = declaration;
+  if (context.kind === 'root') return true;
+  if ((context.atRules ?? []).length > 0) return false;
+  const selectors = context.selectors ?? [];
+  const only = selectors[0];
+  return selectors.length === 1 && only !== undefined && (only.toLowerCase() === ':root' || only.toLowerCase() === 'html');
+};
+
+/**
+ * The custom properties a design's own tokens.css sets for the whole page (WP-C5a): declarations in a
+ * plain `:root` or `html` rule only (one inside `@media`, `@supports`, a theme class or any other selector
+ * is left out), the last value of a name winning in the place it was first set. A name must match
+ * `DESIGN_TOKEN_NAME`; a value must be complete (no comment inside, nothing left open) and pass the hand
+ * styling value check (`checkValue`: no `url()` outside the design, no `;`, `{`, `}`, `<`, escapes or script
+ * words), else that one is left out. At most `DESIGN_TOKENS_MAX`. Never throws.
+ */
+export const designTokensOf = (css: string | null): DesignToken[] => {
+  if (css === null || css.length > DESIGN_TOKENS_FILE_MAX) return [];
+  const values = new Map<string, { value: string | null; important: boolean }>();
+  for (const declaration of scanTokens(css)) {
+    if (!isPageScope(declaration) || !DESIGN_TOKEN_NAME.test(declaration.name)) continue;
+    const before = values.get(declaration.name);
+    // As in the browser: a later value wins unless the earlier one is `!important` and it is not.
+    if (before === undefined ? values.size >= DESIGN_TOKENS_MAX : before.important && !declaration.important) continue;
+    const value = valueOf(css, declaration);
+    const ok = !declaration.broken && !declaration.comment && value.length <= DESIGN_TOKEN_VALUE_MAX && checkValue(value).ok;
+    // A winning value that fails the check still replaces the earlier one: the name is then left out.
+    values.set(declaration.name, { value: ok ? value : null, important: declaration.important });
+  }
+  const out: DesignToken[] = [];
+  for (const [name, entry] of values) if (entry.value !== null) out.push({ name, value: entry.value });
+  return out;
+};
 
 export type TokenOverride = { name: string; value: string; systemValue: string };
 

@@ -34,6 +34,32 @@ export const createSelfWrites = (): SelfWrites => {
     }
   };
 
+  const matches = async (entry: Entry, rel: string, dir: string): Promise<boolean> => {
+    // `dir` is the design's contained folder and `rel` a design-relative path the service
+    // itself wrote or the watcher derived under it — never request input.
+    const file = path.join(dir, rel);
+    if (entry.sha256 === null) {
+      // Removed or moved away: the echo is the file being absent.
+      return stat(file).then(
+        () => false,
+        (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT',
+      );
+    }
+    let info;
+    try {
+      info = await stat(file);
+    } catch {
+      return false;
+    }
+    // A different size is not an echo: no read needed.
+    if (entry.size !== null && info.size !== entry.size) return false;
+    try {
+      return sha256Of(await readFile(file)) === entry.sha256;
+    } catch {
+      return false;
+    }
+  };
+
   return {
     record(slug, rel, sha256, size) {
       // No edit writes a file over the source cap, so such a file is never the service's echo.
@@ -42,30 +68,14 @@ export const createSelfWrites = (): SelfWrites => {
     },
 
     async isEcho(slug, rel, dir) {
-      const entry = entries.get(keyOf(slug, rel));
-      if (entry === undefined) return false;
-      // `dir` is the design's contained folder and `rel` a design-relative path the service
-      // itself wrote or the watcher derived under it — never request input.
-      const file = path.join(dir, rel);
-      if (entry.sha256 === null) {
-        // Removed or moved away: the echo is the file being absent.
-        return stat(file).then(
-          () => false,
-          (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT',
-        );
-      }
-      let info;
-      try {
-        info = await stat(file);
-      } catch {
-        return false;
-      }
-      // A different size is not an echo: no read needed.
-      if (entry.size !== null && info.size !== entry.size) return false;
-      try {
-        return sha256Of(await readFile(file)) === entry.sha256;
-      } catch {
-        return false;
+      const key = keyOf(slug, rel);
+      for (;;) {
+        const entry = entries.get(key);
+        if (entry === undefined) return false;
+        const echo = await matches(entry, rel, dir);
+        // Another write was recorded while this one was read: the bytes may be from before it, and a "no" makes the
+        // watcher forget the entry. So the new one is judged. Ends with the writes.
+        if (echo || entries.get(key) === entry) return echo;
       }
     },
 

@@ -1,0 +1,234 @@
+/* Item links on a whiteboard (WP-W5): the chip each linked item wears at its top right corner, and the Link dialog.
+   Chips sit in the board view's DOM layer and are placed from the camera at runtime (transform); the layer covers the
+   board, so only the chips take a pointer. Colours and sizes come from the host tokens and the spacing scale; a touch
+   screen gets 44 px chips; forced colours and reduced motion are kept. */
+
+.dc-wb-dom-layer > .dc-wb-link-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.dc-wb-link-layer[hidden] {
+  display: none;
+}
+/* Carries the camera's offset; the chips inside are placed in board units times the zoom. */
+.dc-wb-link-track {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+/* ---- the chip ---- */
+.dc-wb-link-chip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  /* Right edge on the item's corner, hung just above its top edge so the corner handle stays reachable. */
+  translate: -100% calc(-100% - var(--dc-s1));
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  box-sizing: border-box;
+  height: 22px;
+  max-width: 156px;
+  padding: 0 var(--dc-s2) 0 var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: 999px;
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  will-change: transform;
+  transition: background-color 120ms ease-out;
+}
+.dc-wb-link-chip:hover {
+  background: var(--oc-muted-surface);
+}
+.dc-wb-link-chip:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-link-chip-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--oc-primary-text);
+}
+.dc-wb-link-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A narrow item: the icon only. */
+.dc-wb-link-chip[data-compact='true'] {
+  padding: 0 var(--dc-s1);
+}
+.dc-wb-link-chip[data-compact='true'] .dc-wb-link-chip-text {
+  display: none;
+}
+/* A link whose target is gone says so in words ("Removed") and in the line, not by colour alone. */
+.dc-wb-link-chip[data-state='broken'] {
+  border-style: dashed;
+  border-color: var(--oc-warning);
+}
+.dc-wb-link-chip[data-state='broken'] .dc-wb-link-chip-icon {
+  color: var(--oc-warning);
+}
+
+[data-dc-pointer='coarse'] .dc-wb-link-chip {
+  min-width: var(--dc-touch);
+  height: var(--dc-touch);
+  justify-content: center;
+  padding: 0 var(--dc-s3);
+}
+
+/* ---- the dialog ---- */
+.dc-wb-link {
+  display: grid;
+  gap: var(--dc-s2);
+  min-width: min(300px, 80vw);
+}
+.dc-wb-link-current {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.dc-wb-link-current[data-state='broken'] {
+  color: var(--dc-warning-text);
+}
+.dc-wb-link-field {
+  display: grid;
+  gap: var(--dc-s1);
+}
+.dc-wb-link-label {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-wb-link-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.dc-wb-link-input[aria-invalid='true'] {
+  border-color: var(--oc-destructive, var(--oc-warning));
+}
+.dc-wb-link-error {
+  margin: 0;
+  color: var(--dc-warning-text);
+  font-size: 0.75rem;
+}
+.dc-wb-link-hint {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-wb-link-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dc-wb-link-list {
+  display: grid;
+  gap: 1px;
+  max-height: 224px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.dc-wb-link-list[hidden] {
+  display: none;
+}
+.dc-wb-link-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  min-height: 36px;
+  padding: var(--dc-s1) var(--dc-s2);
+  border-radius: var(--dc-r);
+  cursor: pointer;
+}
+.dc-wb-link-row[data-active='true'] {
+  background: var(--oc-muted-surface);
+  box-shadow: inset 2px 0 0 var(--oc-primary);
+}
+.dc-wb-link-row[data-current='true'] .dc-wb-link-row-label::after {
+  content: ' (current)';
+  color: var(--oc-muted);
+  font-weight: 400;
+}
+.dc-wb-link-row-icon {
+  display: inline-grid;
+  flex: none;
+  color: var(--oc-muted);
+}
+.dc-wb-link-row-text {
+  display: grid;
+  min-width: 0;
+}
+.dc-wb-link-row-label {
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wb-link-row-where {
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-pop-foot .dc-wb-link-remove {
+  margin-inline-end: auto;
+}
+
+[data-dc-pointer='coarse'] .dc-wb-link-row {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-link-input {
+  min-height: var(--dc-touch);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-link-chip {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dc-wb-link-chip {
+    border-color: ButtonText;
+    background: Canvas;
+    color: ButtonText;
+    forced-color-adjust: none;
+  }
+  .dc-wb-link-chip-icon {
+    color: ButtonText;
+  }
+  .dc-wb-link-chip[data-state='broken'] {
+    border-style: dashed;
+  }
+  .dc-wb-link-chip:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+  .dc-wb-link-row[data-active='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+    box-shadow: none;
+  }
+}

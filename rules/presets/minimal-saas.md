@@ -3,7 +3,7 @@
 
 **Mood:** calm, precise, trustworthy. Neutral canvas, one distinct accent, razor-thin structure.
 
-**Type:** one tight grotesque family for display and body — Geist or "Instrument Sans" (fallback system-ui, "Segoe UI"); mono for code (Geist Mono, ui-monospace). Scale ×1.2, display weight 600 with −0.02em tracking; body 15–16px.
+**Type:** one tight grotesque family for display and body: Geist or "Instrument Sans" (fallback system-ui, "Segoe UI"); mono for code (Geist Mono, ui-monospace). Scale ×1.2, display weight 600 with −0.02em tracking; body 15–16px.
 
 ```css
 :root {
@@ -20,7 +20,7 @@
 }
 ```
 
-**Motifs:** 1px borders instead of fills, product UI fragments as the hero, a left-aligned headline with a real sub-line, dense-but-calm feature lists, keyboard-shortcut chips, hover lift ≤2px.
+**Motifs:** 1px borders instead of fills, product UI fragments as the hero, a left-aligned headline with a real sub-line, dense-but-calm feature lists, keyboard-shortcut chips, links and buttons that only change colour or border on hover.
 
 **Do:** 4/8px rhythm; single accent on primary action and links only; real UI as proof; generous section spacing.
 **Don't:** purple/indigo accent, gradient hero, three-equal-card feature row by default, heavy shadows, emoji icons.

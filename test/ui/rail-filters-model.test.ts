@@ -108,11 +108,26 @@ test('sort and view change the order and the look, so they never switch the dot 
   assert.equal(railFilterState({ system: { kind: 'none' }, sort: 'created', view: 'titles', systems }).changed, 3);
 });
 
-test('the reset target is the rail as it looked before Filters existed', () => {
-  assert.deepEqual(RAIL_FILTER_DEFAULTS, { system: { kind: 'all' }, sort: 'updated', view: 'list' });
+test('a narrowed Show lights the dot, has its own chip with a way back, and counts as a change', () => {
+  const folder = railFilterState({ ...RAIL_FILTER_DEFAULTS, systems, scope: { kind: 'folder', label: 'Folder · Q4 launch' } });
+  assert.equal(folder.filtering, true);
+  assert.equal(folder.changed, 1);
+  assert.equal(folder.buttonLabel, 'Filters, on. Showing designs in the Q4 launch folder');
+  assert.deepEqual(folder.scopeChip, { label: 'Folder · Q4 launch', removeLabel: 'Show all designs, not only Q4 launch' });
+  // The type and system chip stays its own: a scope alone never puts it up.
+  assert.equal(folder.chip, null);
+  const project = railFilterState({ ...RAIL_FILTER_DEFAULTS, system: { kind: 'system', id: 'tidepool' }, systems, scope: { kind: 'project', label: 'shop' } });
+  assert.equal(project.summary, 'Showing designs that use Tidepool in shop');
+  assert.equal(project.changed, 2);
+  assert.equal(railFilterState({ ...RAIL_FILTER_DEFAULTS, systems, scope: { kind: 'no-project', label: 'No project' } }).summary, 'Showing designs with no project');
+  assert.equal(railFilterState({ ...RAIL_FILTER_DEFAULTS, systems, scope: null }).scopeChip, null);
 });
 
-test('the system filter works on the rail: designs only, no system rows, counts of designs', () => {
+test('the reset target is the rail as it looked before Filters existed', () => {
+  assert.deepEqual(RAIL_FILTER_DEFAULTS, { type: 'all', system: { kind: 'all' }, sort: 'updated', view: 'list' });
+});
+
+test('the system filter works on a phone: designs only, no system rows, counts of designs', () => {
   const designs = [
     design({ slug: 'a', ...withSystem('tidepool') }),
     design({ slug: 'b', ...withSystem('harbor') }),
@@ -121,7 +136,7 @@ test('the system filter works on the rail: designs only, no system rows, counts 
   ];
   const summaries = [{ id: 'tidepool', name: 'Tidepool', created: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z' }] as unknown as SystemSummary[];
   const run = (system: SystemFilter) =>
-    libraryItems({ designs, systems: summaries, scope: ALL_SCOPE, folders: [], designsRoot: '', filters: { query: '', tab: 'all', system }, sort: 'title', surface: 'rail' });
+    libraryItems({ designs, systems: summaries, scope: ALL_SCOPE, folders: [], designsRoot: '', filters: { query: '', tab: 'all', system }, sort: 'title', surface: 'phone' });
   const slugs = (system: SystemFilter): string[] => run(system).items.flatMap((item) => (item.kind === 'design' ? [item.design.slug] : []));
 
   assert.deepEqual(slugs(ALL_SYSTEMS), ['a', 'b', 'c', 'd']);
@@ -227,7 +242,7 @@ test('KI-31: only a ready list can say a remembered system is gone; a failed ref
   assert.equal(systemsForFilter({ status: 'loading', systems: list }).canResolve, false);
 });
 
-test('the rail has no Systems tab: its stored tab reads All, Canvases or Pages, anything else All', () => {
-  for (const tab of ['all', 'canvas', 'page'] as const) assert.equal(railTabFromStored(tab), tab);
-  for (const junk of ['system', 'bogus', undefined, null, 3]) assert.equal(railTabFromStored(junk), 'all');
+test('the rail’s stored tab reads All, Canvases, Pages or Design systems, anything else All', () => {
+  for (const tab of ['all', 'canvas', 'page', 'system'] as const) assert.equal(railTabFromStored(tab), tab);
+  for (const junk of ['bogus', undefined, null, 3]) assert.equal(railTabFromStored(junk), 'all');
 });

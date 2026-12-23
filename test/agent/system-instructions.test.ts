@@ -34,6 +34,7 @@ import {
 } from '../../src/shared/agent/system-rules.ts';
 import { CHIP_TEXT_HARD_MAX, HOST_TEXT_MAX, SYSTEM_NAME_MAX } from '../../src/shared/limits.ts';
 import { baseContext } from './helpers.ts';
+import { assertHostAcceptsChip } from '../helpers/host-accepts-chip.ts';
 
 const FILES = { designRules: '# Design rules\n\nRule text.\n', questions: '# Questions\n\nAsk text.\n' };
 const PRESET = { id: 'editorial', name: 'Editorial', text: '# Editorial preset\n' };
@@ -237,6 +238,10 @@ describe('system prompts (§8.5, §8.10)', () => {
     // Issue #54: an https link OpenChamber 2.10 and newer take, never a file: URL.
     assert.match(chip.url, /^https:\/\/design-chamber\.invalid\/system\/acme#dc-created=[0-9a-z]+$/);
     assert.deepEqual(chip.data, { system: 'acme' });
+    assertHostAcceptsChip(chip, 'a system chip');
+    const unmarked = buildSystemChip(SYSTEM, { created: 'not a time' });
+    assert.equal(unmarked.url, 'https://design-chamber.invalid/system/acme', 'no marker for a time that does not parse, still a link the host takes');
+    assertHostAcceptsChip(unmarked, 'a system chip without a marker');
     assert.ok(chip.text.includes(SYSTEM_INJECTION_SENTENCE));
     assert.ok(buildSystemChipText(REPO_SYSTEM).includes(SYSTEM_INJECTION_REPO_TAIL));
   });

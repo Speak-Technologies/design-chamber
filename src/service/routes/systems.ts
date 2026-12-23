@@ -7,13 +7,18 @@
 // and the committed page's state (T14); the Embed fonts switch regenerates the staged page.
 
 import type {
+  CodeChangedResponse,
   CreateSystemBody,
   CreateSystemResponse,
   DeleteSystemResponse,
   LivingPageResponse,
   PatchSystemBody,
   PatchSystemResponse,
+  ReviewUpdatesResponse,
+  ReviewUpdatesUndoResponse,
+  ReviewUpdatesView,
   RouteKey,
+  SystemFilesView,
   SystemListResponse,
 } from '../../shared/api.ts';
 import { PRESET_ID_PATTERN, SCAN_ID_PATTERN, SESSION_ID_MAX, SYSTEMS_MAX } from '../../shared/limits.ts';
@@ -21,8 +26,11 @@ import { isSystemSection, SYSTEM_REVIEW_NOTE_MAX } from '../../shared/system-jso
 import type { ReviewState, SystemDetail } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
+import { codeChanged } from '../systems/drift.ts';
+import { listSystemFiles, systemFilesDepsOf } from '../systems/files.ts';
 import { buildSystemSeed } from '../systems/extract.ts';
 import { livingPageState, regenerateLivingPage } from '../systems/living-page.ts';
+import { ensureReviewUpdates, parseReviewUpdatesBody, parseReviewUpdatesUndoBody } from '../systems/review-updates.ts';
 import { ensureSystemStore } from '../systems/store.ts';
 
 /** Characters of a description a new system is made from (§3.1). */
@@ -115,6 +123,9 @@ export const validatePatchSystem = (body: unknown): PatchSystemBody => {
  * - 'PATCH /systems/:id'
  * - 'DELETE /systems/:id'
  * - 'GET /systems/:id/living-page'
+ * - 'GET /systems/:id/review-updates', 'POST /systems/:id/review-updates', 'POST /systems/:id/review-updates/undo'
+ * - 'GET /systems/:id/files' (§L S2)
+ * - 'GET /systems/:id/code-changed' (§L A6)
  *
  * The store is reached on the first request, never at registration.
  */
@@ -147,4 +158,21 @@ export function registerSystemsRoutes(router: Router, ctx: ServiceContext): void
   router.on('DELETE /systems/:id', async ({ params }): Promise<DeleteSystemResponse> => ensureSystemStore(ctx).trash(params.id));
 
   router.on('GET /systems/:id/living-page', async ({ params }): Promise<LivingPageResponse> => livingPageState(ctx, params.id));
+
+  // Review updates (library and canvas §L A5, §E rows 3 to 5): the list, the batch and its Undo. Bodies carry
+  // slugs and a batch id only; every design is reached through the store (`resolveInside`).
+  router.on('GET /systems/:id/review-updates', async ({ params }): Promise<ReviewUpdatesView> => ensureReviewUpdates(ctx).plan(params.id));
+  router.on('POST /systems/:id/review-updates', async ({ params, body }): Promise<ReviewUpdatesResponse> =>
+    ensureReviewUpdates(ctx).apply(params.id, parseReviewUpdatesBody(body)),
+  );
+  router.on('POST /systems/:id/review-updates/undo', async ({ params, body }): Promise<ReviewUpdatesUndoResponse> =>
+    ensureReviewUpdates(ctx).undo(params.id, parseReviewUpdatesUndoBody(body)),
+  );
+
+  // Files (library and canvas §L S2, §E row 6): names, sizes, kinds and uses of the files in assets/ and sources/;
+  // no content. Moving files to the trash is the `files-trash` system edit (POST /systems/:id/edits).
+  router.on('GET /systems/:id/files', async ({ params }): Promise<SystemFilesView> => listSystemFiles(systemFilesDepsOf(ctx), params.id));
+
+  // Code changed (§L A6, §E row 7): a read-only compare of the files the system's values came from; never re-syncs.
+  router.on('GET /systems/:id/code-changed', async ({ params }): Promise<CodeChangedResponse> => codeChanged(ctx, params.id));
 }

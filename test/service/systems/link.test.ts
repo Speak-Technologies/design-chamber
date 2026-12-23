@@ -34,6 +34,7 @@ import {
 import { createSystemStore, type SystemStore } from '../../../src/service/systems/store.ts';
 import { createVersionsService, type VersionsService } from '../../../src/service/versions.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 
 const sha = (text: string | Buffer): string => createHash('sha256').update(text).digest('hex');
@@ -348,7 +349,7 @@ describe('staging, swap and recovery', () => {
     const design = rig.tmp.at(rig.slug);
     // The state a crash between the two renames leaves: the staged copy complete, the old one aside.
     await cp(path.join(design, 'system'), path.join(design, '.chamber', 'system-incoming-aaaa'), { recursive: true });
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-aaaa'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-aaaa')));
     await recoverCopy(design);
     assert.equal(await rig.tmp.read(`${rig.slug}/system/COPY.json`), record);
     assert.deepEqual((await readdir(path.join(design, '.chamber'))).filter((name) => name.startsWith('system-')), []);
@@ -360,7 +361,7 @@ describe('staging, swap and recovery', () => {
     const design = rig.tmp.at(rig.slug);
     await mkdir(path.join(design, '.chamber', 'system-incoming-bbbb', 'fonts'), { recursive: true });
     await rig.tmp.write(`${rig.slug}/.chamber/system-incoming-bbbb/tokens.css`, 'half');
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-bbbb'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-bbbb')));
     await recoverCopy(design);
     assert.equal(await rig.tmp.read(`${rig.slug}/system/COPY.json`), record);
     assert.deepEqual((await readdir(path.join(design, '.chamber'))).filter((name) => name.startsWith('system-')), []);
@@ -370,7 +371,7 @@ describe('staging, swap and recovery', () => {
     const rig = await setup(t);
     await makeCopy(rig);
     const design = rig.tmp.at(rig.slug);
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-incoming-cccc'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-incoming-cccc')));
     await rm(path.join(design, '.chamber', 'system-incoming-cccc', 'fonts.css'));
     await recoverCopy(design);
     assert.equal(await lstat(path.join(design, 'system')).catch(() => null), null, 'neither copy is complete, so none is published');
@@ -419,7 +420,7 @@ describe('staging, swap and recovery', () => {
     const rig = await setup(t);
     await makeCopy(rig);
     const design = rig.tmp.at(rig.slug);
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-removed-ffff'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-removed-ffff')));
     await rig.link.recoverAll();
     assert.equal(await lstat(path.join(design, 'system')).catch(() => null), null);
     assert.deepEqual((await readdir(path.join(design, '.chamber'))).filter((name) => name.startsWith('system-')), []);
@@ -431,7 +432,7 @@ describe('staging, swap and recovery', () => {
     const design = rig.tmp.at(rig.slug);
     await cp(path.join(design, 'system'), path.join(design, '.chamber', 'system-removed-1111'), { recursive: true });
     await rig.tmp.write(`${rig.slug}/.chamber/system-removed-1111/COPY.json`, '{"stale":true}');
-    await rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-2222'));
+    await retryHeld(() => rename(path.join(design, 'system'), path.join(design, '.chamber', 'system-replaced-2222')));
     await recoverCopy(design);
     assert.equal(await rig.tmp.read(`${rig.slug}/system/COPY.json`), record);
     assert.deepEqual((await readdir(path.join(design, '.chamber'))).filter((name) => name.startsWith('system-')), []);
@@ -555,5 +556,44 @@ describe('the agent recorded choice (§5.5)', () => {
     await reconciler.reconcile(rig.slug);
     assert.equal(await lstat(rig.tmp.at(`${rig.slug}/system`)).catch(() => null), null);
     assert.equal((await rig.ctx.store.get(rig.slug)).state.systemChoiceSeen, undefined);
+  });
+});
+
+describe('the design own tokens for the Properties panel (Phase 4 WP-C5a)', () => {
+  test('unlinked and linked, the view carries the design tokens.css custom properties, :root and html only', async (t) => {
+    const rig = await setup(t);
+    await rig.tmp.write(`${rig.slug}/tokens.css`, ':root {\n  --brand-500: tomato;\n  --own-gap: 3px;\n  --remote: url(https://evil.example/a.png);\n}\n@media (prefers-color-scheme: dark) { :root { --brand-500: black; } }\n');
+    const before = await rig.link.view(rig.slug);
+    assert.notEqual(before.status.state, 'linked');
+    assert.deepEqual(before.tokens, [{ name: '--brand-500', value: 'tomato' }, { name: '--own-gap', value: '3px' }]);
+    await rig.link.link(rig.slug, { to: rig.id, by: 'user', stamp: await rig.stamp(), reason: 'system-change' });
+    const after = await rig.link.view(rig.slug);
+    assert.equal(after.status.state, 'linked');
+    assert.deepEqual(after.tokens, before.tokens);
+  });
+
+  test('no tokens.css, a linked tokens.css, a file over 256 KB or one that is not UTF-8: no tokens and nothing about the file', async (t) => {
+    const rig = await setup(t);
+    await rm(rig.tmp.at(`${rig.slug}/tokens.css`));
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, []);
+
+    const outside = await useTmpRoot(t);
+    await outside.write('secret.css', ':root { --secret: 1px; }');
+    await symlink(path.join(outside.root, 'secret.css'), rig.tmp.at(`${rig.slug}/tokens.css`), 'file');
+    const linked = await rig.link.view(rig.slug);
+    assert.deepEqual(linked.tokens, []);
+    assert.equal(JSON.stringify(linked).includes(outside.root), false, 'the link target is never named');
+    assert.equal(JSON.stringify(linked).includes('--secret'), false);
+    await rm(rig.tmp.at(`${rig.slug}/tokens.css`));
+
+    await rig.tmp.write(`${rig.slug}/tokens.css`, `:root { --a: 1px; }\n/*${'x'.repeat(256 * 1024)}*/\n`);
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, []);
+    // Over the cap in bytes but not in characters: the service measures bytes.
+    await rig.tmp.write(`${rig.slug}/tokens.css`, `:root { --a: 1px; }\n/*${'é'.repeat(140 * 1024)}*/\n`);
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, []);
+    await rig.tmp.write(`${rig.slug}/tokens.css`, Buffer.concat([Buffer.from(':root { --a: 1px; --b: '), Buffer.from([0xff, 0xfe]), Buffer.from('; }')]));
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, []);
+    await rig.tmp.write(`${rig.slug}/tokens.css`, `:root { --a: 1px; }\n/*${'x'.repeat(256 * 1024 - 40)}*/\n`);
+    assert.deepEqual((await rig.link.view(rig.slug)).tokens, [{ name: '--a', value: '1px' }], 'just under the cap is read');
   });
 });

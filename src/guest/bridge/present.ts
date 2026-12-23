@@ -60,7 +60,7 @@ const isBridgeKey = (key: string, set: readonly BridgeKey[]): key is BridgeKey =
  * - present with `sequence` forwards every bridge key and prevents the frame's default (arrows and
  *   Space would scroll it), unless Ctrl, Cmd or Alt is held: those combinations stay the browser's
  *   and the system's, and are forwarded for the page to ignore or use;
- * - present with `scroll` (a page design) forwards only Esc and H, so Space, Page Up/Down, Home and
+ * - present with `scroll` (a page design) forwards only Esc, H and L, so Space, Page Up/Down, Home and
  *   End scroll the page natively;
  * - Enter on a link or button of the design keeps its default, so a keyboard presenter can follow a
  *   prototype's link or press its button. It is still forwarded (the stage ignores Enter with no

@@ -27,7 +27,7 @@ import {
 
 import { extractHtml } from '../shared/agent/html-extract.ts';
 import { clip, oneLine } from '../shared/agent/context.ts';
-import type { AskElement, ChipFiling, FromFileResponse, MembershipResult, OpenIntent, PromptBody, PromptResponse, SystemOpenTarget } from '../shared/api.ts';
+import type { AskElement, BoardAskTarget, ChipBody, ChipFiling, FromFileResponse, MembershipResult, OpenIntent, PromptBody, PromptResponse, PutOutboxBody, SystemOpenTarget } from '../shared/api.ts';
 import { stripDisplayControls } from '../shared/display-text.ts';
 import type { AnchorState, BuildChipData, Chip, DesignChip, DesignKind, Outbox } from '../shared/types.ts';
 import { CHIP_PROVIDER_ID } from '../shared/types.ts';
@@ -52,7 +52,11 @@ export const MESSAGES = {
   startFailed: "Couldn't start a chat for this design. It is in your Designs list; try Continue in chat.",
   sendFailed: "The revision didn't reach the chat. Your comments are still open; try again.",
   nothingToSend: 'There are no open comments to send.',
-  unknownCommand: 'Design Chamber knows /design, /page and /design-system only.',
+  openingChat: "Opening the linked chat to send your message. If it doesn't show up there, open Design Chamber in that chat and it goes out.",
+  notDelivered: "Your message from Design Chamber didn't reach this chat. Copy it and send it yourself.",
+  replacedWaiting: 'An earlier message from Design Chamber was still waiting to be sent, and your new one took its place. Copy the earlier one if you still need it.',
+  waitedLong: 'This message from Design Chamber waited more than 10 minutes, so it is in the composer for you to check and send.',
+  unknownCommand: 'Design Chamber knows /design, /page, /board, /data and /design-system only.',
   noSessionSelected: 'Open a chat first, then try again.',
   markFailed: 'Sent, but the comments could not be marked as sent. Resolve them by hand so they are not sent again.',
   savedPage: (title: string) => `Saved as page “${title}”.`,
@@ -112,29 +116,35 @@ export const toAttachRequest = (chip: DesignChip | Chip<BuildChipData>): AttachI
 // ---- §10.5 reconciliation, pure ----
 
 export type DesignLink = { slug: string; sessionId: string | null };
+export type LinkedDesign = DesignLink & { projectDirectory: string | null };
 
 /**
  * Links to repair from one sessions snapshot: for each design whose chip (`design:<slug>`) is
  * on sessions of this project — when the design has no session, or its session is not in the
  * (ready) snapshot — link it to the newest such session by `updatedAt`.
+ *
+ * The snapshot holds one project's chats only, so a linked chat missing from it may be alive in
+ * another project. A link is therefore replaced only by a chat in the design's own folder: a chip
+ * left behind on another project's chat never takes a design over (issue #69).
  */
-export const planReconciliation = (snapshot: GuestSessionsSnapshot, designs: readonly DesignLink[]): DesignLink[] => {
+export const planReconciliation = (snapshot: GuestSessionsSnapshot, designs: readonly LinkedDesign[]): DesignLink[] => {
   if (snapshot.state !== 'ready') return [];
   const known = new Set(snapshot.sessions.map((session) => session.id));
-  const newest = new Map<string, { id: string; updatedAt: number }>();
+  const newest = new Map<string, { id: string; updatedAt: number; directory: string }>();
   for (const session of snapshot.sessions) {
     for (const item of session.items) {
       if (!item.id.startsWith(CHIP_ID_PREFIX)) continue;
       const slug = item.id.slice(CHIP_ID_PREFIX.length);
       const best = newest.get(slug);
-      if (!best || session.updatedAt > best.updatedAt) newest.set(slug, { id: session.id, updatedAt: session.updatedAt });
+      if (!best || session.updatedAt > best.updatedAt) newest.set(slug, { id: session.id, updatedAt: session.updatedAt, directory: session.directory });
     }
   }
   const patches: DesignLink[] = [];
   for (const design of designs) {
     const best = newest.get(design.slug);
     if (!best || best.id === design.sessionId) continue;
-    if (design.sessionId === null || !known.has(design.sessionId)) patches.push({ slug: design.slug, sessionId: best.id });
+    const gone = design.sessionId !== null && !known.has(design.sessionId) && design.projectDirectory !== null && sameDirectory(best.directory, design.projectDirectory);
+    if (design.sessionId === null || gone) patches.push({ slug: design.slug, sessionId: best.id });
   }
   return patches;
 };
@@ -154,7 +164,8 @@ export const finishedTurns = (previous: ReadonlyMap<string, string>, snapshot: G
 // ---- Results ----
 
 export type NewDesignInput = {
-  kind: DesignKind;
+  /** A design kind, or `whiteboard` (the service makes the board, then the chip with the `/board` text). */
+  kind: DesignKind | 'whiteboard';
   brief: string;
   preset?: string | null;
   /** The New dialog's design-system choice: a system id, `none` or `ask` (Phase 2.5 §3.2). Absent: the service decides from the settings. */
@@ -166,6 +177,9 @@ export type NewDesignInput = {
 };
 /** `filing` is present only when filing was asked: one result per target; a failure never stops the design. */
 export type NewDesignResult = { slug: string; sessionId: string | null; filing?: { results: MembershipResult[] } };
+
+/** Something else (Phase 4 AD-L4): a brief and no type. The service makes no folder; the agent picks the type and writes it. */
+export type NewAnyTypeInput = { brief: string; destination: 'new-chat' | 'current-chat' };
 
 export type ContinueResult = { outcome: 'opened' | 'new-session'; sessionId: string };
 
@@ -193,7 +207,13 @@ export type SendCommentsOutcome = 'sent' | 'composed' | 'outbox' | 'new-session'
 export type SendCommentsResult = { outcome: SendCommentsOutcome; sessionId: string | null; commentIds: string[]; omitted: string[]; markFailed?: true };
 
 /** What the ask bar sends: the user's words and, when one is attached, the element they are about. */
-export type AskInput = { text: string; element?: AskElement | null };
+/**
+ * `board`: what the ask is about on a whiteboard (its page and selected ids, or the area on show). `link`: the item's
+ * chat link when the caller already has it (an item of a new type has no `GET /designs/:slug` to read it from).
+ */
+export type AskInput = { text: string; element?: AskElement | null; board?: BoardAskTarget | null; /** The ids of the picked drawings on a canvas. */ drawings?: readonly string[]; link?: ItemLink };
+/** An item's linked chat and project, as the library summary carries them. */
+export type ItemLink = { sessionId: string | null; projectDirectory: string | null };
 /** As `SendCommentsOutcome`, minus `nothing`: an ask always has something to send. */
 export type AskOutcome = 'sent' | 'composed' | 'outbox' | 'new-session';
 export type AskResult = { outcome: AskOutcome; sessionId: string | null };
@@ -316,14 +336,18 @@ export type Flows = {
   /** Background frame: `/design <brief>` and `/page <brief>` → our chip. */
   resolveSlashCommand(request: ResolveRequest): Promise<AttachIssueRequest>;
   newDesign(input: NewDesignInput): Promise<NewDesignResult>;
+  /** Something else: `POST /chip` with `anyType`, then the same chat delivery as `newDesign`. Nothing to link until the agent's folder appears. */
+  newAnyType(input: NewAnyTypeInput): Promise<{ sessionId: string | null }>;
   /** Build with the agent… on the systems list: a build ticket, then the chip to the current or a new chat. */
   buildSystem(input: BuildSystemInput): Promise<BuildSystemResult>;
-  continueInChat(slug: string): Promise<ContinueResult>;
+  /** `link`: as `AskInput.link`, for an item with no `GET /designs/:slug`. */
+  continueInChat(slug: string, link?: ItemLink): Promise<ContinueResult>;
   /**
    * One revision request with the given (default: all open) comments. `anchorStates` comes from
    * the artboards' pin trackers (`anchorStatesOf`) so the prompt flags moved or missing elements.
+   * `link`: as `AskInput.link`, when the caller has it (a whiteboard); left out, the saved link is read.
    */
-  sendComments(slug: string, commentIds?: string[], anchorStates?: Readonly<Record<string, AnchorState>>): Promise<SendCommentsResult>;
+  sendComments(slug: string, commentIds?: string[], anchorStates?: Readonly<Record<string, AnchorState>>, link?: ItemLink): Promise<SendCommentsResult>;
   /**
    * The ask bar: one message to the design's linked chat by the same delivery path as the
    * comments (selected chat, outbox, or a new linked chat). Nothing is recorded on the design.
@@ -336,10 +360,10 @@ export type Flows = {
    * to ask any more; that error reaches the caller before any chat is touched.
    */
   askAgent(slug: string, purpose: 'offline' | 'checks' | 'restyle' | 'system-update', before?: string): Promise<AskResult>;
-  /** Rail panel: deliver a waiting outbox to `session` when it is the one the outbox is for. */
+  /** Rail panel and Work Status frame: deliver a waiting outbox to `session` when it is the one the outbox is for. */
   deliverOutbox(session?: SessionSnapshot | null): Promise<DeliverOutboxResult>;
   /** Patch every link `planReconciliation` finds; returns what was patched. */
-  reconcile(snapshot: GuestSessionsSnapshot, designs: readonly DesignLink[]): Promise<DesignLink[]>;
+  reconcile(snapshot: GuestSessionsSnapshot, designs: readonly LinkedDesign[]): Promise<DesignLink[]>;
   /** POST /versions/turn, deduped per session within TURN_SNAPSHOT_DEDUPE_MS. */
   snapshotTurn(sessionId: string): Promise<void>;
   /**
@@ -366,7 +390,7 @@ export type Flows = {
    * Reconcile on mount and on every sessions snapshot of the current project; a linked chat
    * whose turn ends there gets its turn snapshot even when it is not the selected one.
    */
-  watchSessions(designs: () => readonly DesignLink[]): () => void;
+  watchSessions(designs: () => readonly LinkedDesign[]): () => void;
   /** Open what the surface was opened for (deduped: each chip/message once). */
   watchItems(open: (target: ItemTarget) => void, onError?: (error: unknown) => void): () => void;
   /**
@@ -390,10 +414,54 @@ export type FlowDeps = {
   panelOnPhone?: boolean;
 };
 
+/** A message that will not be sent, kept on screen with a button that copies it. */
+const offerCopy = async (host: Pick<HostLike, 'toast'>, message: string, text: string): Promise<void> => {
+  try {
+    await host.toast({ kind: 'error', message, persistent: true, copy: { text } });
+  } catch (error) {
+    console.warn('Design Chamber: toast failed', error);
+  }
+};
+
+/**
+ * Leave a message for a linked chat that is not the selected one, and open that chat. The host only sends to the chat a
+ * frame is in, so our rail or Work Status frame there delivers it (`watchOutbox`); the toast says what to do when neither
+ * is on screen, and comes first because `openSession` closes the page. Resolves false when the chat is gone (nothing is
+ * left waiting); any other refusal rejects, with nothing left waiting either.
+ */
+export const sendThroughOutbox = async (
+  { host, client }: { host: Pick<HostLike, 'openSurface' | 'openSession' | 'toast'>; client: Pick<ServiceClient, 'call'> },
+  body: PutOutboxBody,
+): Promise<boolean> => {
+  const waiting = (await client.call('DELETE /outbox')).outbox;
+  await client.call('PUT /outbox', { body });
+  if (waiting) await offerCopy(host, MESSAGES.replacedWaiting, waiting.text);
+  try {
+    await host.openSurface(PANEL_SURFACE_ID);
+  } catch {
+    // The rail may already be open or unavailable here; openSession still selects the chat.
+  }
+  try {
+    await host.toast({ kind: 'info', message: MESSAGES.openingChat });
+  } catch (error) {
+    console.warn('Design Chamber: toast failed', error);
+  }
+  try {
+    await host.openSession(body.sessionId);
+    return true;
+  } catch (error) {
+    const { outbox } = await client.call('DELETE /outbox');
+    if (isHostError(error, 'NO_SESSION')) return false;
+    // Already taken: the chat did open and a frame there has the message.
+    if (outbox === null) return true;
+    throw error;
+  }
+};
+
 export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true }: FlowDeps): Flows => {
   const api = host.client;
   const lastTurn = new Map<string, number>();
-  let delivering = false;
+  let deliveries: Promise<unknown> = Promise.resolve();
 
   const toast = async (kind: 'info' | 'success' | 'error', message: string): Promise<void> => {
     try {
@@ -468,6 +536,23 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
     return false;
   };
 
+  /**
+   * As `markSent`, for a design system's board comments: the outbox entry a system's send left names the system, and its
+   * comments stay open until the chat has the message (KI-43).
+   */
+  const markSystemSent = async (system: string, ids: string[]): Promise<boolean> => {
+    if (ids.length === 0) return true;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await client.call('POST /systems/:id/comments/mark-sent', { params: { id: system }, body: { ids } });
+        return true;
+      } catch {
+        // Retried once; then the caller tells the user to resolve them by hand.
+      }
+    }
+    return false;
+  };
+
   const projectIdFor = async (directory: string | null): Promise<string | undefined> => {
     if (!directory) return undefined;
     try {
@@ -515,13 +600,28 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
 
   type Delivery = { outcome: AskOutcome; sessionId: string | null };
 
+  /**
+   * An item's chat link and project. A page or canvas answers `GET /designs/:slug`; an item of a newer type (a data
+   * page, a whiteboard) answers 409 there, so its link is read from the library list, where every item carries it.
+   */
+  const linkOf = async (slug: string): Promise<{ sessionId: string | null; projectDirectory: string | null }> => {
+    try {
+      return (await client.call('GET /designs/:slug', { params: { slug } })).design;
+    } catch (error) {
+      if (!isServiceError(error, 'conflict')) throw error;
+      const item = (await client.call('GET /designs')).artifacts?.find((one) => one.slug === slug);
+      if (item === undefined || item.type === 'unknown') throw error;
+      return { sessionId: item.sessionId, projectDirectory: item.projectDirectory };
+    }
+  };
+
   /** The prompt as `deliver` needs it: the message, its chip, and the hand-edit block it carries (Phase 2 §7.3). */
   type DeliverPrompt = Pick<PromptResponse, 'text' | 'chip' | 'commentIds' | 'handEdits' | 'references'>;
 
   /**
    * §10.4 steps 1 to 3, shared by the comments and the ask bar: the prompt goes to the linked
-   * chat when it is the selected one, via the outbox when it is another chat (the rail delivers
-   * after `openSession`), or into a new linked chat when there is none or it is gone.
+   * chat when it is the selected one, via the outbox when it is another chat (the rail or the Work
+   * Status frame there delivers after `openSession`), or into a new linked chat when there is none or it is gone.
    */
   const deliverOnce = async (
     slug: string,
@@ -536,30 +636,51 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       return { outcome: await promptSelected(selected, prompt.text, busyMessage), sessionId: selected.id };
     }
 
-    // 2. Linked but not selected: the rail delivers after openSession (which closes the page).
+    // 2. Linked but not selected: a frame in that chat delivers after openSession (which closes the page).
     if (design.sessionId) {
-      await client.call('PUT /outbox', {
-        body: { sessionId: design.sessionId, slug, text: prompt.text, commentIds: prompt.commentIds, version },
-      });
-      try {
-        await api.openSurface(PANEL_SURFACE_ID);
-      } catch {
-        // The rail may already be open or unavailable here; openSession still selects the chat.
-      }
-      try {
-        await api.openSession(design.sessionId);
-        return { outcome: 'outbox', sessionId: design.sessionId };
-      } catch (error) {
-        if (!isHostError(error, 'NO_SESSION')) throw error;
-        // The session is gone: take the outbox back and fall through to a new chat.
-        await client.call('DELETE /outbox');
-      }
+      const body = { sessionId: design.sessionId, slug, text: prompt.text, commentIds: prompt.commentIds, version };
+      if (await sendThroughOutbox({ host: api, client }, body)) return { outcome: 'outbox', sessionId: design.sessionId };
     }
 
     // 3. No session, or it is gone: a new chat with the message as its first one.
     const result = await startLinkedSession(slug, prompt.chip, prompt.text, design.projectDirectory);
     if (result.sent !== 'sent') throw new FlowError('send-failed', MESSAGES.sendFailed);
     return { outcome: 'new-session', sessionId: result.sessionId };
+  };
+
+  const takeAndDeliver = async (session: SessionSnapshot | null): Promise<'delivered' | 'composed' | 'none'> => {
+    // The host sends to the chat this frame is in now, whatever `session` says.
+    const isHere = (sessionId: string): boolean => sessionId === session?.id && sessionId === host.session.get()?.id;
+    if (!session) return 'none';
+    const { outbox } = await client.call('GET /outbox');
+    if (!outbox || !isHere(outbox.sessionId)) return 'none';
+    // Take it first: whoever deletes it delivers it (exactly once across rail + Work Status frames).
+    const taken = (await client.call('DELETE /outbox')).outbox;
+    if (!taken) return 'none';
+    if (!isHere(taken.sessionId)) {
+      // Replaced between read and take, or the user moved on: put it back untouched.
+      const { created: _created, ...rest } = taken;
+      await client.call('PUT /outbox', { body: rest });
+      return 'none';
+    }
+    let outcome: 'sent' | 'composed';
+    try {
+      if (isFresh(taken, now())) {
+        // An ask carries no comments; its busy notice says message, not revision.
+        outcome = await promptSelected(host.session.get() ?? session, taken.text, taken.commentIds.length === 0 ? MESSAGES.busyAsk : MESSAGES.busy);
+      } else {
+        await api.compose({ text: taken.text, mode: 'append' });
+        await toast('info', MESSAGES.waitedLong);
+        outcome = 'composed';
+      }
+    } catch (error) {
+      console.warn('Design Chamber: a waiting message could not be delivered', error);
+      await offerCopy(api, MESSAGES.notDelivered, taken.text);
+      return 'none';
+    }
+    const marked = taken.system === undefined ? await markSent(taken.slug, taken.commentIds, taken.version) : await markSystemSent(taken.system, taken.commentIds);
+    if (!marked) await toast('info', MESSAGES.markFailed);
+    return outcome === 'sent' ? 'delivered' : 'composed';
   };
 
   /**
@@ -578,8 +699,9 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
   ): Promise<Delivery> => {
     const delivery = await deliverOnce(slug, prompt, design, version, busyMessage);
     if (prompt.handEdits) {
+      const { upTo, drawingsUpTo } = prompt.handEdits;
       try {
-        await client.call('POST /designs/:slug/hand-edits/clear', { params: { slug }, body: { upTo: prompt.handEdits.upTo } });
+        await client.call('POST /designs/:slug/hand-edits/clear', { params: { slug }, body: { upTo, ...(drawingsUpTo === undefined ? {} : { drawingsUpTo }) } });
       } catch (error) {
         console.warn('Design Chamber: the hand-edit ledger could not be cleared after the message was delivered', error);
       }
@@ -596,7 +718,7 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
 
   const flows: Flows = {
     resolveSlashCommand: async ({ command, args }) => {
-      const kind: DesignKind | null = command === 'design' ? 'canvas' : command === 'page' ? 'page' : null;
+      const kind: ChipBody['kind'] | null = command === 'design' ? 'canvas' : command === 'page' ? 'page' : command === 'board' ? 'whiteboard' : command === 'data' ? 'data' : null;
       if (!kind && command !== 'design-system') throw new FlowError('unknown-command', MESSAGES.unknownCommand);
       const ready = host.ready.get();
       const projectDirectory = ready?.directory ?? null;
@@ -620,20 +742,21 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       const directory = host.directory.get();
       const text = brief.trim();
       // Optional parts of the chip body travel only when the dialog set them.
-      const extra = { ...(system === undefined ? {} : { system }), ...(filing === undefined ? {} : { filing }) };
+      // A whiteboard takes no preset (nor a system or folder: the dialog sends none).
+      const extra = { ...(kind === 'whiteboard' ? {} : { preset }), ...(system === undefined ? {} : { system }), ...(filing === undefined ? {} : { filing }) };
       const filed = (answer: { filing?: { results: MembershipResult[] } }): Pick<NewDesignResult, 'filing'> => (answer.filing === undefined ? {} : { filing: answer.filing });
       if (destination === 'new-chat') {
         if (!directory) throw new FlowError('no-project', MESSAGES.noProject);
-        const answer = await client.call('POST /chip', { body: { kind, brief: text, preset, projectDirectory: directory, sessionId: null, ...extra } });
+        const answer = await client.call('POST /chip', { body: { kind, brief: text, projectDirectory: directory, sessionId: null, ...extra } });
         const { slug, chip } = answer;
-        const result = await api.startSession({ ...toAttachRequest(chip), text: text || "Let's start this design.", navigation: 'open' });
+        const result = await api.startSession({ ...toAttachRequest(chip), text: text || (kind === 'whiteboard' ? "Let's start this whiteboard." : "Let's start this design."), navigation: 'open' });
         if (result.sessionId === null) throw new FlowError('start-failed', MESSAGES.startFailed);
         await client.call('PATCH /designs/:slug', { params: { slug }, body: { sessionId: result.sessionId } });
         return { slug, sessionId: result.sessionId, ...filed(answer) };
       }
       const session = host.session.get();
       const answer = await client.call('POST /chip', {
-        body: { kind, brief: text, preset, projectDirectory: directory, sessionId: session?.id ?? null, ...extra },
+        body: { kind, brief: text, projectDirectory: directory, sessionId: session?.id ?? null, ...extra },
       });
       const { slug, chip } = answer;
       await api.attach(toAttachRequest(chip));
@@ -641,6 +764,25 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       if (ready?.surface === 'page') await api.close();
       // The link is made by reconciliation once the chip is on a session (§10.5).
       return { slug, sessionId: session?.id ?? null, ...filed(answer) };
+    },
+
+    newAnyType: async ({ brief, destination }) => {
+      const ready = host.ready.get();
+      const directory = host.directory.get();
+      const text = brief.trim();
+      if (destination === 'new-chat') {
+        if (!directory) throw new FlowError('no-project', MESSAGES.noProject);
+        const { chip } = await client.call('POST /chip', { body: { anyType: true, brief: text, projectDirectory: directory, sessionId: null } });
+        const result = await api.startSession({ ...toAttachRequest(chip), text, navigation: 'open' });
+        if (result.sessionId === null) throw new FlowError('start-failed', MESSAGES.startFailed);
+        return { sessionId: result.sessionId };
+      }
+      const session = host.session.get();
+      const { chip } = await client.call('POST /chip', { body: { anyType: true, brief: text, projectDirectory: directory, sessionId: session?.id ?? null } });
+      await api.attach(toAttachRequest(chip));
+      if (text) await api.compose({ text, mode: 'append' });
+      if (ready?.surface === 'page') await api.close();
+      return { sessionId: session?.id ?? null };
     },
 
     buildSystem: async ({ brief, destination }) => {
@@ -676,8 +818,8 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       }
     },
 
-    continueInChat: async (slug) => {
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+    continueInChat: async (slug, link) => {
+      const design = link ?? (await linkOf(slug));
       if (design.sessionId) {
         try {
           await api.openSession(design.sessionId);
@@ -692,13 +834,13 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
       return { outcome: 'new-session', sessionId: result.sessionId as string };
     },
 
-    sendComments: async (slug, commentIds, anchorStates) => {
+    sendComments: async (slug, commentIds, anchorStates, link) => {
       const body: PromptBody = { purpose: 'revision' };
       if (commentIds) body.commentIds = commentIds;
       if (anchorStates && Object.keys(anchorStates).length > 0) body.anchorStates = { ...anchorStates };
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body });
       if (prompt.commentIds.length === 0) return { outcome: 'nothing', sessionId: null, commentIds: [], omitted: prompt.omitted };
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+      const design = link ?? (await linkOf(slug));
       const version = await latestVersion(slug);
       const delivery = await deliver(slug, prompt, design, version, MESSAGES.busy);
       // Through the outbox the rail delivers, and marks the comments sent when it does.
@@ -715,39 +857,24 @@ export const createFlows = ({ host, client, now = Date.now, panelOnPhone = true 
     ask: async (slug, input) => {
       const body: PromptBody = { purpose: 'ask', text: input.text };
       if (input.element) body.element = input.element;
+      if (input.board) body.board = input.board;
+      if (input.drawings !== undefined && input.drawings.length > 0) body.drawings = [...input.drawings];
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body });
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+      const design = input.link ?? (await linkOf(slug));
       return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
     },
 
     askAgent: async (slug, purpose, before) => {
       const prompt = await client.call('POST /designs/:slug/prompt', { params: { slug }, body: before === undefined ? { purpose } : { purpose, before } });
-      const { design } = await client.call('GET /designs/:slug', { params: { slug } });
+      const design = await linkOf(slug);
       return deliver(slug, prompt, design, null, MESSAGES.busyAsk);
     },
 
-    deliverOutbox: async (session = host.session.get()) => {
-      if (!session || delivering) return 'none';
-      delivering = true;
-      try {
-        const { outbox } = await client.call('GET /outbox');
-        if (!outbox || outbox.sessionId !== session.id || !isFresh(outbox, now())) return 'none';
-        // Take it first: whoever deletes it delivers it (exactly once across rail + page frames).
-        const taken = (await client.call('DELETE /outbox')).outbox;
-        if (!taken) return 'none';
-        if (taken.sessionId !== session.id) {
-          // Replaced between read and take: put the other session's outbox back untouched.
-          const { created: _created, ...rest } = taken;
-          await client.call('PUT /outbox', { body: rest });
-          return 'none';
-        }
-        // An ask carries no comments; its busy notice says message, not revision.
-        const outcome = await promptSelected(session, taken.text, taken.commentIds.length === 0 ? MESSAGES.busyAsk : MESSAGES.busy);
-        if (!(await markSent(taken.slug, taken.commentIds, taken.version))) await toast('info', MESSAGES.markFailed);
-        return outcome === 'sent' ? 'delivered' : 'composed';
-      } finally {
-        delivering = false;
-      }
+    // One look at a time, and a chat selected meanwhile gets its own look afterwards.
+    deliverOutbox: (session = host.session.get()) => {
+      const run = deliveries.then(() => takeAndDeliver(session));
+      deliveries = run.catch(() => undefined);
+      return run;
     },
 
     reconcile: async (snapshot, designs) => {

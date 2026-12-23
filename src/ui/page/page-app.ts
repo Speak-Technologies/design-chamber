@@ -1,8 +1,9 @@
-// The full-screen page app: the library (P1) and one open design (canvas wall P2 / page
-// viewer P6) as views of one stack. Settings (P5) opens as a side sheet over either.
+// The full-screen page app: the library (P1) and one open item (canvas wall P2 / page
+// viewer P6, or a later type's own view) as views of one stack. Settings (P5) opens as a side sheet over either.
+// Every item opens through one dispatcher (`openDesign`), which asks the type registry for the view (Phase 4 §A.6).
 
+import type { ArtifactTypeId } from '../../shared/artifact-types.ts';
 import type { SystemOpenTarget } from '../../shared/api.ts';
-import { openNewDialog } from '../components/new-dialog.ts';
 import { toast, type ActionContext } from '../components/actions.ts';
 import { errorText, h } from '../components/dom.ts';
 import { openSheet } from '../components/kit.ts';
@@ -10,7 +11,7 @@ import { keepPlace } from '../components/place-memory.ts';
 import { reportNothingOpen, reportReturn, startViewReport } from '../components/view-report.ts';
 import { mountSettings, type SettingsHandle } from '../components/settings-view.ts';
 import { flows } from '../guest.ts';
-import { mountDesignView, type DesignViewHandle } from '../wall/design-view.ts';
+import { itemTypeOfSlug, mountItem, resolveItemType, noteSystemOpened, startNew, type ItemView, type NewContext } from '../types/registry.ts';
 import { mountSystemsList, type SystemsListHandle } from '../systems/systems-list.ts';
 import { mountBuildChipView, type BuildChipViewHandle } from '../systems/build-chip-view.ts';
 import { mountSystemPage, type SystemPageHandle } from '../systems/system-page.ts';
@@ -22,7 +23,7 @@ export const mountPage = (root: HTMLElement): void => {
   // Always on: the service learns which design is open, so the user's agent can answer "this one" (spec §2.4).
   startViewReport('page');
 
-  let open: { slug: string; handle: DesignViewHandle } | null = null;
+  let open: { slug: string; handle: ItemView } | null = null;
   /** The design systems list, while it is the view on screen. */
   let systemsView: SystemsListHandle | null = null;
   /** One design system, open from the list (the list stays behind it, hidden, so Back returns to it). */
@@ -37,6 +38,7 @@ export const mountPage = (root: HTMLElement): void => {
   };
 
   const closeDesign = (): void => {
+    openSeq += 1;
     const slug = open?.slug;
     open?.handle.dispose();
     open = null;
@@ -46,7 +48,10 @@ export const mountPage = (root: HTMLElement): void => {
   };
 
   const showDesign = (slug: string): void => {
+    // Said now, not on mount: an open that waits for the list must not lose to the remembered design meanwhile.
+    place.giveUp();
     open?.handle.dispose();
+    open = null;
     // A chip click or an open request lands here while the systems list is up: it gives way to the design.
     systemPage?.handle.dispose();
     systemPage = null;
@@ -54,7 +59,32 @@ export const mountPage = (root: HTMLElement): void => {
     systemsView = null;
     buildView?.handle.dispose();
     buildView = null;
-    const handle = mountDesignView({ slug, surface: 'page', actions, onBack: leaveDesign });
+    openSeq += 1;
+    const known = itemTypeOfSlug(slug);
+    if (known === undefined) {
+      // The list doesn't hold it yet: read it again and open the item as what it is, unless another open came first.
+      const mine = openSeq;
+      void resolveItemType(slug).then((type) => {
+        if (mine === openSeq) mountDesign(slug, type);
+      });
+      return;
+    }
+    mountDesign(slug, known);
+  };
+
+  /** Each open bumps this, so an open still waiting for the list gives way to a later one. */
+  let openSeq = 0;
+
+  const mountDesign = (slug: string, type: ArtifactTypeId | null): void => {
+    const handle = type === null ? undefined : mountItem(type, { slug, surface: 'page', actions, onBack: leaveDesign });
+    if (handle === undefined) {
+      // An item of a type this build can't open (its card says so too); the library stays as it was.
+      open = null;
+      library.el.hidden = false;
+      syncView();
+      toast('info', 'This Design Chamber can’t open that item. Update to open it.');
+      return;
+    }
     open = { slug, handle };
     place.remember(slug);
     library.el.hidden = true;
@@ -80,7 +110,18 @@ export const mountPage = (root: HTMLElement): void => {
       });
       return;
     }
-    showDesign(slug);
+    leaveSystem(() => showDesign(slug));
+  };
+
+  /** A system page with unsaved values (on its own, or in a build chip) asks before anything takes its place. Only the latest request goes on. */
+  let wanted: (() => void) | null = null;
+  const leaveSystem = (go: () => void): void => {
+    const current = systemPage ?? buildView;
+    if (!current) return go();
+    wanted = go;
+    void current.handle.beforeLeave().then((leave) => {
+      if (leave && wanted === go && (systemPage ?? buildView) === current) go();
+    });
   };
 
   // The frame reloads when the extension updates; reopen the design that was open (the user's own choice wins).
@@ -94,7 +135,14 @@ export const mountPage = (root: HTMLElement): void => {
     },
     onOpenSystem: (id, target) => {
       const current = open;
-      if (!current) return openSystem(id, target);
+      if (!current) {
+        // The system already on show only moves to what was asked for, and a Back still waiting for its answer is dropped.
+        if (systemPage?.id === id) {
+          wanted = null;
+          return openSystem(id, target);
+        }
+        return leaveSystem(() => openSystem(id, target));
+      }
       void current.handle.beforeLeave().then((leave) => {
         if (!leave || open !== current) return;
         closeDesign();
@@ -105,7 +153,7 @@ export const mountPage = (root: HTMLElement): void => {
 
   const openSettings = (): void => {
     let settings: SettingsHandle | null = null;
-    const sheet = openSheet(app, { title: 'Settings', variant: 'side', onClose: () => settings?.dispose() });
+    const sheet = openSheet(app, { title: 'Settings', variant: 'side', keep: () => settings?.typing() === true, onClose: () => settings?.dispose() });
     settings = mountSettings(sheet.body);
   };
 
@@ -116,12 +164,14 @@ export const mountPage = (root: HTMLElement): void => {
     syncView();
   };
   const showBuild = (ticket: string): void => {
+    place.giveUp();
+    openSeq += 1;
     systemPage?.handle.dispose();
     systemPage = null;
     systemsView?.dispose();
     systemsView = null;
     buildView?.handle.dispose();
-    const handle = mountBuildChipView({ ticket, surface: 'page', actions, onBack: closeBuild });
+    const handle = mountBuildChipView({ ticket, surface: 'page', actions, onBack: closeBuild, leaveThrough: leaveSystem });
     buildView = { ticket, handle };
     library.el.hidden = true;
     app.append(handle.el);
@@ -132,7 +182,7 @@ export const mountPage = (root: HTMLElement): void => {
   const openBuild = (ticket: string): void => {
     if (buildView?.ticket === ticket) return;
     const current = open;
-    if (!current) return showBuild(ticket);
+    if (!current) return leaveSystem(() => showBuild(ticket));
     void current.handle.beforeLeave().then((leave) => {
       if (!leave || open !== current) return;
       closeDesign();
@@ -151,6 +201,8 @@ export const mountPage = (root: HTMLElement): void => {
   };
   const showSystems = (): void => {
     if (systemsView) return;
+    place.giveUp();
+    openSeq += 1;
     buildView?.handle.dispose();
     buildView = null;
     systemsView = mountSystemsList({ surface: 'page', actions, onBack: () => closeSystems(), onOpen: (id) => openSystem(id), onShowDesigns: showDesignsOf });
@@ -191,24 +243,27 @@ export const mountPage = (root: HTMLElement): void => {
     if (!systemsView) showSystems();
     if (!systemsView) return;
     systemsView.el.hidden = true;
-    const handle = mountSystemPage({ id, surface: 'page', actions, onBack: closeSystemPage, backTo: fromLibrary ? 'library' : undefined });
+    const handle = mountSystemPage({ id, surface: 'page', actions, onBack: closeSystemPage, leaveThrough: leaveSystem, backTo: fromLibrary ? 'library' : undefined });
+    noteSystemOpened(id);
     systemPage = { id, handle, fromLibrary };
     app.append(handle.el);
     handle.focus();
     if (target !== 'page') handle.showTarget(target);
   };
 
+  const newContext: NewContext = { host: app, surface: 'page', onCreated: openDesign, onSystems: showSystems, onOpenSystem: (id) => actions.onOpenSystem?.(id) };
   const library = mountLibrary({
     actions,
     onOpen: openDesign,
     onSystems: showSystems,
     onSettings: openSettings,
-    onNew: (kind) => openNewDialog(app, { kind, onCreated: openDesign, onSystems: showSystems }),
+    onNew: (type, prefill) => startNew(type, newContext, prefill),
   });
   app.append(library.el);
 
+  // A system goes through `actions.onOpenSystem`, which closes an open design first (unsaved tweaks ask).
   flows.watchItems(
-    (target) => (target.kind === 'open-build' ? openBuild(target.ticket) : target.kind === 'open-system' ? openSystem(target.system, target.target) : openDesign(target.slug)),
+    (target) => (target.kind === 'open-build' ? openBuild(target.ticket) : target.kind === 'open-system' ? actions.onOpenSystem?.(target.system, target.target) : openDesign(target.slug)),
     (error) => toast('error', `Couldn’t open that design. ${errorText(error)}`),
   );
 };

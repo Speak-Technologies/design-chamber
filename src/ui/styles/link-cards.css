@@ -1,0 +1,199 @@
+/*
+ * Link cards on the free canvas (documentation/features/free-canvas.md "Link cards"): another design of this folder on the
+ * wall. A card is a note (notes.css gives it selection, focus and handles). Its box scales with the wall and holds the target
+ * only, so the running page inside never changes size with the zoom. The title bar above it and the words shown in place of a
+ * missing target are laid out at screen size and scaled back (`--dc-inv`), so they read at every zoom. Host tokens only.
+ */
+
+.dc-note[data-kind='link'] {
+  border-radius: calc(var(--dc-s2) * var(--dc-inv, 1));
+}
+
+.dc-linkcard-view {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--oc-elevated);
+  box-shadow: 0 0 0 calc(1px * var(--dc-inv, 1)) color-mix(in srgb, var(--oc-fg) 22%, transparent);
+}
+.dc-linkcard-media {
+  position: absolute;
+  inset: 0;
+}
+/* The running page: laid out at its own width (link-card.ts sizes it) and hidden until it says it is ready. */
+.dc-linkcard-media .dc-frame {
+  right: auto;
+  bottom: auto;
+  transform-origin: 0 0;
+  visibility: hidden;
+}
+.dc-linkcard-view[data-live='true'] .dc-frame {
+  visibility: visible;
+}
+.dc-linkcard-media .dc-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+/* ---- the title bar ---- */
+.dc-linkcard-head {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  width: calc(100% / var(--dc-inv, 1));
+  padding-bottom: var(--dc-s2);
+  transform: scale(var(--dc-inv, 1));
+  transform-origin: 0 100%;
+  color: var(--oc-fg);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+/* The bar has its own backing: a card can lie over boards, and its title must still read. */
+.dc-linkcard-head::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--dc-s1)) calc(-1 * var(--dc-s1)) var(--dc-s1);
+  border-radius: var(--dc-s1);
+  background: var(--oc-elevated);
+}
+.dc-linkcard-head > * {
+  flex: none;
+}
+.dc-linkcard-mark {
+  display: inline-flex;
+  color: var(--oc-muted);
+}
+.dc-linkcard-head > .dc-linkcard-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.dc-linkcard-kind {
+  color: var(--oc-muted);
+}
+.dc-linkcard-head .dc-note-chip {
+  display: inline-flex;
+  color: var(--oc-muted);
+  font-size: inherit;
+}
+.dc-linkcard-head .dc-note-chip svg {
+  width: var(--dc-s3);
+  height: var(--dc-s3);
+}
+.dc-linkcard-head > .dc-linkcard-open {
+  margin-left: auto;
+}
+
+/* ---- loading, missing and failed ---- */
+.dc-linkcard-plate {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dc-s2);
+  width: calc(100% / var(--dc-inv, 1));
+  height: calc(100% / var(--dc-inv, 1));
+  padding: var(--dc-s3);
+  overflow: hidden;
+  transform: scale(var(--dc-inv, 1));
+  transform-origin: 0 0;
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg, var(--oc-fg));
+  font-size: 0.8125rem;
+  text-align: center;
+}
+.dc-linkcard-plate[hidden] {
+  display: none;
+}
+.dc-linkcard-glyph {
+  display: inline-flex;
+  color: var(--oc-muted);
+}
+.dc-linkcard-say {
+  margin: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ---- small on screen (link-card.ts sets `data-size` from the zoom) ---- */
+.dc-linkcard[data-size='small'] .dc-linkcard-mark,
+.dc-linkcard[data-size='small'] .dc-linkcard-kind,
+.dc-linkcard[data-size='tiny'] .dc-linkcard-head > :not(.dc-linkcard-title),
+.dc-linkcard[data-size='small'] .dc-linkcard-glyph,
+.dc-linkcard[data-size='tiny'] .dc-linkcard-say,
+.dc-linkcard[data-size='tiny'] .dc-linkcard-plate .oc-sdk-btn {
+  display: none;
+}
+.dc-linkcard[data-size='small'] .dc-linkcard-plate {
+  gap: var(--dc-s1);
+  padding: var(--dc-s1);
+  font-size: 0.75rem;
+}
+
+/* ---- the picker ---- */
+.dc-linkpick-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-linkpick-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s3);
+  width: 100%;
+  padding: var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-s2);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dc-linkpick-row:hover {
+  background: var(--oc-hover);
+}
+.dc-linkpick-row:focus-visible {
+  outline: 2px solid var(--oc-primary);
+  outline-offset: -2px;
+}
+.dc-linkpick-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dc-linkpick-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-linkpick-kind,
+.dc-linkpick-say {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-linkpick-say {
+  margin: 0;
+  font-size: 0.8125rem;
+}

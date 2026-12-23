@@ -76,7 +76,7 @@ Every interactive part is at least 44 by 44px on phone (`--touch-min`), with at 
 
 ## Data display
 
-- **Tables** for comparing many rows across the same columns. Sticky header, left-aligned text, right-aligned numbers with tabular figures, sort on the header with an arrow, row hover in `--surface-2`. Density: 40px rows default, 32px compact for tools. Over about 7 columns or on phone, switch to cards (above). Empty and loading states inside the table frame.
+- **Tables** for comparing many rows across the same columns. Sticky header, text left, numbers right in tabular figures, sort on the header with an arrow, rows that open hover in `--surface-2`. Density: 40px rows default, 32px compact for tools. Over about 7 columns or on phone, switch to cards (above). Empty and loading states inside the table frame.
 - **Lists** for one item per row with a few facts, read top to bottom. Group with sticky subheads when there are more than about 20.
 - **Charts**: axis labels and units, a legend or direct labels, the data colours in order from `--data-1`, a visible value on hover or focus, and a table or summary text for screen readers. Gridlines in `--border`, never darker than the data. Bar charts start at zero. No 3D, no pie with more than 5 slices.
 

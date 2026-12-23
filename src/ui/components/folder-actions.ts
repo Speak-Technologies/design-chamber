@@ -4,8 +4,6 @@
 // onto a folder. Folders and project members are labels only; none of this touches a design's own
 // folder on disk. Every failure keeps what the user typed and says what to do next.
 
-import { mountTextField } from '@openchamber/sdk/ui';
-
 import type { FolderView, MembershipTarget } from '../../shared/api.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
 import { store } from '../guest.ts';
@@ -15,6 +13,7 @@ import { keyOfTarget } from '../model/folder-picker-model.ts';
 import { folderNameProblem, type FolderLite } from '../model/list-model.ts';
 import { designMenu, runDesignAction, toast, type ActionContext, type DesignRef } from './actions.ts';
 import { errorText, h } from './dom.ts';
+import { textField } from './fields.ts';
 import { mountFolderPicker, type PickerDesignRef } from './folder-picker.ts';
 import { banner, btn, confirmDialog, openSheet, type MenuEntry } from './kit.ts';
 import { folders } from './folders-store.ts';
@@ -199,7 +198,7 @@ export const openNewFolder = (hostEl: HTMLElement): void => {
   const folderStore = folders();
   const sheet = openSheet(hostEl, { title: 'New folder', variant: 'dialog' });
   let value = '';
-  const field = mountTextField(sheet.body, { label: 'Folder name', value, placeholder: 'Q4 launch', onChange: (next) => void (value = next) });
+  const field = textField(sheet.body, { label: 'Folder name', value, placeholder: 'Q4 launch', onChange: (next) => void (value = next) });
   const submit = btn({ label: 'Create folder', variant: 'default', emphasis: 'primary', onClick: () => void create() });
   const cancel = btn({ label: 'Cancel', variant: 'ghost', onClick: () => sheet.close() });
   const create = async (): Promise<void> => {
@@ -235,7 +234,7 @@ export const openRenameFolder = (hostEl: HTMLElement, folder: FolderRef): void =
   const folderStore = folders();
   const sheet = openSheet(hostEl, { title: 'Rename folder', variant: 'dialog' });
   let value = folder.name;
-  const field = mountTextField(sheet.body, { label: 'Name', value, onChange: (next) => void (value = next) });
+  const field = textField(sheet.body, { label: 'Name', value, onChange: (next) => void (value = next) });
   const submit = btn({ label: 'Save name', variant: 'default', emphasis: 'primary', onClick: () => void save() });
   const cancel = btn({ label: 'Cancel', variant: 'ghost', onClick: () => sheet.close() });
   const save = async (): Promise<void> => {
@@ -279,8 +278,12 @@ export type UndoNoticeHandle = {
 /** The frame's one Undo notice (the rail's or the page's), so Move can offer its Undo without a handle passed in. */
 let frameNotice: UndoNoticeHandle | null = null;
 
-/** A live region holding one "<what happened>" notice with Undo for 10 seconds (the clock stops on hover and focus). */
-export const mountUndoNotice = (): UndoNoticeHandle => {
+/**
+ * A live region holding one "<what happened>" notice with Undo for 10 seconds (the clock stops on hover and focus).
+ * `local`: a notice of one view's own (the data page's Sources panel, with its 30 second undo), which leaves the
+ * frame's notice where it is.
+ */
+export const mountUndoNotice = (options: { local?: boolean; ttlMs?: number } = {}): UndoNoticeHandle => {
   const el = h('div', { class: 'dc-undo-notice', 'aria-live': 'polite' });
   let timer: ReturnType<typeof createHoldableTimer> | null = null;
   const clear = (): void => {
@@ -313,7 +316,7 @@ export const mountUndoNotice = (): UndoNoticeHandle => {
         },
       });
       el.replaceChildren(node);
-      const own = createHoldableTimer(UNDO_MS, clear);
+      const own = createHoldableTimer(options.ttlMs ?? UNDO_MS, clear);
       timer = own;
       node.addEventListener('pointerenter', () => own.setHeld('hover', true));
       node.addEventListener('pointerleave', () => own.setHeld('hover', false));
@@ -322,7 +325,7 @@ export const mountUndoNotice = (): UndoNoticeHandle => {
       own.start();
     },
   };
-  frameNotice = handle;
+  if (options.local !== true) frameNotice = handle;
   return handle;
 };
 

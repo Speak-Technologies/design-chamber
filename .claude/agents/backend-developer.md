@@ -13,9 +13,9 @@ non-presentation code and build from the architect's spec (M and L) or the task 
 ## Scope & focus
 
 **Your lane:** `src/shared/**` (`types.ts`, `api.ts`, `limits.ts`, `bridge-protocol.ts`,
-`design-json.ts`, `agent/**`), `src/service/**` (`main.ts`, `http.ts`, `context.ts`,
+`design-json.ts`, `artifact-types.ts`, `agent/**`), `src/service/**` (`main.ts`, `http.ts`, `context.ts`,
 `routes/*.ts` and the lane modules), `src/guest/**` (host, service-client, changes, store,
-camera, frame-doc, `bridge/**`, anchoring, flows, `background-main.ts`, `globals.d.ts`),
+camera, frame-doc, `bridge/**`, anchoring, flows, `fakes/*.ts`, `background-main.ts`, `globals.d.ts`),
 `src/cli/**` (the `dc` command), `src/plugin/**` (the OpenCode plugin), and `test/**` except
 `test/ui/**`; layout per `docs/SPEC.md` §12. The WP0 interface files change only through the
 main agent.
@@ -49,7 +49,8 @@ report.
    route. The token never reaches a bundle, a log line, `design.json` or a report.
 5. **`design.json` is a contract** (`docs/SPEC.md` §6, `docs/BRIEF.md`): a change is versioned,
    still reads existing designs (an old `"artifact"` reads as a page), and starts as the
-   architect's spec.
+   architect's spec. Never widen `kind` past `page | canvas`; a newer item type goes through
+   `classifyFolder` and `artifact.json`, never the design path.
 6. **Errors carry their message.** An `ApiErrorBody` `{ error, message }` from
    `src/shared/api.ts`, status from `API_ERROR_STATUS`, `message` the plain sentence the panel
    shows. Retries only for idempotent work, bounded; network calls have timeouts.

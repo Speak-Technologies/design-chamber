@@ -1,0 +1,93 @@
+/* ===== Phase 4 C-6: Link to..., Show links =====
+   The connector layer lives in the wall's world (world px, under the camera's transform): lines are non-scaling so they keep one weight
+   at every zoom, and the dot and arrowhead are scaled by --dc-inv so they keep one size. It takes no pointer events, so it never covers
+   a control. Host tokens only. */
+
+.dc-links-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+.dc-links-layer[hidden] {
+  display: none;
+}
+.dc-links-svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+}
+.dc-link-line {
+  fill: none;
+  stroke: var(--oc-primary);
+  stroke-width: 2px;
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.85;
+}
+.dc-link-line[data-kind='href'] {
+  stroke-dasharray: 2 4;
+}
+.dc-link-dot {
+  fill: var(--oc-bg);
+  stroke: var(--oc-primary);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.dc-link-arrow {
+  fill: var(--oc-primary);
+  stroke: none;
+}
+.dc-links-list {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  list-style: none;
+}
+
+/* Reading, none and failed: a quiet pill at the stage's top left, out of the way of the toolbar and the cards. */
+.dc-links-status {
+  position: absolute;
+  top: var(--dc-s3);
+  left: var(--dc-s3);
+  z-index: 4;
+  max-width: min(360px, calc(100% - var(--dc-s3) * 2));
+  margin: 0;
+  padding: var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-muted);
+  box-shadow: var(--oc-sdk-float);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.dc-links-status[hidden] {
+  display: none;
+}
+.dc-links-status[data-tone='warning'] {
+  color: var(--dc-warning-text);
+}
+@media (forced-colors: active) {
+  .dc-link-line {
+    stroke: Highlight;
+  }
+  .dc-link-dot {
+    stroke: Highlight;
+  }
+  .dc-link-arrow {
+    fill: Highlight;
+  }
+}

@@ -109,7 +109,7 @@ test('the handoff chip never links the coding chat to the design, and a click on
 
   const session = { id: 'ses_coding', updatedAt: 9, items: [{ id: sent.id, data: sent.data }] };
   const snapshot = { state: 'ready', sessions: [session] } as unknown as Parameters<typeof planReconciliation>[0];
-  assert.deepEqual(planReconciliation(snapshot, [{ slug: 'coffee-subscription', sessionId: null }]), [], 'reconciliation leaves the design without a chat');
+  assert.deepEqual(planReconciliation(snapshot, [{ slug: 'coffee-subscription', sessionId: null, projectDirectory: null }]), [], 'reconciliation leaves the design without a chat');
   assert.deepEqual(chipsOf([{ kind: 'guest', id: `guest:${sent.providerId}:${sent.id}`, url: sent.url }]), [], 'the service links no design to it');
 
   const fakes = createFakeServices({ surface: 'dialog' });

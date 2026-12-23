@@ -3,13 +3,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { ExportJobBody, ExportJobView } from '../../../src/shared/api.ts';
+import { BOARD_EXPORT_KINDS, DATA_EXPORT_KINDS, type ExportJobBody, type ExportJobView, type ExportPlanBody } from '../../../src/shared/api.ts';
 import { EXPORT_JOBS_KEPT_MS, EXPORT_JOBS_QUEUED_MAX } from '../../../src/shared/limits.ts';
 import type { ChangeEvent } from '../../../src/shared/types.ts';
 import type { Logger } from '../../../src/service/context.ts';
 import { ApiError } from '../../../src/service/http.ts';
+import { ensureExportJobs } from '../../../src/service/export/engine.ts';
+import { createFakeContext } from '../../helpers/fake-context.ts';
+import { useTmpRoot } from '../../helpers/tmp-root.ts';
 import { DeliveryError } from '../../../src/service/export/deliver.ts';
-import { BUSY_SENTENCE, createExportJobs, DELETED_SENTENCE, JobFailed, NOT_AVAILABLE_SENTENCE, QUEUE_FULL_SENTENCE, SHUTDOWN_SENTENCE, UNEXPECTED_SENTENCE, type ExportKindHandler, type JobRun } from '../../../src/service/export/jobs.ts';
+import { BUSY_SENTENCE, createExportJobs, DELETED_SENTENCE, JobFailed, NOT_AVAILABLE_SENTENCE, NOT_BUILT_YET_SENTENCE, notBuiltKinds, QUEUE_FULL_SENTENCE, SHUTDOWN_SENTENCE, UNEXPECTED_SENTENCE, WAYS_OUT_KINDS, type ExportKindHandler, type JobRun } from '../../../src/service/export/jobs.ts';
 
 type Gate = { run: JobRun; release: (outcome?: Error) => void };
 
@@ -243,4 +246,51 @@ test('shutdown stops every job and starts no more', async () => {
   assert.equal(h.jobs.get(queued.id).error, SHUTDOWN_SENTENCE);
   assert.equal(h.paused(), 0);
   await assert.rejects(h.jobs.start(png('wiki')), (error: unknown) => error instanceof ApiError && error.message === SHUTDOWN_SENTENCE);
+});
+
+const quietLog: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+const bare = (handlers: Parameters<typeof createExportJobs>[0]['handlers']) => createExportJobs({ hub: { subscribe: () => () => undefined }, log: quietLog, onDispose: () => undefined, pauseThumbnails: () => () => undefined, handlers });
+
+// ---- Phase 4 PR 7, T0-7 (C23): the board and data kinds are in the dispatch table, refused until their packages build them ----
+
+test('every board and data kind has a dispatch entry that answers "Not built yet."', async () => {
+  assert.deepEqual([...WAYS_OUT_KINDS], [...BOARD_EXPORT_KINDS, ...DATA_EXPORT_KINDS]);
+  assert.equal(WAYS_OUT_KINDS.length, 9);
+  const table = notBuiltKinds();
+  assert.deepEqual(Object.keys(table).sort(), [...WAYS_OUT_KINDS].sort());
+  const jobs = bare(table);
+  for (const kind of WAYS_OUT_KINDS) {
+    const body = { kind, slug: 'shop', options: {} } as unknown as ExportJobBody;
+    await assert.rejects(jobs.start(body), (error: unknown) => error instanceof ApiError && error.code === 'internal' && error.message === NOT_BUILT_YET_SENTENCE, kind);
+    await assert.rejects(jobs.plan('shop', body as unknown as ExportPlanBody), (error: unknown) => error instanceof ApiError && error.message === NOT_AVAILABLE_SENTENCE, `${kind} has no plan`);
+  }
+  assert.equal(NOT_BUILT_YET_SENTENCE, 'Not built yet.');
+  assert.equal(jobs.list().length, 0);
+});
+
+test('a placeholder is replaced by the package that builds the kind, and only once', async () => {
+  const jobs = bare(notBuiltKinds());
+  const built: ExportKindHandler = { lane: 'export', prepare: async () => ({ title: 'Board', total: 1, label: 'Going', run: async () => ({ path: null, bytes: 0, failed: [], notes: [] }) }) };
+  jobs.register('board-png', built);
+  const view = await jobs.start({ kind: 'board-png', slug: 'shop', options: {} } as unknown as ExportJobBody);
+  assert.equal(view.kind, 'board-png');
+  assert.throws(() => jobs.register('board-png', built), /already registered/);
+  await assert.rejects(jobs.start({ kind: 'board-pdf', slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && error.message === NOT_BUILT_YET_SENTENCE);
+});
+
+test('the real engine keeps board-import not built, has the other board kinds and the data kinds, and keeps the picture kinds', async (t) => {
+  const tmp = await useTmpRoot(t);
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  const jobs = ensureExportJobs(ctx, { browserPath: () => null });
+  // WP-W6 registered the board kinds; there is no ZIP import (owner, 2026-12-21).
+  for (const kind of BOARD_EXPORT_KINDS) {
+    await assert.rejects(jobs.start({ kind, slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && (error.message === NOT_BUILT_YET_SENTENCE) === (kind === 'board-import'), kind);
+  }
+  // WP-D8 registered the data kinds: each answers for itself (here, with no data routes, that data pages can't be exported).
+  for (const kind of DATA_EXPORT_KINDS) {
+    await assert.rejects(jobs.start({ kind, slug: 'shop', options: {} } as unknown as ExportJobBody), (error: unknown) => error instanceof ApiError && error.message !== NOT_BUILT_YET_SENTENCE, kind);
+  }
+  // A kind that is built keeps its own answer: a design that is not there is a 404, not "Not built yet.".
+  await assert.rejects(jobs.start({ kind: 'handoff', slug: 'shop', options: { projectDirectory: null, onlyChanged: false, zip: false } }), (error: unknown) => error instanceof ApiError && error.message !== NOT_BUILT_YET_SENTENCE && error.message !== NOT_AVAILABLE_SENTENCE);
 });

@@ -5,6 +5,7 @@
 
 import type { LocationView, ScanSummary, SystemCandidate } from '../../shared/api.ts';
 import { SYSTEM_BYTES_MAX, SYSTEM_DOCUMENT_MAX_BYTES, SYSTEM_FILES_MAX, SYSTEM_FONT_MAX_BYTES, SYSTEM_IMAGE_MAX_BYTES, SYSTEM_NAME_MAX } from '../../shared/limits.ts';
+import { guessPictureRole } from '../../shared/system-json.ts';
 import { plural } from './format.ts';
 
 export type SourceId = 'code' | 'brand' | 'description' | 'existing';
@@ -59,9 +60,9 @@ const KIND_BY_EXTENSION: Readonly<Record<string, { kind: BrandKind; max: number;
   jpg: { kind: 'logo', max: SYSTEM_IMAGE_MAX_BYTES, limit: '10 MB' },
   jpeg: { kind: 'logo', max: SYSTEM_IMAGE_MAX_BYTES, limit: '10 MB' },
   webp: { kind: 'logo', max: SYSTEM_IMAGE_MAX_BYTES, limit: '10 MB' },
-  pdf: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '20 MB' },
-  md: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '20 MB' },
-  txt: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '20 MB' },
+  pdf: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '32 MB' },
+  md: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '32 MB' },
+  txt: { kind: 'source', max: SYSTEM_DOCUMENT_MAX_BYTES, limit: '32 MB' },
 };
 
 /** The accept list of the file picker: the same types the service takes. */
@@ -83,6 +84,46 @@ export const classifyBrandFile = (name: string, bytes: number): { ok: true; kind
 
 export type PickedFile = { key: string; name: string; bytes: number; kind: BrandKind };
 export type RefusedFile = { name: string; reason: string };
+
+// ---------------------------------------------------------------- logo or reference (Phase 4 A4)
+
+export type PictureRole = 'logo' | 'reference';
+
+const PICTURE_EXTENSIONS: readonly string[] = ['svg', 'png', 'jpg', 'jpeg', 'webp'];
+
+const extensionOf = (name: string): string => {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+};
+
+/** A picture can be a logo or a reference; fonts and documents are neither. */
+export const isPictureFile = (name: string): boolean => PICTURE_EXTENSIONS.includes(extensionOf(name));
+
+/** The two choices a picture row offers, with what each one means. */
+export const PICTURE_ROLES: ReadonlyArray<{ id: PictureRole; label: string; hint: string }> = [
+  { id: 'logo', label: 'Logo', hint: 'Shown on the board and the living page, and copied into designs that use this system.' },
+  { id: 'reference', label: 'Reference', hint: 'A screenshot or a photo for the agent to look at. It isn’t shown on the board or copied into designs.' },
+];
+
+export const REFERENCE_NOTE = 'References are kept for the agent to look at. They aren’t shown on the board, the living page or in designs.';
+
+/** A picked picture's role: the kind it is sent as. A logo goes as a logo; a reference goes as a source, which the service files under references. */
+export const pictureRoleOf = (file: Pick<PickedFile, 'name' | 'kind'>): PictureRole | null => (!isPictureFile(file.name) ? null : file.kind === 'logo' ? 'logo' : 'reference');
+
+/** The file with its picture role set (only a picture has one: anything else comes back as it was). */
+export const withPictureRole = (file: PickedFile, role: PictureRole): PickedFile =>
+  isPictureFile(file.name) ? { ...file, kind: role === 'logo' ? 'logo' : 'source' } : file;
+
+/** The role to start a picture on, from its pixel size (null when the browser couldn't read it): the service's rule. */
+export const guessPickedRole = (name: string, size: { width: number; height: number } | null): PictureRole =>
+  guessPictureRole({ svg: extensionOf(name) === 'svg', width: size?.width ?? null, height: size?.height ?? null });
+
+/** What a picked file is called in the list. */
+export const pickedKindLabel = (file: Pick<PickedFile, 'name' | 'kind'>): string => {
+  const role = pictureRoleOf(file);
+  if (role !== null) return role === 'logo' ? 'Logo' : 'Reference';
+  return file.kind === 'font' ? 'Font' : 'Document';
+};
 
 /**
  * Sorts newly picked files into the ones kept and the ones refused, each with its sentence. A file already picked
@@ -146,6 +187,28 @@ export const scanSummarySentence = (summary: ScanSummary): string | null => {
   return `Found ${parts.join(', ')} in ${plural(summary.files.length, 'file')}.`;
 };
 
+/** Themes shown by name before the rest are counted (Phase 4 A8). */
+export const OTHER_THEMES_SHOWN = 5;
+
+/**
+ * The themes other than light and dark the scan saw (`[data-theme=ocean]`). The service adds them as `otherThemes`; the
+ * field isn't in `ScanSummary` yet, so it is read by name and checked here, and anything but a list of names is none.
+ */
+export const otherThemesOf = (summary: ScanSummary): string[] => {
+  const value = (summary as ScanSummary & { otherThemes?: unknown }).otherThemes;
+  return Array.isArray(value) ? value.filter((name): name is string => typeof name === 'string' && name !== '') : [];
+};
+
+/** "Found 2 other themes (ocean, contrast). Design Chamber reads light and dark; tell the agent if they matter."; null when there are none. */
+export const otherThemesLine = (summary: ScanSummary): string | null => {
+  const names = otherThemesOf(summary);
+  if (names.length === 0) return null;
+  const shown = names.slice(0, OTHER_THEMES_SHOWN);
+  const rest = names.length - shown.length;
+  const list = rest > 0 ? `${shown.join(', ')} and ${rest} more` : shown.join(', ');
+  return `Found ${plural(names.length, 'other theme')} (${list}). Design Chamber reads light and dark; tell the agent if ${names.length === 1 ? 'it matters' : 'they matter'}.`;
+};
+
 export const SCAN_NOTHING_FOUND = 'Design Chamber didn’t find design tokens in this project. The agent can still read it and write the system.';
 export const SCAN_PARTIAL = 'Scanned part of the project; it’s large.';
 export const FONT_LICENCE_NOTE = 'Check you’re allowed to use these fonts in designs.';
@@ -185,13 +248,17 @@ export const locationLabel = (path: string): string => (path === '' || path === 
 
 export const MISSED_LINE = 'Design Chamber reads CSS and token JSON. Pages, components and themes written in code are left for the agent.';
 
-/** MISSED_LINE plus what this scan saw but never parses; zero parts are left out. */
+/**
+ * MISSED_LINE plus what this scan saw but never parses; zero parts are left out. Themes in code are counted here only when
+ * the scan did not name them: when it did, otherThemesLine says so with the names, and saying it twice is noise.
+ */
 export const missedLine = (summary: ScanSummary): string => {
   const { pages, components, codeThemes } = summary.missed;
+  const themesNamed = otherThemesOf(summary).length > 0;
   const parts = [
     pages > 0 ? plural(pages, 'page') : null,
     components > 0 ? plural(components, 'component file') : null,
-    codeThemes > 0 ? plural(codeThemes, 'theme in code', 'themes in code') : null,
+    codeThemes > 0 && !themesNamed ? plural(codeThemes, 'theme in code', 'themes in code') : null,
   ].filter((part): part is string => part !== null);
   return parts.length === 0 ? MISSED_LINE : `${MISSED_LINE} It saw ${joinParts(parts)}.`;
 };

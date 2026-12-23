@@ -2,12 +2,12 @@
 // `ApiRoutes`, so the real UI and guest core can be screenshot-tested without OpenChamber.
 // `fake-transport.ts` puts it behind the host's `serviceRequest`. Sample designs, comments, versions and thumbnails; every mutation emits a change event.
 
-import type { ApiRoutes, EditRequest, OpenRequest, RouteBody, RouteKey, RouteResponse, SettingsResponse, StatusDesignRow, ViewBody } from '../../../src/shared/api.ts';
+import type { ApiRoutes, ArtifactSummary, ChipBody, EditRequest, OpenRequest, RouteBody, RouteKey, RouteResponse, SettingsResponse, StatusDesignRow, ViewBody } from '../../../src/shared/api.ts';
 import { FLOW_STEPS_MAX, ROW_SCREENS_MAX, SCREENS_MAX, STATUS_ROWS_MAX } from '../../../src/shared/limits.ts';
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { mentionUrlOf } from '../../../src/shared/agent/mention.ts';
 import { rowMarkGroups } from '../../../src/shared/design-json.ts';
-import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, SCREEN_LIST_STALE_MESSAGE } from '../../../src/shared/screen-ops.ts';
+import { collapseFlowSteps, copyTitle, describeMove, directionGroups, FLOW_CAP_MESSAGE, flowGroups, flowRowGroups, freeCopyId, ROW_CAP_MESSAGE, rowGroupRows, SCREEN_LIST_STALE_MESSAGE, SCREENS_CAP_MESSAGE } from '../../../src/shared/screen-ops.ts';
 import type {
   ChangeEvent,
   Comment,
@@ -22,7 +22,10 @@ import type {
   Viewport,
 } from '../../../src/shared/types.ts';
 import { createFakeFolders, type FakeFolders } from './fake-folders.ts';
+import { createFakeFiles, type FakeFiles } from './fake-files.ts';
 import { createFakeSystems, type FakeSystems } from './fake-systems.ts';
+import { createFakeCodeChanged, type FakeCodeChanged } from './fake-code-changed.ts';
+import { createFakeReviewUpdates, type FakeReviewUpdates } from './fake-review-updates.ts';
 import { createFakeSystemComments, type FakeSystemComments } from './fake-system-comments.ts';
 import { createFakeDesignSystem, type FakeDesignSystem } from './fake-design-system.ts';
 import { createFakeChecks, type FakeChecks } from './fake-checks.ts';
@@ -31,6 +34,13 @@ import { createFakeReferences, type FakeReferences } from './fake-references.ts'
 import { createFakeTokens, type FakeTokens } from './fake-tokens.ts';
 import { createFakeExports, type FakeExports } from './fake-exports.ts';
 import { createFakeHandoff, type FakeHandoff } from './fake-handoff.ts';
+import { createFakeFind, sourceHash, type FakeFind } from './fake-find.ts';
+import { planTokenUse } from '../../../src/shared/token-use.ts';
+import { createFakeDrawings, type FakeDrawingsHooks } from './fake-drawings.ts';
+import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
+import { createFakeData, type FakeDataHooks } from './fake-data.ts';
+import { createFakeDataLive, type FakeDataLiveHooks } from './fake-data-live.ts';
+import { createFakeKept } from './fake-kept.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
 import { ServiceError } from './service-error.ts';
@@ -344,6 +354,11 @@ export type FakeBackend = {
   folders: FakeFolders['hooks'];
   /** Test hooks (Phase 2.5 U1): the design systems book (fake-systems.ts). */
   systems: FakeSystems['hooks'];
+  /** Test hooks (Phase 4 WP-S-C): the Review updates book (fake-review-updates.ts). */
+  reviewUpdates: FakeReviewUpdates['hooks'];
+  /** Test hooks (Phase 4 A6): what each system answers to "Code changed" (fake-code-changed.ts). */
+  codeChanged: FakeCodeChanged['hooks'];
+  systemFiles: FakeFiles['hooks'];
   /** Test hooks (system-builder-depth T21): board comments (fake-system-comments.ts). */
   systemComments: FakeSystemComments['hooks'];
   /** Test hooks (Phase 2.5 U4): each design's system link (fake-design-system.ts). */
@@ -362,10 +377,30 @@ export type FakeBackend = {
   views: () => ViewBody[];
   /** Leaves an open request for a system, as the service does for a chat block's preview button. */
   requestSystemOpen: (system: string, target: 'page' | 'board' | 'preview') => void;
+  /**
+   * Test hooks (Phase 4 library types): items of the other types in `GET /designs` `artifacts` (an unknown-type
+   * folder, a later type's item), the Something else chips the New dialog sent (`anyType`, no kind) and the chips of
+   * a type that is not a design (`kind: 'whiteboard'`).
+   */
+  artifacts: { add: (summary: ArtifactSummary) => void; clear: () => void; anyTypeChips: () => ChipBody[]; typeChips: () => ChipBody[] };
+  /** Test hooks (Phase 4 whiteboard editor): the sample boards, listed only after `seed()` (fake-whiteboards.ts). */
+  whiteboards: FakeWhiteboardHooks;
+  /** Test hooks: a canvas's drawings (fake-drawings.ts). */
+  drawings: FakeDrawingsHooks;
+  /** Test hooks (Phase 4 data page view): the sample data pages, listed only after `seed()` (fake-data.ts). */
+  data: FakeDataHooks;
+  /** Test hooks (Phase 5): live sources on a data page (fake-data-live.ts). */
+  dataLive: FakeDataLiveHooks;
+  /** Test hooks: the "kept yours" list (fake-kept.ts). */
+  kept: ReturnType<typeof createFakeKept>['hooks'];
 };
 
 export const createFakeBackend = (): FakeBackend => {
   const db = seed();
+  /** Phase 4: folders of other types, listed beside the designs (none until a scenario adds one). */
+  const artifactList: ArtifactSummary[] = [];
+  const anyTypeChips: ChipBody[] = [];
+  const typeChips: ChipBody[] = [];
   let seq = 0;
   let nextId = 100;
   let root = DEFAULT_ROOT;
@@ -420,7 +455,7 @@ export const createFakeBackend = (): FakeBackend => {
   /** Designs whose frames open but never say `ready` (`stallFrames`). */
   const stalled = new Set<string>();
   const docFor = (slug: string, rec: Rec, screenId: string | undefined, versionId: string | undefined): string =>
-    `${stalled.has(slug) ? '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">' : ''}${docBody(slug, rec, screenId, versionId)}`;
+    `${stalled.has(slug) ? '<meta http-equiv="Content-Security-Policy" content="script-src \'none\'">' : ''}${(versionId === undefined ? findEdits.textOf(slug, screenId ?? null) : undefined) ?? docBody(slug, rec, screenId, versionId)}`;
   const docBody = (slug: string, rec: Rec, screenId: string | undefined, versionId: string | undefined): string => {
     const latest = rec.versions[rec.versions.length - 1]?.id;
     const old = versionId !== undefined && versionId !== latest;
@@ -459,11 +494,25 @@ export const createFakeBackend = (): FakeBackend => {
     rec.rev += 1;
   };
 
+  // Phase 4 WP-C6: Replace all and Link to..., in memory (a changed screen shows the text the edit made).
+  const findEdits: FakeFind = createFakeFind({
+    design: (slug) => get(slug).design,
+    base: (slug, screenId) => docBody(slug, get(slug), screenId ?? undefined, undefined),
+    written: (slug, screenId) => get(slug).written.has(screenId),
+    // Made further down; only asked for once a request arrives.
+    drawings: (slug) => drawings.hooks.text(slug),
+    writeDrawings: (slug, text) => drawings.hooks.userWrite(slug, text),
+    changed: (slug) => {
+      touch(get(slug));
+      emit(slug, 'design');
+    },
+  });
+
   const warningBook = new Map<string, DesignWarning[]>();
 
   const detail = (slug: string, rec: Rec): RouteResponse<'GET /designs/:slug'> => {
     const screens: Record<string, { exists: boolean; size: number; mtime: string | null }> = {};
-    for (const s of rec.design.screens) screens[s.id] = { exists: rec.written.has(s.id), size: rec.written.has(s.id) ? 18_400 : 0, mtime: rec.written.has(s.id) ? rec.design.updated : null };
+    for (const s of rec.design.screens) screens[s.id] = { exists: rec.written.has(s.id), size: rec.written.has(s.id) ? 18_400 + rec.rev : 0, mtime: rec.written.has(s.id) ? rec.design.updated : null };
     return {
       slug,
       path: `${root}\\${slug}`,
@@ -485,7 +534,13 @@ export const createFakeBackend = (): FakeBackend => {
   const tokens: FakeTokens = createFakeTokens({ emit: (slug, files) => emit(slug, 'files', files) });
   const exportJobs: FakeExports = createFakeExports({
     design: (slug) => get(slug).design,
+    board: (slug) => {
+      const board = whiteboards.hooks.board(slug);
+      return board === null ? null : { title: whiteboards.hooks.title(slug), board };
+    },
     written: (slug, screen) => get(slug).written.has(screen),
+    // Phase 4 Data: a data page has no design record; its jobs are named by its title (the data fake is made below).
+    dataTitle: (slug) => data.hooks.titleOf(slug),
     captured: (slug, name, url, width, bytes) => references.hooks.addCaptured(slug, name, url, width, bytes),
     setChrome: (path) => {
       chromePath = path;
@@ -542,7 +597,7 @@ export const createFakeBackend = (): FakeBackend => {
       const rowName = (id: string): string => groupNameOf.get(id) ?? titleOf(id);
       label = move === null ? 'Screens reordered' : move.above === null ? `Moved ${rowName(move.moved)} to the end` : `Moved ${rowName(move.moved)} above ${rowName(move.above)}`;
     } else if (request.op === 'duplicate') {
-      if (rec.design.screens.length >= SCREENS_MAX) throw new ServiceError('invalid', 'A canvas holds up to 40 screens.');
+      if (rec.design.screens.length >= SCREENS_MAX) throw new ServiceError('invalid', SCREENS_CAP_MESSAGE);
       const copyId = freeCopyId(request.id, new Set(ids));
       const index = ids.indexOf(request.id);
       if (copyId === null || index < 0) throw new ServiceError('invalid', 'That screen cannot be copied.');
@@ -572,7 +627,10 @@ export const createFakeBackend = (): FakeBackend => {
 
   const missingProjects = new Set<string>();
   const folderBook: FakeFolders = createFakeFolders({ emit: (slug, kind) => emit(slug, kind), exists: (slug) => db.has(slug) });
-  const systemBook: FakeSystems = createFakeSystems({ emit: (slug, kind) => emit(slug, kind), emitSystem, visible: rootVisible });
+  const reviewUpdates: FakeReviewUpdates = createFakeReviewUpdates();
+  const codeChanged: FakeCodeChanged = createFakeCodeChanged();
+  const systemFiles: FakeFiles = createFakeFiles();
+  const systemBook: FakeSystems = createFakeSystems({ emit: (slug, kind) => emit(slug, kind), emitSystem, visible: rootVisible, files: systemFiles });
   const boardComments: FakeSystemComments = createFakeSystemComments({
     // As the service sends it after a comment write: origin user, nothing drawn changed.
     emitComments: (system) => {
@@ -638,7 +696,8 @@ export const createFakeBackend = (): FakeBackend => {
       if (query.q) designs = designs.filter((d) => d.title.toLowerCase().includes((query.q ?? '').toLowerCase()));
       const files = rootVisible() ? [...loose.entries()].map(([name, file]) => ({ name, ...file })).sort((a, b) => b.mtime.localeCompare(a.mtime)) : [];
       const directories = [...new Set(designs.map((d) => d.projectDirectory).filter((d): d is string => d !== null))];
-      return { root, designs, loose: { files, total: files.length }, projectFolders: directories.map((directory) => ({ directory, exists: !missingProjects.has(directory) })) };
+      const artifacts = rootVisible() ? [...artifactList] : [];
+      return { root, designs, ...(artifacts.length > 0 ? { artifacts } : {}), loose: { files, total: files.length }, projectFolders: directories.map((directory) => ({ directory, exists: !missingProjects.has(directory) })) };
     },
     'POST /loose/import': ({ body }) => {
       if (!loose.delete(body.name)) throw new ServiceError('not-found', 'That file is no longer in your designs folder.');
@@ -662,7 +721,8 @@ export const createFakeBackend = (): FakeBackend => {
         emit(null, 'open');
         return { ok: true };
       }
-      get(body.slug);
+      // A data page (or any other item) is in the artifact list, not in the design records; the real service takes both.
+      if (!artifactList.some((item) => item.slug === body.slug)) get(body.slug);
       openRequest = { slug: body.slug, intent: body.intent ?? 'view', created: new Date().toISOString() };
       emit(body.slug, 'open');
       return { ok: true };
@@ -721,18 +781,37 @@ export const createFakeBackend = (): FakeBackend => {
     // ---- Phase 2.6 F2: the New dialog's chip, with filing (AD-5). The design is made first; a
     // filing failure answers per-target results and never fails the chip. F1 owns the real route. ----
     'POST /chip': ({ body }) => {
+      // Phase 4 Something else: no folder is made; the chip asks the agent to pick a type (AD-L4).
+      if (body.anyType === true && body.kind === undefined) {
+        if (body.brief.trim() === '') throw new ServiceError('bad-request', 'Say what you want made, so the agent can pick the type.');
+        anyTypeChips.push(body);
+        const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `any:${(nextId += 1)}`, title: 'Something new', url: chipUrlOf('any', String(nextId), ''), text: 'Waiting for the agent to pick a type.', data: { slug: '', kind: 'canvas' } };
+        return { slug: '', chip };
+      }
+      // A whiteboard: the real route makes the board, then the chip. The fake keeps the request for the scenario and
+      // refuses it, so the dialog's error path (the brief kept, Start again) shows.
+      if (body.kind === 'whiteboard') {
+        typeChips.push(body);
+        throw new ServiceError('internal', 'The test service doesn’t make whiteboards.');
+      }
+      const kind = body.kind;
+      if (kind !== 'page' && kind !== 'canvas') throw new ServiceError('bad-request', 'Say whether the design is a "canvas" or a "page".');
       const title = body.brief.trim() === '' ? 'Untitled design' : body.brief.trim().slice(0, 60);
       const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'design';
       const unique = db.has(slug) ? `${slug}-${(nextId += 1)}` : slug;
-      const design = baseDesign({ kind: body.kind, title, brief: body.brief, projectDirectory: body.projectDirectory ?? null, sessionId: body.sessionId ?? null, preset: body.preset ?? null, created: new Date().toISOString(), updated: new Date().toISOString() });
+      const design = baseDesign({ kind, title, brief: body.brief, projectDirectory: body.projectDirectory ?? null, sessionId: body.sessionId ?? null, preset: body.preset ?? null, created: new Date().toISOString(), updated: new Date().toISOString() });
       db.set(unique, { design, palette: SLATE, thumb: 'pending', written: new Set(), external: [], blocked: [], rev: 1, versions: [], dirty: false });
       emit(unique, 'added');
-      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${unique}`, title, url: chipUrlOf('design', unique, ''), text: 'Continue this design.', data: { slug: unique, kind: body.kind } };
+      const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${unique}`, title, url: chipUrlOf('design', unique, ''), text: 'Continue this design.', data: { slug: unique, kind } };
       const filing = folderBook.fileDesign(unique, body.filing);
       return filing === undefined ? { slug: unique, chip } : { slug: unique, chip, filing };
     },
     // ---- end Phase 2.6 F2 ----
-    'GET /designs/:slug': ({ params }) => detail(params.slug ?? '', get(params.slug)),
+    'GET /designs/:slug': ({ params }) => {
+      // As the real service: an item that is not a page or canvas is refused here, whatever its type.
+      if (artifactList.some((item) => item.slug === params.slug)) throw new ServiceError('conflict', 'That item isn’t a design.');
+      return detail(params.slug ?? '', get(params.slug));
+    },
     'PATCH /designs/:slug': ({ params, body }) => {
       const rec = get(params.slug);
       if (body.title !== undefined) rec.design.title = body.title;
@@ -749,6 +828,8 @@ export const createFakeBackend = (): FakeBackend => {
     },
     'POST /designs/:slug/comments': ({ params, body }) => {
       const rec = get(params.slug);
+      // A page or canvas takes an element comment; a board's typed comments are the board fake's.
+      if (!('viewport' in body)) throw new ServiceError('bad-request', 'The comment needs the viewport id it was made on.');
       nextId += 1;
       const created: Comment = { id: `c_n${nextId}`, screen: body.screen, viewport: body.viewport, anchor: body.anchor, body: body.body, status: 'open', created: new Date().toISOString(), sentAt: null, sentVersion: null };
       rec.design.comments.push(created);
@@ -802,10 +883,12 @@ export const createFakeBackend = (): FakeBackend => {
     },
     'GET /designs/:slug/source': ({ params, query }) => {
       const rec = get(params.slug);
-      const text = docFor(params.slug ?? '', rec, query.screen, undefined);
-      return { text, bytes: text.length, sha256: `src:${text.length}`, utf8: true, link: false };
+      const text = findEdits.textOf(params.slug ?? '', query.screen ?? null) ?? docFor(params.slug ?? '', rec, query.screen, undefined);
+      return { text, bytes: text.length, sha256: sourceHash(text), utf8: true, link: false };
     },
     'GET /designs/:slug/thumbnail': ({ params }) => {
+      // A data page (a whiteboard's own fake answers first): the harness takes no picture of it.
+      if (artifactList.some((item) => item.slug === params.slug)) return { state: 'unavailable', key: null, message: 'No Chrome or Edge was found.' };
       const rec = get(params.slug);
       if (rec.thumb === 'ready') return { state: 'ready', key: `${params.slug}:${rec.rev}`, png: drawThumb(rec.palette, rec.design.kind), width: 320, height: 200 };
       if (rec.thumb === 'unavailable') return { state: 'unavailable', key: null, message: 'No Chrome or Edge was found, so this shows a live preview.' };
@@ -909,6 +992,16 @@ export const createFakeBackend = (): FakeBackend => {
     'POST /designs/:slug/edits': ({ params, body }) => {
       const rec = get(params.slug);
       if (body.op === 'reorder' || body.op === 'duplicate' || body.op === 'trash-screen' || body.op === 'keep-direction') return screenEdit(params.slug ?? '', rec, body);
+      if (body.op === 'replace-text' || body.op === 'goto') return findEdits.handle(params.slug ?? '', body);
+      // Use this token (borrowed features, 5b): the service's own planner on the sample screen.
+      if (body.op === 'use-token') {
+        const now = findEdits.textOf(params.slug ?? '', body.screen) ?? docBody(params.slug ?? '', rec, body.screen ?? undefined, undefined);
+        if (sourceHash(now) !== body.base) throw new ServiceError('stale', 'This file changed. Try again.');
+        const plan = planTokenUse(now, body.colour, body.token, []);
+        if (typeof plan === 'string') throw new ServiceError('invalid', 'There is nothing here that can be changed safely.');
+        const where = rec.design.screens.find((one) => one.id === body.screen)?.title ?? rec.design.title;
+        return findEdits.write(params.slug ?? '', body.screen, plan.text, `Used ${body.token} in ${plan.count} ${plan.count === 1 ? 'place' : 'places'} in ${where}.`);
+      }
       if (body.op === 'token-reset') return designSystem.resetTokens(params.slug ?? '', body.base, body.names);
       if (body.op === 'tokens') return tokens.edit(params.slug ?? '', body.base, body.values, rec.design.tweaks);
       throw new ServiceError('internal', 'This part of Design Chamber (edits) is not built yet.');
@@ -916,6 +1009,7 @@ export const createFakeBackend = (): FakeBackend => {
     'POST /designs/:slug/edits/:id/undo': ({ params }) => {
       const rec = get(params.slug);
       if (tokens.hasUndo(params.id ?? '')) return tokens.undo(params.slug ?? '', params.id ?? '');
+      if (findEdits.undo(params.slug ?? '', params.id ?? '')) return { files: [], stamps: {}, version: null };
       const undo = undos.get(params.id ?? '');
       if (!undo) throw new ServiceError('not-found', "This edit can't be undone any more.");
       undos.delete(params.id ?? '');
@@ -947,6 +1041,9 @@ export const createFakeBackend = (): FakeBackend => {
     ...references.handlers,
     ...folderBook.handlers,
     ...systemBook.handlers,
+    ...reviewUpdates.handlers,
+    ...codeChanged.handlers,
+    ...systemFiles.handlers,
     ...designSystem.handlers,
     ...boardComments.handlers,
     // The comments purpose names the comments it carries (T20); every other purpose is the systems book's.
@@ -964,6 +1061,80 @@ export const createFakeBackend = (): FakeBackend => {
     },
   });
   Object.assign(handlers, checks.handlers);
+
+  // Whiteboards: their own routes, and their answers on the shared routes for a board's slug (fake-whiteboards.ts).
+  const whiteboards = createFakeWhiteboards({
+    emitEvent: (event) => {
+      seq += 1;
+      const full: ChangeEvent = { ...event, seq };
+      for (const listener of listeners) listener(full);
+    },
+    addArtifact: (summary) => {
+      artifactList.push(summary);
+      emit(summary.slug, 'added');
+    },
+    updateArtifact: (summary) => {
+      const at = artifactList.findIndex((item) => item.slug === summary.slug);
+      if (at >= 0) artifactList[at] = summary;
+      emit(summary.slug, 'design');
+    },
+    removeArtifact: (slug) => {
+      const at = artifactList.findIndex((item) => item.slug === slug);
+      if (at >= 0) artifactList.splice(at, 1);
+      emit(slug, 'removed');
+    },
+  });
+  // Safe: the board handlers answer the shapes `ApiRoutes` declares for their keys; the map loses the per-key link.
+  const anyHandlers = handlers as Record<string, unknown>;
+  Object.assign(anyHandlers, whiteboards.handlers);
+  const drawings = createFakeDrawings({
+    emitEvent: (event) => {
+      seq += 1;
+      for (const listener of listeners) listener({ ...event, seq });
+    },
+    design: (slug) => get(slug).design,
+    // The layout is kept in front of this backend (fake-layout.ts), so it is asked where the page can see it.
+    layoutText: (slug) => (window as unknown as { __dcFake?: { layout?: { text: (slug: string) => string | null } } }).__dcFake?.layout?.text(slug) ?? null,
+  });
+  Object.assign(anyHandlers, drawings.handlers);
+  const kept = createFakeKept((event) => {
+    seq += 1;
+    for (const listener of listeners) listener({ ...event, seq });
+  });
+  Object.assign(anyHandlers, kept.handlers);
+  for (const key of ['GET /designs/:slug', 'GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug', 'DELETE /designs/:slug'] as const) {
+    anyHandlers[key] = whiteboards.wrap(key, handlers[key] as Parameters<typeof whiteboards.wrap>[1]);
+  }
+
+  // Data pages: the four routes the data page view calls, and the chat prompt on a data page's slug (fake-data.ts).
+  const data = createFakeData({
+    emitEvent: (event) => {
+      seq += 1;
+      const full: ChangeEvent = { ...event, seq };
+      for (const listener of listeners) listener(full);
+    },
+    addArtifact: (summary) => {
+      artifactList.push(summary);
+      emit(summary.slug, 'added');
+    },
+    updateArtifact: (summary) => {
+      const at = artifactList.findIndex((item) => item.slug === summary.slug);
+      if (at >= 0) artifactList[at] = summary;
+      emit(summary.slug, 'design');
+    },
+    removeArtifact: (slug) => {
+      const at = artifactList.findIndex((item) => item.slug === slug);
+      if (at >= 0) artifactList.splice(at, 1);
+    },
+  });
+  Object.assign(anyHandlers, data.handlers);
+  const dataLive = createFakeDataLive(anyHandlers as Parameters<typeof createFakeDataLive>[0], (slug, reason) => {
+    seq += 1;
+    for (const listener of listeners) listener({ slug, kind: 'data', dataChange: reason, seq });
+  });
+  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /designs/:slug/export', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts', 'PATCH /designs/:slug', 'POST /designs/:slug/comments', 'PATCH /designs/:slug/comments/:id', 'DELETE /designs/:slug/comments/:id', 'POST /designs/:slug/comments/mark-sent'] as const) {
+    anyHandlers[key] = data.wrap(key, anyHandlers[key] as Parameters<typeof data.wrap>[1]);
+  }
 
   const call: FakeBackend['call'] = async (key, args) => {
     await new Promise((resolve) => setTimeout(resolve, 60 + Math.random() * 120));
@@ -1102,6 +1273,11 @@ export const createFakeBackend = (): FakeBackend => {
       return () => void listeners.delete(listener);
     },
     writePending,
+    whiteboards: whiteboards.hooks,
+    drawings: drawings.hooks,
+    data: data.hooks,
+    dataLive,
+    kept: kept.hooks,
     checks: checks.hooks,
     writeFile,
     ageDesign,
@@ -1123,6 +1299,9 @@ export const createFakeBackend = (): FakeBackend => {
     references: references.hooks,
     folders: folderBook.hooks,
     systems: systemBook.hooks,
+    reviewUpdates: reviewUpdates.hooks,
+    codeChanged: codeChanged.hooks,
+    systemFiles: systemFiles.hooks,
     systemComments: boardComments.hooks,
     designSystem: designSystem.hooks,
     setInstructions: (state) => {
@@ -1138,6 +1317,18 @@ export const createFakeBackend = (): FakeBackend => {
       if (!rec) return;
       rec.design.projectDirectory = directory;
       emit(slug, 'design');
+    },
+    artifacts: {
+      add: (summary) => {
+        artifactList.push(summary);
+        emit(summary.slug, 'added');
+      },
+      clear: () => {
+        artifactList.splice(0);
+        emit(null, 'added');
+      },
+      anyTypeChips: () => [...anyTypeChips],
+      typeChips: () => [...typeChips],
     },
     requestSystemOpen: (system, target) => {
       openRequest = { system, target, created: new Date().toISOString() };

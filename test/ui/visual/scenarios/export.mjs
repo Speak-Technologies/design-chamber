@@ -221,6 +221,9 @@ export const run = async (helpers) => {
     await p.shot(`${tag}-11-board-menu`);
     await p.click(`${MENU} [role=menuitem]`, { text: 'Export picture' });
     await waitNotice('Export saved', 'one click saves');
+    await p.settle(800);
+    const boardToasts = JSON.parse(await p.host('JSON.stringify(window.__host.toasts.map((t) => t.message))'));
+    check(!boardToasts.some((t) => /Couldn.t export|already running/.test(t)), `${tag}: Export picture on a board's ⋯ shows no export error beside the saved notice (${boardToasts.join(' | ')})`);
     const last = (await fake('started()')).at(-1);
     check((await fake('started()')).length === before + 1 && last.options.what.scope === 'screens' && last.options.viewports.length === 1 && last.options.scale === 2 && last.options.length === 'full', `${tag}: that screen at that size, 2x, full length (${JSON.stringify(last?.options)})`);
     await dismiss();

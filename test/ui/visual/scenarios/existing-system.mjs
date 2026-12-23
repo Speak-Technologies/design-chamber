@@ -109,7 +109,7 @@ const sheetFlow = async (h, surface, width, theme) => {
   h.check((await text(p, '.dc-newsys-found-line')) === 'Found 24 colours, 2 type styles, 3 shadows, 1 font file in 4 files.', `${tag}: the found sentence`);
   h.check(read.includes('It saw 1 page and 14 component files.'), `${tag}: the missed line says what was seen but never parsed`);
   h.check(read.includes('Left for the agent: design-system/index.html, 3 docs and 14 component files.'), `${tag}: what is left for the agent is named`);
-  h.check(read.includes("Skipped bundle.css. It's larger than 1 MB, so it wasn't read."), `${tag}: the skipped file is named with its reason`);
+  h.check(h.straight(read).includes("Skipped bundle.css. It's larger than 1 MB, so it wasn't read."), `${tag}: the skipped file is named with its reason`);
   h.check((await text(p, '.dc-newsys-g-result details summary')) === 'Files read (6)', `${tag}: Files read counts the real read, not the files with values`);
   h.check(read.includes('Font: Speak Sans 400') && read.includes('Check you’re allowed to use these fonts in designs.'), `${tag}: the location's font is ticked with the licence note`);
 
@@ -186,7 +186,7 @@ const errorsFlow = async (h, surface, width, theme) => {
   const readError = async (input, expected) => {
     await p.type(LOC_INPUT, input);
     await p.click('.dc-newsys-g-where .oc-sdk-btn', { text: 'Read this folder' });
-    await h.checkSoon(() => p.guest(`return (doc.querySelector('${LOC_NOTE}')?.textContent ?? '').includes(${JSON.stringify(expected)})`), `${tag}: "${input}" is refused with the service's sentence`);
+    await h.checkSoon(() => p.guest(`return (doc.querySelector('${LOC_NOTE}')?.textContent ?? '').replace(/[\\u2018\\u2019]/g, "'").includes(${JSON.stringify(expected)})`), `${tag}: "${input}" is refused with the service's sentence`);
     h.check(await p.guest(`return doc.querySelector('${LOC_INPUT}').value === ${JSON.stringify(input)}`), `${tag}: what was typed is kept`);
   };
   await readError('https://example.com/design-system', 'Use the folder on this machine, not a web address.');

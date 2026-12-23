@@ -1,0 +1,331 @@
+/* The design system page where room is short (Phase 4 PR 5 fixes): the rail and a phone, a selection bar that stays in sight
+   in a long Files list, and a phone on its side. Host tokens only (--oc-*, --oc-sdk-*) and the spacing scale (--dc-s1 to
+   --dc-s6). This file is read after styles.css and system-assets.css, so equal selectors here win. */
+
+/* ================================================================ the cover is one line where room is short */
+/* On the full page the cover is the card it always was. In the rail, on a phone and on a window under 480 px high it is a
+   strip: the system's mark, its name and when it changed, with the rest (the line about it and its colours) one tap away. The
+   strip is the toggle's whole width, so the tap target is the strip. */
+.dc-cover {
+  --dc-cover-strip: 36px;
+  position: relative;
+}
+[data-dc-pointer='coarse'] .dc-cover {
+  --dc-cover-strip: var(--dc-touch);
+}
+.dc-cover-toggle {
+  display: none;
+}
+.dc-cover[data-compact='true'] .dc-cover-toggle {
+  display: block;
+}
+.dc-cover-toggle {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--dc-cover-strip);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+.dc-cover-toggle:hover {
+  background: var(--oc-hover);
+}
+.dc-cover-toggle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--oc-primary) 60%, transparent);
+  outline-offset: -2px;
+}
+.dc-cover-chev {
+  position: absolute;
+  top: 50%;
+  right: var(--dc-s4);
+  width: 6px;
+  height: 6px;
+  margin-top: -4px;
+  border-right: 1.5px solid var(--oc-muted);
+  border-bottom: 1.5px solid var(--oc-muted);
+  transform: rotate(45deg);
+  transition: transform 120ms ease-out;
+}
+.dc-cover[data-open='true'] .dc-cover-chev {
+  transform: rotate(-135deg);
+  margin-top: -2px;
+}
+/* Open: the toggle shrinks to a square at the corner so the colours under it can still be pointed at. */
+.dc-cover[data-open='true'] .dc-cover-toggle {
+  left: auto;
+  width: var(--dc-cover-strip);
+}
+.dc-cover[data-open='true'] .dc-cover-chev {
+  right: calc(50% - 3px);
+}
+.dc-cover[data-compact='true'][data-open='true'] .dc-cover-text {
+  padding-right: var(--dc-cover-strip);
+}
+.dc-cover[data-compact='true'][data-open='true'] .dc-cover-desc {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.dc-cover[data-compact='true'][data-open='false'] {
+  align-items: center;
+  gap: var(--dc-s2);
+  min-height: var(--dc-cover-strip);
+  padding: 0 var(--dc-s3);
+}
+.dc-cover[data-compact='true'][data-open='false'] .dc-cover-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.dc-cover[data-compact='true'][data-open='false'] .dc-cover-text {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--dc-s2);
+  padding-right: var(--dc-s6);
+}
+.dc-cover[data-compact='true'][data-open='false'] .dc-cover-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-cover[data-compact='true'][data-open='false'] :is(.dc-cover-desc, .dc-cover-plates) {
+  display: none;
+}
+.dc-cover[data-compact='true'][data-open='false'] .dc-cover-updated {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The same strip on a narrow page and on a window under 480 px high that is wider than it is tall. */
+@media (max-width: 620px), (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .dc-cover .dc-cover-toggle {
+    display: block;
+  }
+  .dc-cover[data-open='true'] .dc-cover-text {
+    padding-right: var(--dc-cover-strip);
+  }
+  .dc-cover[data-open='false'] {
+    align-items: center;
+    gap: var(--dc-s2);
+    min-height: var(--dc-cover-strip);
+    padding: 0 var(--dc-s3);
+  }
+  .dc-cover[data-open='false'] .dc-cover-mark {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+  .dc-cover[data-open='false'] .dc-cover-text {
+    flex-direction: row;
+    align-items: baseline;
+    gap: var(--dc-s2);
+    padding-right: var(--dc-s6);
+  }
+  .dc-cover[data-open='false'] .dc-cover-name {
+    min-width: 0;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dc-cover[data-open='false'] :is(.dc-cover-desc, .dc-cover-plates) {
+    display: none;
+  }
+  .dc-cover[data-open='false'] .dc-cover-updated {
+    flex: none;
+    white-space: nowrap;
+  }
+}
+
+/* The rail's head over the sections takes a little less: this list is the thing the rail is for. */
+.dc-syspg[data-surface='panel'] .dc-syspg-panelhead {
+  padding: var(--dc-s2) var(--dc-s4) var(--dc-s1);
+}
+.dc-syspg-railhint {
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s4) var(--dc-s3);
+}
+
+/* A rail under about 760 px tall (a laptop window) gives the board a little less so the list shows four whole rows and not two:
+   the board there is a glance at the system, the sections are the work. Taller rails keep the 40% they had. */
+@media (min-height: 481px) and (max-height: 760px) {
+  .dc-syspg[data-surface='panel'] .dc-syspg-stage {
+    flex-basis: 34%;
+    min-height: 170px;
+  }
+  .dc-syspg[data-surface='panel'] .dc-syspg-review {
+    padding-block: var(--dc-s2);
+  }
+}
+/* A phone upright has the height but its strip and its buttons are 44 px tall, so it gives the board a little too (a tall
+   rail with a mouse keeps its 40%). */
+@media (max-width: 480px) and (min-height: 761px) {
+  [data-dc-pointer='coarse'] .dc-syspg[data-surface='panel'] .dc-syspg-stage {
+    flex-basis: 36%;
+  }
+}
+
+/* ================================================================ a phone on its side */
+/* Height is the scarce thing: a window wider than it is tall and under 480 px high (844 x 390, 667 x 375, 932 x 430). The board
+   and the sections sit side by side, the message box is shut until Ask is tapped, the cover is the strip, and the review is
+   one row. */
+.dc-syspg-tools .dc-syspg-askbtn {
+  display: none;
+}
+
+@media (max-height: 480px) and (min-aspect-ratio: 1/1) {
+  .dc-syspg-tools .dc-syspg-askbtn {
+    display: inline-flex;
+  }
+  .dc-syspg-stage > .dc-ask-corner {
+    display: none;
+  }
+  [data-dc-pointer='coarse'] .dc-syspg-tools .oc-sdk-btn,
+  [data-dc-pointer='coarse'] .dc-syspg-tools .dc-iconbtn {
+    min-height: var(--dc-touch);
+  }
+  [data-dc-pointer='coarse'] .dc-syspg-tools .dc-iconbtn {
+    min-width: var(--dc-touch);
+  }
+
+  /* ---------------------------------------------------------------- board and sections side by side */
+  .dc-syspg[data-surface='panel'] .dc-syspg-body {
+    flex-direction: row;
+  }
+  .dc-syspg[data-surface='panel'] .dc-syspg-stage,
+  .dc-syspg[data-surface='panel'][data-previewing='true'] .dc-syspg-stage,
+  .dc-syspg[data-surface='panel'][data-stage-view='screens'] .dc-syspg-stage {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .dc-syspg[data-surface='panel'] .dc-syspg-panel {
+    flex: 0 0 min(24rem, 52%);
+    width: auto;
+    border-top: 0;
+    border-left: 1px solid var(--dc-hair);
+  }
+  /* Too short to hold everything whole: the list gives way, the comments keep at most 40% and scroll, so the review
+     stays on screen. */
+  .dc-syspg[data-surface='panel'] .dc-bc {
+    flex: 0 1 auto;
+    min-height: auto;
+    max-height: 40%;
+  }
+  .dc-syspg-scroll {
+    min-height: 5rem;
+  }
+  /* Writing a note or a comment takes the room for that moment: the list gives way and the card scrolls if it must. */
+  .dc-bc-dock {
+    min-height: 0;
+    overflow: auto;
+  }
+  .dc-syspg[data-surface='panel'] .dc-bc:has(> .dc-bc-dock:not(:empty)) {
+    max-height: 100%;
+  }
+  .dc-syspg-panel:has(.dc-syspg-note, .dc-bc-dock:not(:empty)) .dc-syspg-scroll {
+    min-height: 0;
+  }
+  /* A repo system can carry two warnings and "+2 more" above everything: they scroll in a short space of their own. */
+  .dc-syspg[data-surface='panel'] > .dc-notices {
+    flex: none;
+    max-height: 25vh;
+    overflow-y: auto;
+  }
+
+  /* ---------------------------------------------------------------- the message box, over the foot of the stage; Ask is in the header here */
+  .dc-syspg-stage {
+    overflow: hidden;
+  }
+  .dc-syspg-stage > .dc-ask {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 6;
+    padding: var(--dc-s1) var(--dc-s2);
+    box-shadow: var(--oc-sdk-float);
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-box {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    max-width: none;
+    padding-block: var(--dc-s1);
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-chip {
+    flex: 0 1 40%;
+    flex-wrap: nowrap;
+    align-self: center;
+    padding-block: 0;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-chip-where {
+    display: none;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-input.oc-sdk-input {
+    flex: 1 1 10rem;
+    width: auto;
+    min-width: 0;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-foot {
+    display: contents;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-target[data-reason='none'] {
+    display: none;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-status,
+  .dc-syspg-stage > .dc-ask .dc-ask-target[data-reason='limit'],
+  .dc-syspg-stage > .dc-ask .dc-ask-target[data-reason='viewing'] {
+    flex: 0 1 12rem;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-msg {
+    flex: 1 1 100%;
+  }
+  /* Close ends the row. */
+  .dc-syspg-stage > .dc-ask .dc-ask-box > .dc-ask-close {
+    position: static;
+    order: 9;
+  }
+  .dc-syspg-stage > .dc-ask .dc-ask-box > :is(.dc-ask-chip, .dc-ask-extra, .dc-ask-input.oc-sdk-input) {
+    margin-right: 0;
+  }
+
+  /* ---------------------------------------------------------------- the review is one row, the rail's buttons are in More */
+  .dc-syspg-review:not(:has(.dc-syspg-note)) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: var(--dc-s2) var(--dc-s3);
+  }
+  .dc-syspg-review:not(:has(.dc-syspg-note)) .dc-syspg-review-text {
+    flex: 1 1 7rem;
+    min-width: 0;
+  }
+  .dc-syspg-review:not(:has(.dc-syspg-note)) .dc-syspg-review-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+  .dc-syspg-review:not(:has(.dc-syspg-note)) .dc-syspg-review-actions .oc-sdk-btn {
+    flex: 0 0 auto;
+  }
+  [data-dc-pointer='coarse'] .dc-syspg-review .oc-sdk-btn {
+    min-height: var(--dc-touch);
+  }
+  .dc-syspg-railactions {
+    display: none;
+  }
+  .dc-syspg-note {
+    min-height: 0;
+    height: 2.75rem;
+    resize: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-cover-chev {
+    transition: none;
+  }
+}

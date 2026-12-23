@@ -12,8 +12,9 @@ import { unavailable, type UploadStore } from '../../../src/service/context.ts';
 import { ApiError } from '../../../src/service/http.ts';
 import { createReferences, LINKED_FOLDER_MESSAGE, UNDO_GONE_MESSAGE, type ReferencesService } from '../../../src/service/references/store.ts';
 import { DECK_SENTENCE } from '../../../src/service/references/types.ts';
+import { createDesignStore } from '../../../src/service/store.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
-import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
+import { linkTo, useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 import { GIF, PDF, PNG } from './fixtures.ts';
 
 type Rig = { tmp: TmpRoot; ctx: FakeContext; refs: ReferencesService; upload(bytes: Uint8Array): string; clock: { at: number } };
@@ -172,6 +173,18 @@ describe('remove and undo', () => {
     assert.deepEqual(await ledger(r), [], 'the removal was never told: nothing to tell');
     assert.deepEqual(await readdir(r.tmp.at('.trash')), [], 'the trash folder is gone');
     await assert.rejects(r.refs.undo('d', undoId), { message: UNDO_GONE_MESSAGE }, 'once only');
+  });
+
+  test('undo works when the designs folder is reached through a link', async (t) => {
+    const r = await rig(t);
+    // The real store: it answers the design's folder with every link resolved.
+    Object.assign(r.ctx, { store: createDesignStore({ settings: r.ctx.settings, log: r.ctx.log }) });
+    await r.ctx.settings.update({ root: await linkTo(t, r.tmp.root) });
+    await add(r, 'logo.png', PNG);
+    const { undoId } = await r.refs.remove('d', 'logo.png');
+    assert.deepEqual(await names(r), []);
+    await r.refs.undo('d', undoId);
+    assert.deepEqual(await names(r), ['logo.png']);
   });
 
   test('an untold add then remove then undo is an add again', async (t) => {

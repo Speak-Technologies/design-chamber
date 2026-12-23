@@ -30,13 +30,16 @@ import path from 'node:path';
 
 import type { CopyRecordView, DesignSystemActionResponse, DesignSystemView, SystemPreviewResponse } from '../../shared/api.ts';
 import { SNAPSHOT_BYTES_MAX, SNAPSHOT_FILES_MAX, SYSTEM_ID_PATTERN } from '../../shared/limits.ts';
+import { linkDraftMessage } from '../../shared/review-updates-text.ts';
 import {
   componentDiff,
   COPY_DIR,
   COPY_FILES_MAX,
   COPY_JSON_FILE,
   copyDrift,
+  DESIGN_TOKENS_FILE_MAX,
   designSystemStatus,
+  designTokensOf,
   designSystemSummary,
   isCopyRel,
   overridesOf,
@@ -49,7 +52,7 @@ import type { CopyRecord, ServiceState, SystemDetail, SystemSummary } from '../.
 import type { ChangeHub, DesignStore, Logger, SelfWrites, ServiceContext } from '../context.ts';
 import { readTokensFile } from '../edits/ops-tokens.ts';
 import { ApiError } from '../http.ts';
-import { renameWithRetry, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
+import { chamberFolderOf, renameWithRetry, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { readCopyRecord, readCopyRecordIn } from '../store.ts';
 import { ensureVersionsService, listTracked, toSummary, treeHashOf, type VersionsService } from '../versions.ts';
 import { ensureSystemStore, type SystemStore } from './store.ts';
@@ -58,7 +61,7 @@ import { snapshotTamperedMessage } from './snapshot.ts';
 // ---- sentences (§5.4, §3.2) ----
 
 export const LINK_SYSTEM_GONE_MESSAGE = 'That design system is no longer in your Designs folder.';
-export const linkDraftMessage = (name: string): string => `${name} is a draft, so it can't be used for designs yet.`;
+export { linkDraftMessage };
 export const linkBeingChangedMessage = (name: string): string => `${name} is being changed. Try again in a moment.`;
 export const linkTooLargeMessage = (name: string): string => `${name}'s files are too large to copy into this design.`;
 export const LINK_SWAP_BUSY_MESSAGE = "Another program is using this design's files. Close it and try again.";
@@ -252,6 +255,8 @@ const isComplete = async (stagingDir: string): Promise<boolean> => {
  */
 export const recoverCopy = async (designDir: string): Promise<void> => {
   const chamber = path.join(designDir, '.chamber');
+  // A `.chamber` that is a link is never walked: what it points at is not this design's to move or remove.
+  if ((await chamberFolderOf(designDir)) !== 'folder') return;
   const entries = await readdir(chamber, { withFileTypes: true }).catch(() => []);
   const withPrefix = (prefix: string): string[] =>
     entries.filter((entry) => entry.isDirectory() && entry.name.startsWith(prefix)).map((entry) => path.join(chamber, entry.name));
@@ -642,6 +647,9 @@ export const createLinkService = (deps: LinkServiceDeps): LinkService => {
       ownTokens: linked === null ? 0 : ownTokensOf(copyCss, designCss).length,
       choiceProblem: record.state.systemChoiceProblem ?? null,
       stamp: designSystemStamp(copy.kind === 'ok' ? copy.bytes : null, designTokens.kind === 'read' ? designTokens.bytes : null),
+      // WP-C5a: the design's own tokens for the Properties panel. Read through `resolvePlainTarget` (a link gives
+      // none, and nothing about where it points), only a UTF-8 file within `DESIGN_TOKENS_FILE_MAX` bytes.
+      tokens: designTokens.kind === 'read' && designTokens.utf8 && designTokens.bytes.length <= DESIGN_TOKENS_FILE_MAX ? designTokensOf(designTokens.text) : [],
     };
   };
 

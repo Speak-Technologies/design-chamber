@@ -1,9 +1,9 @@
 # Gates for every merge into master: typecheck + build + tests via `npm run check`, then the
-# OpenChamber SDK's own package check (`npm run guest-check`), on Ubuntu, Windows and Fedora. Node 22.x (≥ 22.18 strips TypeScript natively for node:test).
-# macOS is not run here (10x runner cost): run `npm run check` on a Mac before merging
-# macOS-affecting changes (docs/testing/MACOS.md).
-# Browser, thumbnail and e2e tests run everywhere: Chrome is preinstalled on the ubuntu and
-# Windows images; the Fedora job installs Fedora's Chromium and runs as a non-root user.
+# OpenChamber SDK's own package check (`npm run guest-check`), on Ubuntu, Windows, macOS and Fedora. Node 22.x (≥ 22.18 strips TypeScript natively for node:test).
+# The repo is public, so GitHub's standard runners cost nothing, macOS included. What only a person
+# at a Mac can check (privacy prompts, Finder, the app itself) is in docs/testing/MACOS.md.
+# Browser, thumbnail and e2e tests run everywhere: Chrome is preinstalled on the Ubuntu, Windows
+# and macOS images; the Fedora job installs Fedora's Chromium and runs as a non-root user.
 name: CI
 
 on:
@@ -21,9 +21,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -51,12 +51,15 @@ jobs:
       image: fedora:latest
       # Chromium's sandbox needs user namespaces, which Docker's default seccomp profile blocks.
       options: --security-opt seccomp=unconfined
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       # git for actions/checkout; unzip for the system-unzip ZIP test; Fedora's own Chromium
-      # (`chromium-browser`) so the browser, thumbnail and e2e tests run here too.
+      # (`chromium-browser`) so the browser, thumbnail and e2e tests run here too. Fedora's nodejs
+      # carries English locale data only; nodejs-full-i18n adds the rest, which the data page tests
+      # need to write numbers and dates as a German or British window does (official Node builds have it).
+      # A slow mirror can stall this step past the job's limit: under 200 kB/s for 15 s, dnf drops it and tries another.
       - name: Install Node.js, Chromium and tools
-        run: dnf install -y --setopt=install_weak_deps=False nodejs npm git unzip chromium
+        run: dnf install -y --setopt=install_weak_deps=False --setopt=minrate=200k --setopt=timeout=15 --setopt=max_parallel_downloads=10 nodejs nodejs-full-i18n npm git unzip chromium
       - uses: actions/checkout@v7
       # Tests run as a normal user, like a real desktop: no root-only --no-sandbox path, and the
       # posix permission test is not skipped.

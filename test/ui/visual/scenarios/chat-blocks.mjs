@@ -3,6 +3,8 @@
 // arguments, service down, Open and Comment, the rail not available) and DirectionPick (three
 // options, a missing and a no-Chrome option, a pick, the answer replayed, a note, no options, an
 // answer the host refuses, four options, the keyboard). Light and dark, at chat widths 360 and 640.
+// Then the card for every other type (a whiteboard, a data page, a design system, an unknown item) and a problem the
+// service answered with, at the rail's 320 and at 640.
 // Then the phone (390 x 844): the card's Open that cannot open, DirectionPick, a SystemAsk that cannot reach the
 // service, and how often an unanswered SystemAsk asks once its ticket has expired or while the service is down.
 // `helpers` is what the other scenarios use: openPage, check, sleep.
@@ -19,6 +21,7 @@ export const run = async (helpers) => {
       await directionPick(helpers, width, theme);
     }
   }
+  for (const theme of ['dark', 'light']) for (const width of [320, 640]) await otherTypes(helpers, width, theme);
   for (const theme of ['dark', 'light']) await phone(helpers, theme);
   await asking(helpers);
   await slowPreview(helpers);
@@ -132,7 +135,7 @@ const designCard = async ({ openPage, check }, width, theme) => {
   await p.close();
 
   // ---- the service does not answer, then Try again works
-  p = await open('down', CARD('coffee-subscription'), { 'GET /designs/:slug': { status: 500, body: { error: 'internal', message: 'The local service didn’t answer.' } } });
+  p = await open('down', CARD('coffee-subscription'), { 'GET /designs/:slug': NO_ANSWER });
   await p.waitFor('return !!doc.querySelector(".dcb-notice button")', 'the service-down notice');
   check((await p.guest('return doc.querySelector(".dcb-notice-text")?.textContent')) === 'Design Chamber isn’t responding.', `${base}: the service down says so`);
   await p.shot(`${base}-9-service-down`);
@@ -252,6 +255,77 @@ const themeSwitch = async ({ openPage, check }) => {
   await p.close();
 };
 
+const FAKE = 'window.frames[0].__dcFake';
+
+/** The card for the items that are not a page or canvas. Each opens on a service that is down, gets its item, then Try again. */
+const otherTypes = async ({ openPage, check, checkSoon }, width, theme) => {
+  const base = `blocks-card-types-${width}-${theme}`;
+  console.log(base);
+  const open = async (label, slug, setup) => {
+    const p = await openPage({ width, height: 560, surface: 'block', theme, label: `${base}-${label}`, block: CARD(slug), routes: { 'GET /designs/:slug': NO_ANSWER } });
+    await p.waitFor('return !!doc.querySelector(".dcb-notice button")', 'the service-down notice');
+    if (setup) await p.host(`${setup}; true`);
+    await p.route('GET /designs/:slug', null);
+    await p.click('.dcb-notice button', { text: 'Try again' });
+    await p.waitFor('return !!doc.querySelector(".dcb-card[data-state=ready] .dcb-preview:not([data-state=loading])")', `the ${label} card`);
+    await p.settle(200);
+    return p;
+  };
+  const read = (p) => p.guest(`return {
+    title: doc.querySelector('.dcb-card-title')?.textContent,
+    kind: doc.querySelector('.dcb-kind')?.textContent,
+    line: doc.querySelector('.dcb-card-line')?.textContent ?? '',
+    preview: doc.querySelector('.dcb-preview')?.dataset.state,
+    buttons: [...doc.querySelectorAll('.dcb-actions button')].map((b) => b.textContent.trim()).join(),
+  }`);
+  const opens = async (p, tag) => {
+    await p.click('.dcb-actions button', { text: 'Open' });
+    await checkSoon(async () => (await p.host('window.__host.surfacesOpened.length')) === 1, `${tag}: Open opens the rail`);
+    const left = await p.host(`JSON.stringify(${FAKE}.routeLastBody('POST /open-request'))`);
+    check((await p.host('window.__host.toasts.length')) === 0, `${tag}: with no error`);
+    return JSON.parse(left);
+  };
+
+  let p = await open('whiteboard', 'sprint-retro', `${FAKE}.whiteboards.seed()`);
+  let card = await read(p);
+  check(card.title === 'Sprint 14 retro' && card.kind === 'Whiteboard' && card.preview === 'ready' && card.buttons === 'Open,Present', `${base}: a whiteboard is its name, type, picture and buttons (${JSON.stringify(card)})`);
+  check(await fitsWidth(p), `${base}: nothing wider than the chat column`);
+  await sized(p, check, `${base}-whiteboard`);
+  await p.shot(`${base}-1-whiteboard`);
+  check((await opens(p, `${base}-whiteboard`)).slug === 'sprint-retro', `${base}: on that whiteboard`);
+  await p.close();
+
+  p = await open('data', 'store-performance', `${FAKE}.data.seed()`);
+  card = await read(p);
+  check(card.title === 'Store performance' && card.kind === 'Data' && card.buttons === 'Open,Present', `${base}: a data page (${JSON.stringify(card)})`);
+  await p.shot(`${base}-2-data`);
+  check((await opens(p, `${base}-data`)).slug === 'store-performance', `${base}: on that data page`);
+  await p.close();
+
+  p = await open('system', 'acme', null);
+  card = await read(p);
+  check(card.title === 'Acme' && card.kind === 'Design system' && card.preview === 'mark' && card.buttons === 'Open', `${base}: a design system (${JSON.stringify(card)})`);
+  await p.shot(`${base}-3-system`);
+  check((await opens(p, `${base}-system`)).system === 'acme', `${base}: Open goes to the system`);
+  await p.close();
+
+  const unknown = { type: 'unknown', slug: 'q4-storyboard', declared: 'storyboard', title: 'Q4 storyboard', reason: 'newer', updated: '2026-10-02T10:00:00.000Z' };
+  p = await open('unknown', 'q4-storyboard', `${FAKE}.artifacts.add(${JSON.stringify(unknown)})`);
+  card = await read(p);
+  check(card.title === 'Q4 storyboard' && card.kind === 'Storyboard' && card.line === 'Made with a newer Design Chamber. Update to open it.' && card.buttons === '', `${base}: an unknown item says its name and why, with nothing to press (${JSON.stringify(card)})`);
+  await p.shot(`${base}-4-unknown`);
+  await p.close();
+
+  // The service answered: its sentence, never "isn’t responding".
+  p = await openPage({ width, height: 560, surface: 'block', theme, label: `${base}-problem`, block: CARD('sprint-retro'), routes: { 'GET /designs/:slug': { status: 400, body: { error: 'bad-path', message: 'Design Chamber can’t read your Designs folder. Check that this computer lets it open the folder.' } } } });
+  await p.waitFor('return !!doc.querySelector(".dcb-notice button")', 'the problem notice');
+  const said = await p.guest('return doc.querySelector(".dcb-notice").textContent');
+  check(said.includes('This card couldn’t load.') && said.includes('can’t read your Designs folder') && !said.includes('responding'), `${base}: a real problem says what is wrong (${said})`);
+  await p.shot(`${base}-5-problem`);
+  await p.close();
+};
+
+const NO_ANSWER = { throws: 'The Design Chamber service is not running.' };
 const ROUND_ONE = { name: 'SystemAsk', args: { kind: 'interview-1', ticket: 'sb_abcdefghij12', systemId: '', proposalId: '', calls: '' } };
 const DOWN = { status: 500, body: { error: 'internal', message: 'The local service didn’t answer.' } };
 
@@ -285,7 +359,7 @@ const phone = async (helpers, theme) => {
   await toastShot(helpers, p, `${base}-2-card-not-here`);
   await p.close();
 
-  p = await open('card-down', CARD('coffee-subscription'), { 'GET /designs/:slug': DOWN });
+  p = await open('card-down', CARD('coffee-subscription'), { 'GET /designs/:slug': NO_ANSWER });
   await p.waitFor('return !!doc.querySelector(".dcb-notice button")', 'the service-down notice');
   check((await p.guest('return doc.querySelector(".dcb-notice-text")?.textContent')) === 'Design Chamber isn’t responding on your computer. Try again in a moment.', `${base}: a card says the service is on the computer`);
   await p.shot(`${base}-3-card-down`);

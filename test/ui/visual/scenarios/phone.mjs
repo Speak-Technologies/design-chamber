@@ -1,14 +1,15 @@
 // Visual scenario for the phone shell (documentation/specs/native-extras.md §2.2, U3) on a 390 x 844 phone, dark
 // and light: the full-screen page on a phone is the rail app (list, a canvas, a page, Settings), with no footer
-// hint and no first-run tip, at most two live frames, and no Reveal, Export or Copy path in its menus; the
+// hint and no first-run tip, at most four live frames, and no Reveal, Export or Copy path in its menus; the
 // on-screen keyboard lifts the content and the sheets above it. The phone's panel tab keeps a hint and a tip in
 // the phone's words. A desktop rail (no device) keeps every entry: the main rail and page walks in shoot.mjs
 // shoot the desktop unchanged. The keyboard part at the end is a 375 x 667 phone (and 390 x 844) with the comment
-// card or the text box open: the text box and its buttons stay on screen above the keyboard.
+// card or the text box open: the text box and its buttons stay on screen above the keyboard. The list's header is
+// measured at 320 to 390 px: New stays whole beside three 44 px icon buttons and the title.
 
 const CANVAS = 'coffee-subscription';
 const PAGE = 'northwind-pricing';
-const COMPUTER_ONLY = ['Reveal in folder', 'Export ZIP', 'Export single-file HTML', 'Export screen as HTML…', 'Copy path'];
+const COMPUTER_ONLY = ['Show in folder', 'Export ZIP', 'Export single-file HTML', 'Export screen as HTML…', 'Copy path'];
 
 const menuLabels = (p) => p.guest('return [...doc.querySelectorAll(".dc-popup [role=\\"menuitem\\"]")].map((n) => n.querySelector(".oc-sdk-option-label")?.textContent ?? "")');
 const closeMenu = async (p) => {
@@ -105,6 +106,7 @@ const keyboardCases = async ({ PHONE, openPage, check, checkSoon, listReady, thu
     check((await shown('.dc-bottom-dock')) && (await p.guest('return doc.querySelector(".dc-composer textarea")?.value')) === 'Typed above the keyboard', `${tag}: the keyboard goes and the ask bar is back, the words kept`);
 
     // The ask bar stays when the keyboard is up for the ask bar itself.
+    await p.openAsk();
     await p.guest('doc.querySelector(".dc-ask-input").focus(); return true');
     await keyboard(keyboards[0]);
     check(await shown('.dc-ask-input'), `${tag}: typing in the ask bar keeps it, card open or not`);
@@ -153,9 +155,35 @@ const keyboardCases = async ({ PHONE, openPage, check, checkSoon, listReady, thu
   }
 };
 
+/** The list's header on narrow and common phones: everything whole inside it, the title unshortened, New opens by finger. */
+const headerCases = async ({ PHONE, openPage, check, checkSoon, listReady }, theme) => {
+  for (const [width, surface] of [[320, 'panel'], [320, 'page'], [360, 'panel'], [375, 'panel'], [390, 'panel'], [390, 'page']]) {
+    const tag = `phone-${width}-${theme}-${surface}-header`;
+    const p = await openPage({ ...PHONE, width, surface, theme, label: tag });
+    console.log(tag);
+    await listReady(p);
+    const head = await p.guest(`
+      const head = doc.querySelector('.dc-rail-head'); const style = getComputedStyle(head); const box = head.getBoundingClientRect();
+      const right = Math.min(box.right, doc.documentElement.clientWidth) - parseFloat(style.paddingRight);
+      const all = [...head.children].filter((n) => !n.classList.contains('dc-spacer')).map((n) => n.getBoundingClientRect());
+      const make = head.querySelector('.oc-sdk-btn').getBoundingClientRect(); const title = head.querySelector('.dc-rail-title');
+      return { over: Math.max(0, ...all.map((r) => r.right - right)), laps: all.slice(1).filter((r, i) => r.left < all[i].right - 0.5).length, title: title.scrollWidth <= title.clientWidth,
+        icons: [...head.querySelectorAll('.dc-iconbtn')].map((n) => n.getBoundingClientRect()).every((r) => r.width >= 44 && r.height >= 44), make: { x: make.left + make.width / 2, y: make.top + make.height / 2, w: make.width, h: make.height } };`);
+    check(head.over <= 0.5 && head.laps === 0, `${tag}: every header control sits whole inside the header (${head.over.toFixed(1)} px over, ${head.laps} overlapping)`);
+    check(head.title, `${tag}: the title reads in full`);
+    check(head.icons && head.make.h >= 44, `${tag}: the header's buttons stay 44 px`);
+    await p.shot(tag);
+    await p.tap(head.make.x, head.make.y);
+    await checkSoon(() => p.guest('return !!doc.querySelector(".dc-popup")'), `${tag}: a tap on New opens its menu`);
+    await p.close();
+  }
+};
+
 export const run = async (helpers) => {
   const { PHONE, openPage, check, listReady, thumbsReady, wallReady } = helpers;
   for (const theme of ['dark', 'light']) {
+    await headerCases(helpers, theme);
+
     // ---------------------------------------------------------------- the phone page (More → Design Chamber)
     {
       const tag = `phone-390-${theme}-page`;
@@ -177,7 +205,7 @@ export const run = async (helpers) => {
       await p.click(`.dc-row[data-slug="${CANVAS}"] .dc-iconbtn`);
       await p.waitFor('return !!doc.querySelector(".dc-popup")', 'the row menu');
       const rowMenu = await menuLabels(p);
-      check(!rowMenu.includes('Reveal in folder') && rowMenu.includes('Rename') && rowMenu.includes('Add to folder…'), `${tag}: the row menu has no Reveal (${rowMenu.join(', ')})`);
+      check(!rowMenu.includes('Show in folder') && rowMenu.includes('Rename') && rowMenu.includes('Add to folder…'), `${tag}: the row menu has no Reveal (${rowMenu.join(', ')})`);
       await p.shot(`${tag}-2-row-menu`);
       await closeMenu(p);
 
@@ -187,7 +215,7 @@ export const run = async (helpers) => {
       await p.settle(1200);
       check(await p.guest('return !doc.querySelector(".dc-hint")'), `${tag}: no footer hint on the phone page`);
       const live = await p.guest('return [...doc.querySelectorAll(".dc-board")].filter((b) => b.dataset.state && b.dataset.state !== "idle").length');
-      check(live <= 2, `${tag}: at most two live frames on a phone (${live})`);
+      check(live <= 4, `${tag}: at most four live frames on a phone (${live})`);
       await p.shot(`${tag}-3-canvas`);
       await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
       await p.waitFor('return !!doc.querySelector(".dc-popup")', 'the viewer menu');
@@ -246,6 +274,8 @@ export const run = async (helpers) => {
       await wallReady(p, 1);
       await p.settle(800);
       check((await p.guest('return doc.querySelector(".dc-hint")?.textContent ?? ""')) === 'Full screen: chats list → More → Design Chamber', `${tag}: the footer hint says where the page is on a phone`);
+      const header = await p.guest('return [...doc.querySelectorAll(".dc-compact-actions button:not(.dc-checks-badge)")].filter((b) => b.getClientRects().length > 0).map((b) => [b.className + " " + (b.getAttribute("aria-label") ?? b.textContent), Math.round(b.getBoundingClientRect().width)])');
+      check(header.length > 0 && header.every(([, w]) => w >= 44), `${tag}: every header button is at least 44 px wide (the Checks pill has its own hit area) (${JSON.stringify(header)})`);
       await p.shot(`${tag}-2-canvas`);
       await p.close();
     }
@@ -264,7 +294,7 @@ export const run = async (helpers) => {
       await p.click('.dc-toolbar-compact .dc-iconbtn[aria-label="More actions"]');
       await p.waitFor('return !!doc.querySelector(".dc-popup")', 'the viewer menu');
       const menu = await menuLabels(p);
-      check(['Reveal in folder', 'Export ZIP', 'Copy path'].every((label) => menu.includes(label)), `${tag}: the desktop menu keeps Reveal, Export and Copy path`);
+      check(['Show in folder', 'Export ZIP', 'Copy path'].every((label) => menu.includes(label)), `${tag}: the desktop menu keeps Reveal, Export and Copy path`);
       check(await p.guest('const b = doc.querySelector(".dc-toolbar-compact .dc-iconbtn").getBoundingClientRect(); return b.width === 32'), `${tag}: desktop icon buttons stay 32 px`);
       await closeMenu(p);
       await p.close();

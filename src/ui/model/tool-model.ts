@@ -24,7 +24,7 @@ export const toolDesignOf = (slug: string, design: Pick<DesignJson, 'entry' | 's
   files: [...design.screens.map((screen) => screen.file), 'tokens.css', 'DESIGN.md'],
 });
 
-export type ToolKind = 'edit' | 'write' | 'read' | 'search' | 'run' | 'web' | 'plan' | 'helper' | 'check' | 'designs';
+export type ToolKind = 'edit' | 'write' | 'read' | 'search' | 'run' | 'web' | 'plan' | 'helper' | 'check' | 'look' | 'designs';
 
 export type ToolWords = {
   kind: ToolKind;
@@ -58,6 +58,7 @@ const KINDS: ReadonlyMap<string, ToolKind> = new Map<string, ToolKind>([
   ['todoread', 'plan'],
   ['task', 'helper'],
   ['design_check', 'check'],
+  ['design_look', 'look'],
   ['design_list', 'designs'],
   ['design_read', 'designs'],
 ]);
@@ -71,12 +72,13 @@ const WITH_PATH: Partial<Record<ToolKind, { verb: string; none: string }>> = {
 };
 
 /** The rest never show a target: a shell command's least of all. */
-const FIXED: Readonly<Record<'run' | 'web' | 'plan' | 'helper' | 'check' | 'designs', readonly [full: string, short: string]>> = {
+const FIXED: Readonly<Record<'run' | 'web' | 'plan' | 'helper' | 'check' | 'look' | 'designs', readonly [full: string, short: string]>> = {
   run: ['Running a command', 'Running a command'],
   web: ['Looking something up online', 'Looking something up online'],
   plan: ['Planning the next steps', 'Planning'],
   helper: ['A helper agent is working', 'Helper agent working'],
   check: ['Checking the design', 'Checking'],
+  look: ['Looking closely at the design', 'Looking closely'],
   designs: ['Reading your designs', 'Reading designs'],
 };
 

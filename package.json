@@ -1,6 +1,6 @@
 {
   "name": "design-chamber",
-  "version": "0.10.1",
+  "version": "0.10.3",
   "description": "Design Chamber: design canvases and pages written by your chat agent, rendered inside OpenChamber.",
   "license": "MIT",
   "private": true,
@@ -38,6 +38,14 @@
         {
           "name": "page",
           "description": "New page: one HTML page shown full screen"
+        },
+        {
+          "name": "board",
+          "description": "New whiteboard: ideas, maps and flows on one board"
+        },
+        {
+          "name": "data",
+          "description": "New data page: numbers, charts and tables from your data"
         },
         {
           "name": "design-system",
@@ -99,6 +107,7 @@
           "turn-failed"
         ]
       },
+      "sessionControl": {},
       "instructions": true,
       "marks": true,
       "skills": "dist/skills",
@@ -112,6 +121,13 @@
           "name": "Design check",
           "icon": "palette",
           "title": "Design check · {input.design}",
+          "output": "text"
+        },
+        {
+          "match": "design_look",
+          "name": "Design look",
+          "icon": "palette",
+          "title": "Design look · {input.design}",
           "output": "text"
         },
         {
@@ -165,6 +181,16 @@
           "entry": "dist/blocks/index.html",
           "height": 480,
           "answers": true
+        },
+        {
+          "name": "DataCard",
+          "description": "One number or chart from a data page, live, with its age and Open. slug: the data page folder name; part: the part id",
+          "args": [
+            "slug",
+            "part"
+          ],
+          "entry": "dist/blocks/index.html",
+          "height": 232
         }
       ]
     }

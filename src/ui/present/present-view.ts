@@ -15,6 +15,7 @@ import { presentIndexOfFile, presentStartIndex, type PresentChoice, type Present
 import type { BuildActivity } from '../../guest/build-activity.ts';
 import { phaseOf } from '../../guest/build-activity.ts';
 import { pillText } from '../model/build-strip-model.ts';
+import { currentDevice } from '../components/device.ts';
 import { h } from '../components/dom.ts';
 import { openMenu } from '../components/kit.ts';
 import { pinGlyph, pinNumbers } from '../model/comments-model.ts';
@@ -23,17 +24,21 @@ import {
   barHides,
   counterText,
   foldsPins,
+  fullscreenOffReason,
   missingSizeNote,
   moveAnnouncement,
   noScreenNotice,
+  NOTHING_TO_PRESENT,
   otherSizeComments,
+  paintKeepingKeys,
   pinsAnnouncement,
   pinsLabel,
-  NOTHING_TO_PRESENT,
   PRESENT_PRELOAD_MAX,
-  presentNeighbours,
+  RAIL_FULLSCREEN_OFF,
   presentMenuEntries,
+  presentNeighbours,
   presentSequenceFor,
+  type PresentWalls,
   reconcileIndex,
   removedNotice,
   shownStepIndex,
@@ -41,6 +46,7 @@ import {
   stageComments,
 } from '../model/present-model.ts';
 import type { WallHandle, WallOptions } from '../wall/wall.ts';
+import { createLaser } from './laser.ts';
 import { createPresentBar } from './present-bar.ts';
 import { createPresentStage } from './present-stage.ts';
 
@@ -53,11 +59,13 @@ export type PresentOptions = {
   onDetail: (listener: () => void) => () => void;
   /** The saved version on show when Present started (read only, no Comment), or null. */
   viewing: { id: string } | null;
+  /** Walls: the open wall and Include other walls, read on every layout; null for a page and a canvas with one wall. */
+  walls?: () => PresentWalls | null;
   /** The remembered choice (or the surface's default), already checked against the design's sizes. */
   choice: PresentChoice;
   /** The screen to start at (the wall's selected screen), or null for the first. */
   startScreen: string | null;
-  comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice'>;
+  comments: Pick<WallOptions, 'createComment' | 'updateComment' | 'deleteComment' | 'onSendComment' | 'onExternal' | 'onNotice' | 'onOpenPart'>;
   /** The design view's build watcher (B15-4), when it has one. */
   build: BuildActivity | undefined;
   /** Saved page data: route the stage frame's writes to the view's one controller. Returns the unsubscribe. */
@@ -96,11 +104,14 @@ const isEditable = (target: EventTarget | null): boolean =>
 
 export const mountPresent = (options: PresentOptions): PresentHandle | null => {
   const { slug, surface } = options;
+  const phone = currentDevice().form === 'phone';
+  /** The host's frame said no to full screen: the rail's entry is off from then on. */
+  let fullscreenRefused = false;
   const canvas = options.detail().design.kind === 'canvas';
   const readOnly = options.viewing !== null;
   let choice: PresentChoice = { ...options.choice };
 
-  const sequenceOf = (detail: DesignDetailResponse): PresentSequence => presentSequenceFor(detail, choice);
+  const sequenceOf = (detail: DesignDetailResponse): PresentSequence => presentSequenceFor(detail, choice, options.walls?.() ?? null);
 
   let sequence = sequenceOf(options.detail());
   if (sequence.steps.length === 0 || sequence.viewport === null) {
@@ -152,10 +163,27 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     },
     onArmed: (next) => {
       armed = next;
+      if (next) laser.off();
       paint();
     },
   });
   const { wall, comment } = stage;
+  const laser = createLaser(stage.el, {
+    onChange: (on) => {
+      if (on) comment.disarm();
+      paint();
+    },
+  });
+  /** The frame L was pressed in: it gets the focus back when L comes up (the bridge has no key-up of its own). */
+  let laserFrom: HTMLIFrameElement | null = null;
+  const onLaserKeyUp = (event: KeyboardEvent): void => {
+    if (laserFrom === null || (event.key !== 'l' && event.key !== 'L')) return;
+    // Only while the keyboard is still where we parked it. A key-up the frame kept to itself leaves `laserFrom` behind,
+    // and an L typed later in a comment must not send the keyboard back to the design.
+    if (laserFrom.isConnected && document.activeElement === root) laserFrom.focus({ preventScroll: true });
+    laserFrom = null;
+  };
+  window.addEventListener('keyup', onLaserKeyUp, true);
   if (options.viewing) wall.setVersion(options.viewing.id, false);
   wall.setShowPins(choice.pins);
   const stopPageData = options.attachPageData(wall);
@@ -167,6 +195,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     onNext: () => move('next'),
     onPins: () => togglePins(),
     onComment: () => toggleComment(),
+    onLaser: () => laser.toggle(),
     onSize: (id) => setViewport(id),
     onOtherSize: () => {
       const other = otherSizeNow();
@@ -179,7 +208,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
 
   const root = h(
     'section',
-    { class: 'dc-present', 'data-surface': surface, 'data-bar': 'shown', 'aria-label': `Present: ${options.detail().design.title}`, tabindex: '-1' },
+    { class: 'dc-present', 'data-surface': surface, 'data-bar': 'shown', 'data-hides': phone ? null : 'true', 'aria-label': `Present: ${options.detail().design.title}`, tabindex: '-1' },
     stage.el,
     bar.el,
     live,
@@ -205,6 +234,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
       pinsShown: choice.pins,
       comment: !readOnly,
       fullscreen: fullscreenOffered(),
+      fullscreenOff: fullscreenOffReason({ surface, phone, allowed: fullscreenOffered() && !fullscreenRefused }),
       inFullscreen: document.fullscreenElement === root,
     });
 
@@ -219,20 +249,23 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     const open = commentsNow().filter((entry) => entry.status === 'open').length;
     const versionNumber = options.viewing ? Number(options.viewing.id.slice(1)) : null;
     const pageSizes = surface === 'page' && options.detail().design.viewports.length > 1;
-    bar.paint({
-      counter: canvas ? counterText(shownAt, total) : null,
-      canPrevious: canvas && index > 0,
-      canNext: canvas && index < total - 1,
-      title: shownTitle(current, linked),
-      notes: [...(missing ? [missing] : []), ...(removed ? [removed] : [])],
-      version: versionNumber !== null && Number.isFinite(versionNumber) ? `Version ${versionNumber}` : null,
-      otherSize: otherSizeNow()?.text ?? null,
-      live: liveLine(),
-      pins: { label: pinsLabel(open), shown: choice.pins, folded: foldsPins(surface, width()), offered: !readOnly },
-      comment: { inBar: surface === 'page', offered: !readOnly, armed },
-      sizes: pageSizes ? { value: viewportId(), options: options.detail().design.viewports.map((entry) => ({ id: entry.id, label: entry.label })) } : null,
-      more: menuEntries().length > 0,
-    });
+    paintKeepingKeys(bar.el, root, () =>
+      bar.paint({
+        counter: canvas ? counterText(shownAt, total) : null,
+        canPrevious: canvas && index > 0,
+        canNext: canvas && index < total - 1,
+        title: shownTitle(current, linked),
+        notes: [...(missing ? [missing] : []), ...(removed ? [removed] : [])],
+        version: versionNumber !== null && Number.isFinite(versionNumber) ? `Version ${versionNumber}` : null,
+        otherSize: otherSizeNow()?.text ?? null,
+        live: liveLine(),
+        pins: { label: pinsLabel(open), shown: choice.pins, folded: foldsPins(surface, width()), offered: !readOnly },
+        comment: { inBar: surface === 'page', offered: !readOnly, armed },
+        laser: laser.active(),
+        sizes: pageSizes ? { value: viewportId(), options: options.detail().design.viewports.map((entry) => ({ id: entry.id, label: entry.label })) } : null,
+        more: menuEntries().length > 0,
+      }),
+    );
     root.dataset.armed = armed ? 'true' : 'false';
     scheduleHide();
   };
@@ -261,11 +294,11 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let lastActivity = 0;
   const setHidden = (): void => {
-    const hidden = barHides({ surface, idle, focusInside: bar.el.contains(document.activeElement), menuOpen: bar.el.querySelector('[aria-expanded="true"]') !== null, cardOpen: wall.cardEl() !== null, armed, hovered });
+    const hidden = barHides({ phone, idle, focusInside: bar.el.contains(document.activeElement), menuOpen: bar.el.querySelector('[aria-expanded="true"]') !== null, cardOpen: wall.cardEl() !== null, armed, hovered });
     root.dataset.bar = hidden ? 'hidden' : 'shown';
   };
   const scheduleHide = (): void => {
-    if (surface !== 'page') return;
+    if (phone) return;
     if (idleTimer !== null) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       idle = true;
@@ -309,6 +342,7 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     const wasLinked = linked !== null;
     linked = null;
     if (next === index && !wasLinked) return;
+    laser.clear();
     index = next;
     clearRemoved();
     wall.setPresentTarget();
@@ -420,7 +454,11 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     if (!fullscreenOffered()) return;
     const request = document.fullscreenElement === root ? document.exitFullscreen() : root.requestFullscreen();
     // A refusal (no user gesture, a policy) leaves Present as it is; the stage already fills the surface.
-    void request.catch(() => options.onMessage('Full screen isn’t available here. Present carries on in this view.'));
+    void request.catch(() => {
+      fullscreenRefused = true;
+      paint();
+      options.onMessage(fullscreenOffReason({ surface, phone, allowed: false }) === null ? 'Full screen isn’t available here. Present carries on in this view.' : RAIL_FULLSCREEN_OFF);
+    });
   };
   const onFullscreen = (): void => paint();
   document.addEventListener('fullscreenchange', onFullscreen);
@@ -438,6 +476,9 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
       case 'pins':
         togglePins();
         return;
+      case 'laser':
+        laser.hold();
+        return;
       case 'digit':
         digits = pushDigit(digits, action.digit, Date.now());
         return;
@@ -451,8 +492,9 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
         return;
       }
       case 'escape': {
-        const what = escapeAction({ armed: comment.armed(), cardOpen: wall.cardEl() !== null });
-        if (what === 'disarm') comment.disarm();
+        const what = escapeAction({ laser: laser.active(), armed: comment.armed(), cardOpen: wall.cardEl() !== null });
+        if (what === 'laser-off') laser.off();
+        else if (what === 'disarm') comment.disarm();
         else if (what === 'close-card') {
           wall.closeCard();
           wall.focus();
@@ -465,6 +507,10 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
   const onKeyDown = (event: KeyboardEvent): void => {
     // The comment card and every field keep their keys (the card's own Esc closes it and keeps the words).
     if (event.target instanceof Element && event.target.closest('.dc-pop, .dc-editor')) return;
+    // So does the open size list: its arrows, Enter and Esc are its own.
+    if (event.target instanceof Element && event.target.closest('[role="listbox"]')) return;
+    // So do the ⋯ and Pins menus, which in full screen are mounted inside Present.
+    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
     if (event.isComposing || isEditable(event.target)) return;
     // A focused bar button takes Space and Enter as a press, like any button.
     if ((event.key === ' ' || event.key === 'Enter') && event.target instanceof Element && event.target.closest('button, [role="button"], [role="combobox"]')) return;
@@ -491,6 +537,11 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
       case 'key': {
         // The bridge only forwards keys from outside the design's fields; every one of them is Present's on the stage.
         const action = presentKeyAction({ key: message.key, shift: message.shift, ctrl: message.ctrl, meta: message.meta, alt: false, keys: canvas ? 'sequence' : 'scroll' });
+        if (action?.type === 'laser' && document.activeElement instanceof HTMLIFrameElement) {
+          // Focus comes to us, so we hear L come up.
+          laserFrom = document.activeElement;
+          root.focus({ preventScroll: true });
+        }
         if (action) runKey(action);
         return true;
       }
@@ -585,6 +636,8 @@ export const mountPresent = (options: PresentOptions): PresentHandle | null => {
     if (idleTimer !== null) clearTimeout(idleTimer);
     clearRemoved();
     resized.disconnect();
+    window.removeEventListener('keyup', onLaserKeyUp, true);
+    laser.dispose();
     document.removeEventListener('fullscreenchange', onFullscreen);
     root.removeEventListener('keydown', onKeyDown, true);
     stopDetail();

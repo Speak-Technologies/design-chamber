@@ -30,14 +30,16 @@ export type EditNoticeOptions = {
 };
 
 export type EditNotice = {
-  /** A hand edit went through: its title, and Undo when the service kept an undo record. */
-  saved: (edit: { id: string; label: string; undoable: boolean }) => void;
+  /** A hand edit went through: its title, and Undo when the service kept an undo record. `ttlMs`: how long the notice stays (a delete that sent screens to the trash keeps Undo longer). */
+  saved: (edit: { id: string; label: string; undoable: boolean }, ttlMs?: number) => void;
   /** Undo from the keyboard: the same notices as the button, without a button to spin. */
   undo: (editId: string) => Promise<void>;
   /** The keyboard Undo was refused (an old version is on show): `sentence` says so for a few seconds. The edit stays undoable. */
   refused: (sentence: string) => void;
   /** A hand edit was refused or failed: `title` says what did not happen, `message` is the service's sentence. Stays until dismissed. */
   failed: (title: string, message: string) => void;
+  /** A later save went through: the failure notice this one made goes, if it is still on show (another notice that replaced it stays). */
+  clearFailed: () => void;
   dispose: () => void;
 };
 
@@ -66,6 +68,9 @@ export const createEditNotice = (options: EditNoticeOptions): EditNotice => {
     }
   };
 
+  /** The error notice this instance last put up; it counts only while it is still in the region. */
+  let failedNotice: HTMLElement | null = null;
+
   /** An error notice with no timer: the sentence stays until it is dismissed. Returns its Dismiss button. */
   const showError = (title: string, message: string): HTMLElement => {
     const dismiss = btn({
@@ -80,11 +85,12 @@ export const createEditNotice = (options: EditNoticeOptions): EditNotice => {
     const wrap = h('div', { class: 'dc-banner dc-edit-notice', 'data-actions': 'stack' });
     wrap.append(...bannerWithActions('error', title, [message], [dismiss.el]));
     notices.setTransient('edit', wrap);
+    failedNotice = wrap;
     return dismiss.el;
   };
 
   return {
-    saved: (edit) => {
+    saved: (edit, ttlMs = USER_EDIT_NOTICE_MS) => {
       const wrap = h('div', { class: 'dc-banner dc-edit-notice', 'data-actions': 'stack' });
       const buttons: HTMLElement[] = [];
       let sync = (): void => {};
@@ -118,7 +124,7 @@ export const createEditNotice = (options: EditNoticeOptions): EditNotice => {
       // The notice can be made while an old version is already on show (a save that was in flight): start in that state.
       // The banner body exists only after the append above.
       sync();
-      notices.setTransient('edit', wrap, USER_EDIT_NOTICE_MS);
+      notices.setTransient('edit', wrap, ttlMs);
       keepFocus();
     },
     undo: (editId) => run(editId, null),
@@ -127,6 +133,11 @@ export const createEditNotice = (options: EditNoticeOptions): EditNotice => {
       keepFocus();
     },
     failed: (title, message) => void showError(title, message),
+    clearFailed: () => {
+      const stale = failedNotice;
+      failedNotice = null;
+      if (stale?.isConnected === true) notices.setTransient('edit', null);
+    },
     dispose: () => {
       disposed = true;
       offViewing?.();

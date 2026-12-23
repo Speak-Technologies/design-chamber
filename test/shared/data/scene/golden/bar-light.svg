@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="260" viewBox="0 0 480 260" role="img" aria-label="Revenue by month. Revenue rose in spring." font-family="system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif">
+<title>Revenue by month. Revenue rose in spring.</title>
+<desc>Bar chart, 6 points, 1 series.</desc>
+<rect x="0" y="0" width="480" height="260" fill="#f3f2f0"/>
+<g data-dc-k="title">
+<text x="0" y="12.14" font-size="13" font-weight="700" text-anchor="start" fill="#44443d">Revenue by month</text>
+</g>
+<g data-dc-k="axis-y">
+<text x="0" y="35.58" font-size="11" font-weight="400" text-anchor="start" fill="#696960">Revenue</text>
+</g>
+<g data-dc-k="tick">
+<line x1="40.98" y1="239" x2="474" y2="239" stroke="#e9e5e3" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="40.98" y1="191.75" x2="474" y2="191.75" stroke="#e9e5e3" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="40.98" y1="144.5" x2="474" y2="144.5" stroke="#e9e5e3" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="40.98" y1="97.25" x2="474" y2="97.25" stroke="#e9e5e3" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+<line x1="40.98" y1="50" x2="474" y2="50" stroke="#e9e5e3" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g data-dc-k="axis-y">
+<text x="34.98" y="242.85" font-size="11" font-weight="400" text-anchor="end" fill="#696960">-€200</text>
+<text x="34.98" y="195.6" font-size="11" font-weight="400" text-anchor="end" fill="#696960">€0</text>
+<text x="34.98" y="148.35" font-size="11" font-weight="400" text-anchor="end" fill="#696960">€200</text>
+<text x="34.98" y="101.1" font-size="11" font-weight="400" text-anchor="end" fill="#696960">€400</text>
+<text x="34.98" y="53.85" font-size="11" font-weight="400" text-anchor="end" fill="#696960">€600</text>
+</g>
+<g data-dc-k="axis-x">
+<text x="77.06" y="252.58" font-size="11" font-weight="400" text-anchor="middle" fill="#696960">Jan</text>
+<text x="149.23" y="252.58" font-size="11" font-weight="400" text-anchor="middle" fill="#696960">Feb</text>
+<text x="221.4" y="252.58" font-size="11" font-weight="400" text-anchor="middle" fill="#696960">Mar</text>
+<text x="293.57" y="252.58" font-size="11" font-weight="400" text-anchor="middle" fill="#696960">Apr</text>
+<text x="365.74" y="252.58" font-size="11" font-weight="400" text-anchor="middle" fill="#696960">May</text>
+<text x="437.91" y="252.58" font-size="11" font-weight="400" text-anchor="middle" fill="#696960">Jun</text>
+</g>
+<g data-dc-k="axis-x">
+<line x1="40.98" y1="191.75" x2="474" y2="191.75" stroke="#696960" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g data-dc-k="plot">
+<rect x="48.2" y="163.4" width="57.74" height="28.35" fill="#ba8000"/>
+<rect x="120.37" y="111.43" width="57.74" height="80.33" fill="#ba8000"/>
+<rect x="192.54" y="59.45" width="57.74" height="132.3" fill="#ba8000"/>
+<rect x="336.88" y="94.89" width="57.74" height="96.86" fill="#ba8000"/>
+<rect x="409.05" y="191.75" width="57.74" height="18.9" fill="#ba8000"/>
+</g>
+</svg>

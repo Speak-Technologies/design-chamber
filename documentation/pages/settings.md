@@ -42,7 +42,7 @@ Service: `src/service/routes/settings.ts` (validation and the answer), `src/serv
 A section of the same sheet, after "Earlier folders" and before "Browser for thumbnails". It replaces the older "Help your agent find your designs" section. The line under the heading is "Agents in OpenChamber know Design Chamber while it is on. Nothing to set up."
 
 ### What's on it
-- **Built in.** Static text: "Design rules, the design-chamber skill, and the design_check, design_list and design_read tools." It names what ships with the extension and does not claim OpenCode has loaded them; a guest can't see that. OpenChamber's own Extensions screen says when the tools can't load.
+- **Built in.** Static text: "Design rules, the design-chamber skill, and the design_check, design_look, design_list and design_read tools." It names what ships with the extension and does not claim OpenCode has loaded them; a guest can't see that. OpenChamber's own Extensions screen says when the tools can't load.
 - **In every chat.** Whether OpenChamber kept the short note about Design Chamber that goes with every chat. A badge and a sentence, so colour is never the only signal:
 
 | State | Badge | Sentence |

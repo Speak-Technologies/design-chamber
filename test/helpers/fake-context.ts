@@ -11,7 +11,7 @@ import path from 'node:path';
 
 import type { ChangesResponse } from '../../src/shared/api.ts';
 import { applyServiceState, normalizeServiceState, parseDesignJsonText, screenFileOf, serviceStateOf, ENTRY_FILE } from '../../src/shared/design-json.ts';
-import { SLUG_PATTERN } from '../../src/shared/limits.ts';
+import { BOARD_WRITER_ID_PATTERN, SHA256_PATTERN, SLUG_PATTERN } from '../../src/shared/limits.ts';
 import type { ChangeEvent, DesignFiles, DesignKind, DesignSummary, FileStatus, Outbox, SettingsFile } from '../../src/shared/types.ts';
 import {
   unavailable,
@@ -92,8 +92,12 @@ const createHub = (epoch: string, events: ChangeEvent[]): ChangeHub => {
         kind: input.kind,
         ...(input.files ? { files: input.files } : {}),
         ...(input.origin ? { origin: input.origin } : {}),
+        // As the real hub: a board patch's writer and sha, only in their own shapes.
+        ...(typeof input.writer === 'string' && BOARD_WRITER_ID_PATTERN.test(input.writer) ? { writer: input.writer } : {}),
+        ...(typeof input.sha === 'string' && SHA256_PATTERN.test(input.sha) ? { sha: input.sha } : {}),
         ...(input.system !== undefined ? { system: input.system } : {}),
         ...(input.systemChange !== undefined ? { systemChange: input.systemChange } : {}),
+        ...(input.dataChange !== undefined ? { dataChange: input.dataChange } : {}),
       };
       events.push(event);
       for (const listener of [...listeners]) listener(event);

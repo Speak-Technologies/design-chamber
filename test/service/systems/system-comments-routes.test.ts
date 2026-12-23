@@ -315,6 +315,63 @@ test('a link at comments.json is never followed; a .chamber link refuses every w
   assert.deepEqual(await readdir(tmp.at(`_systems/${third}/inner`)), ['comments.json'], 'nothing renamed or written through the link');
 });
 
+test('a .chamber that loops answers the list without a 500 and every write with the link sentence', async (t) => {
+  const { tmp, call, systems } = await serve(t);
+  const id = await seed(tmp, systems);
+  const chamber = tmp.at(`_systems/${id}/.chamber`);
+  await rm(chamber, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await symlink(chamber, chamber, 'dir');
+  const listed = await call('GET', `/systems/${id}/comments`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.json));
+  assert.deepEqual(listed.json, { comments: [], damaged: true });
+  const made = await call('POST', `/systems/${id}/comments`, { entry: ENTRY, body: 'x' });
+  assert.equal(made.status, 422, JSON.stringify(made.json));
+  assert.equal((made.json as { message: string }).message, LINK_SENTENCE);
+});
+
+test('a .chamber that dangles answers the list as damaged and every write with the link sentence, making nothing', async (t) => {
+  const { tmp, call, systems } = await serve(t);
+  const id = await seed(tmp, systems);
+  const chamber = tmp.at(`_systems/${id}/.chamber`);
+  const nowhere = tmp.at('nowhere/at-all');
+  await rm(chamber, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await symlink(nowhere, chamber, 'dir');
+  const listed = await call('GET', `/systems/${id}/comments`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.json));
+  assert.deepEqual(listed.json, { comments: [], damaged: true });
+  const made = await call('POST', `/systems/${id}/comments`, { entry: ENTRY, body: 'x' });
+  assert.equal(made.status, 422, JSON.stringify(made.json));
+  assert.equal((made.json as { message: string }).message, LINK_SENTENCE);
+  assert.equal(await readdir(tmp.at('nowhere')).catch(() => null), null, 'nothing made where the link points');
+});
+
+test('a comments.json that loops onto itself reads as damaged, no route answers a 500 and the next write sets it aside', async (t) => {
+  const { tmp, call, systems } = await serve(t);
+  const id = await seed(tmp, systems);
+  const file = tmp.at(fileOf(id));
+  await mkdir(path.dirname(file), { recursive: true });
+  await rm(file, { force: true });
+  await symlink(file, file, 'file');
+  const listed = await call('GET', `/systems/${id}/comments`);
+  assert.equal(listed.status, 200, JSON.stringify(listed.json));
+  assert.deepEqual(listed.json, { comments: [], damaged: true });
+  const writes: [string, string, unknown][] = [
+    ['POST', `/systems/${id}/comments`, { entry: ENTRY, body: 'x' }],
+    ['PATCH', `/systems/${id}/comments/c_abcd1234`, { body: 'y' }],
+    ['DELETE', `/systems/${id}/comments/c_abcd1234`, undefined],
+    ['POST', `/systems/${id}/comments/mark-sent`, { ids: ['c_abcd1234'] }],
+  ];
+  for (const [method, url, body] of writes) {
+    const answer = await call(method, url, body);
+    assert.notEqual(answer.status, 500, `${method} ${url}: ${JSON.stringify(answer.json)}`);
+  }
+  // Like any link at the file: the next write moves it aside (never followed, never deleted) and lands.
+  const made = await call('POST', `/systems/${id}/comments`, { entry: ENTRY, body: 'x' });
+  assert.equal(made.status, 200, JSON.stringify(made.json));
+  assert.equal((await lstat(file)).isFile(), true);
+  assert.ok((await readdir(path.dirname(file))).some((name) => name.startsWith('comments.damaged-')), 'the loop was moved aside');
+});
+
 test('concurrent writes all land on one queue: no lost comment, one valid file', async (t) => {
   const { tmp, call, systems } = await serve(t);
   const id = await seed(tmp, systems);

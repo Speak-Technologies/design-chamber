@@ -98,7 +98,8 @@ and folders organise only: **nothing here changes a design's rules, pinned syste
 - No manual artboard dragging (auto-grid only), no multi-user/comments sync. (PNG, PDF and PPTX export
   were a non-goal until Phase 3, which adds them: `documentation/specs/phase-3-technical.md`. Phase 3 also
   uses CDP in two more places: the export render, on the same offline browser path as the check, and URL
-  capture, in a separate browser whose only network is the service's egress proxy.)
+  capture, in a separate browser whose only network is the service's egress proxy. Phase 5 adds the second and last
+  outbound path, a data page's approved web address: §9.24.)
 - No runtime `fetch()`/XHR of local files from inside a design, no ES-module graphs across files,
   no remote assets (CDN scripts, web fonts, remote images): the host CSP blocks them (§4.1).
 - No automatic move of designs when the root changes.
@@ -158,7 +159,7 @@ SDK 2.7 facts for Phase 1.5 (verified in `node_modules/@openchamber/sdk` 2.7.0; 
 | F30 | `skills` and `opencodePlugin` are listed in OpenChamber's managed OpenCode config while the extension is on; the plugin entry default-exports `{ id, setup }`, imports nothing, registers tools through `ctx.tool.transform`; it reaches only an OpenCode OpenChamber starts, never isolated spaces. | `DOCUMENTATION.md:44,49,263-280`; SDK example `opencode-plugin` README |
 | F31 | Blocks: ≤ 4, description ≤ 120, args from a model (untrusted), `answerBlock` only from a click (≤ 2 000), `setHeight` ≤ 960; frame mounts when the block is finished and on screen. | `dist/manifest.d.ts:778-805`; `dist/contract.d.ts:76-83`; `dist/host.d.ts:59-65`; `API.md:307-309` |
 | F32 | `openSurface('plugin:<panel id>')` shows our rail panel and keeps an open one open (the page still cannot be opened, F11). | `dist/host.d.ts:105-110`; `DOCUMENTATION.md:38` |
-| F33 | OpenCode bundled with OpenChamber is a Bun binary at `<install>/resources/opencode-cli/opencode` (Linux seen; macOS and Windows layouts NOT FOUND — verify); `process.getBuiltinModule` works in it; it can spawn the OpenChamber binary with `ELECTRON_RUN_AS_NODE=1` to run `dist/cli/dc.mjs`. | run 2026-11-10 (opencode 2.2.6, Bun 1.4.4) |
+| F33 | Until late 2026 OpenCode bundled with OpenChamber was a Bun binary at `<install>/resources/opencode-cli/opencode`; now OpenChamber runs `resources/opencode-server/serve.mjs` on its own Electron program, or on Node for `openchamber serve` (Linux seen 2026-12-22; macOS and Windows read in the source only); `process.getBuiltinModule` works in it; it can spawn the OpenChamber binary with `ELECTRON_RUN_AS_NODE=1` to run `dist/cli/dc.mjs`. | run 2026-11-10 (opencode 2.2.6, Bun 1.4.4) |
 | F34 | Sessions run through the Claude Code harness inside OpenChamber get the instructions note, the bundled skill, the chat blocks and the `design_check` tool, which they see as the MCP tool `mcp__openchamber__design_check`. | Live, OpenChamber 2.7.0 on Linux, 2026-11-10 (P15 §12.3 step 3.6); recorded in `documentation/features/agent-discovery.md` |
 | F35 | The host appends a scrollbar script to every served guest HTML; `theme.tokens` gains the `*Text` colours. No 2.5 → 2.7 change breaks the build (`npm run typecheck` passes on 2.7.0). | `DOCUMENTATION.md:40`; `API.md:106-110` |
 | F36 | The host draws a chat block only from a fenced `openui-lang` block whose first line is `root = Stack([...])`; a bare `root = DesignCard("slug")` shows "This block could not be drawn". The SDK docs give no syntax. | Live, 3 of 3 tries, 2026-11-10; `documentation/features/agent-instructions.md` |
@@ -214,9 +215,11 @@ Decisions:
 - **One visible bundle** for panel and page (`ready.surface` switches layout); a separate tiny
   background bundle answers slash commands fast (F15, F23).
 - **Rendering = service inlines every local reference as `data:`** (F4), guest wraps the HTML
-  in a `blob:` document for a nested sandboxed frame (F3). `blob:` (not `srcdoc`) because a
+  in a `blob:` document for a nested sandboxed frame (F3). `blob:` first (not `srcdoc`) because a
   `srcdoc` document's base URL is the guest package path, so any un-inlined relative URL would hit
   our own package (`'self'` is allowed for scripts) — a blob document's relative URLs fail closed.
+  Since issue #54: blob first, `srcdoc` fallback with `<base href="about:srcdoc">` where a blob frame
+  does not start (`src/guest/frame-feed.ts`; see `documentation/pages/full-screen-page.md`).
 - **Change delivery = long-poll** `GET /changes?since&wait` (no streaming exists, F8).
 - **Vanilla TypeScript + `@openchamber/sdk/ui` kit**, no framework (kit is plain DOM; native
   fidelity; small bundle).
@@ -314,7 +317,7 @@ the design's own colours.
   "Full screen: sidebar → Extension pages → Design Chamber".
 - F12/F13: `prompt` targets the selected session and `openSession` closes the page → "send
   comments" to a session that is not selected goes through a service **outbox** delivered by the
-  rail panel after `openSession` (§10.4).
+  rail panel or the Work Status frame after `openSession` (§10.4).
 
 ### 4.7 Settings — service-owned file (ported `settings.ts`), not `host.storage`
 The service must know the root without a frame (watcher, thumbnails). `host.storage` is only for
@@ -379,7 +382,7 @@ Notes: `palette` is a Remixicon name (falls back to `apps` if the sprite lacks i
 `sdk/DOCUMENTATION.md:44`). No `attach` key (chip clicks still reopen the rail,
 `DOCUMENTATION.md:61`). No `origins` (owner question Q2). `exec` is advisory text for the approval
 dialog (`GUEST_SERVICES.md:93`). `dist/` is gitignored; `npm run build` before folder install;
-`npm run pack` produces a zip with `package.json`, `dist/`, `rules/`, `LICENSE`, `README.md` for
+`npm run pack` produces a zip with `package.json`, `dist/`, `rules/`, `LICENSE`, `THIRD-PARTY.md`, `README.md` for
 release (owner-gated). (Phase 1.5 replaces this release path; see below.) The action is `mode: "background"`, not `"open"`: `open` parks the message for
 the rail and calls `openContextSurface`, which **toggles** (it closed an open rail and lost the parked
 message), so the hidden background frame handles the action itself (§10.7). There is no
@@ -408,7 +411,7 @@ contributes.blocks: [
 ]
 ```
 
-Still no `provides`, no `sessionControl`, no `origins`, no `files`/`filesystem`. `defaultExpanded: true`
+Still no `provides`, no `sessionControl` (Phase 5 T16 adds it as exactly `{}`, §9.24), no `origins`, no `files`/`filesystem`. `defaultExpanded: true`
 because a folded section is never seen and the idle frame costs one long-poll; `requiresProject: false`
 because designs live in the designs root, not in a project. Two of four block slots stay free.
 
@@ -427,7 +430,7 @@ covers what it skips (plugin and skill folders, the plugin's lack of imports, th
 
 **Distribution**: `dist/` stays gitignored on every working branch. `.github/workflows/release.yml`
 runs only on a pushed `v*` tag (the owner's act): `npm run check` + `guest-check`, tag must equal
-`version`, then commits the install tree (`package.json`, `dist/`, `rules/`, `LICENSE`, `README.md`) on
+`version`, then commits the install tree (`package.json`, `dist/`, `rules/`, `LICENSE`, `THIRD-PARTY.md`, `README.md`) on
 top of branch `release`, tags it `release-vX.Y.Z`, and attaches the `npm run pack` zip to a GitHub
 Release. Install URLs: `https://github.com/Speak-Technologies/design-chamber#release` (latest) and
 `…#release-vX.Y.Z` (pinned); the README link is
@@ -446,6 +449,8 @@ Release. Install URLs: `https://github.com/Speak-Technologies/design-chamber#rel
     index.html                   page entry (kind "page")
     screens/<screenId>.html      canvas screens (kind "canvas"); screenId ^[a-z0-9][a-z0-9-]{0,40}$
     assets/**                    images, fonts, scripts, css referenced relatively
+    layout.json                  canvas: what the user arranged (Phase 4, `src/shared/layout-json.ts`)
+    drawings.json                canvas: what the user drew over the screens (6.1a)
     DESIGN.md, tokens.css        per-design design system
     .thumb.png                   thumbnail cache (service)
     .chamber/                    service-owned, never exported/versioned
@@ -457,6 +462,8 @@ Release. Install URLs: `https://github.com/Speak-Technologies/design-chamber#rel
       dc-check-*/                throwaway Chrome profile on Linux, removed after the run
       edits.json                 Phase 2: undo records + hand-edit ledger, schema design-chamber/edits@1 (§9.16)
       page-state.json            Phase 2: the design's saved page data (§9.17)
+      drawings-edits.json        the hand changes made to drawings.json, for the next message; its own file because
+                                  edits.json already holds the design's undo records and hand edits
     .versions/                   snapshots (6.4)
   .chamber/bin/dc, dc.cmd        check launchers (sh, Windows) written by the service (§9.9)
   AGENTS.md                      agent guide kept by the service (§11.5); a file, never a design
@@ -477,11 +484,23 @@ answer `not-found`). A folder without `design.json` but with
 first; its state is provisional until design.json lands, §6.3); the service writes a minimal
 `design.json` on the first rename or link (comments on a provisional design stay in state.json).
 
+**6.1a `drawings.json`** (`documentation/specs/rail-parity-and-canvas-tools.md`, Part T; `src/shared/drawings.ts`). A
+canvas's drawings in the whiteboard's own format (`design-chamber/board@1`), one board page per wall: the page's `id` is
+the wall's id, its title the wall's name. Absent until the first drawing; a read then answers an empty board and that
+text's sha256, and the first save only creates the file. The service writes it only through
+`POST /designs/:slug/drawings/patch`; the agent may write it too. A save may add `text`, `shape`, `table`, `stroke`,
+`connector` and `group` items on the canvas's walls, within ±100,000 px; anything else in the file is kept as it is, and
+an item or a place the file held since the service started may be put back (Undo). A change the canvas no longer takes
+(its wall went) is left out of the view's queue with a notice once the service has refused it, so the rest is still
+saved. The caps are the board's (5 MB, 3,000 items). It is a design file: versioned, restored and zipped. Builds that do
+not know it keep it and show nothing. `design.json` and `layout.json` are never changed by a drawing.
+
 **Phase 2.5 additions** (P25 §2.1, §2.10; full tree there):
 ```
 <root>/
   _systems/<id>/                  a design system (§6.7); id = SLUG_PATTERN, never renamed; never a design
   .chamber/folders.json           folder registry (§6.9)
+  .chamber/chat-claims/<hash>.json  which chat checked which design, until settled (§10.5)
   .chamber/system-builds/<ticket>.json|.md   build tickets + the builder rules for that chat (§6.7)
   .trash/system.<id>-<stamp>[-n]/          a deleted (or stopped) system
   .trash/system.<id>.undo-<stamp>[-n]/     files a system undo moved away
@@ -741,6 +760,8 @@ rules take `project: { state, found } | null`; `null` (the New dialog, which has
 there is no own system. `view.json` beside `settings.json` (§7, `PUT /view`): `{ v: 1, at, surface, slug, title,
 screen, viewport, mode, selection }` (`src/shared/view.ts`), written only by the service, read by `dc read` and `dc
 list`, stale after `VIEW_STALE_MS` (3 min). No secret, no file content, no comment text.
+**Data pages:** `data-key` (32 random bytes, mode 0600) and, from Phase 5 T7, `data-approvals.json` (mode 0600, at most
+`DATA_APPROVAL_COUNTER_BYTES_MAX`, 1 MiB) sit beside `settings.json` too: §9.24.
 
 ### 6.6 Runtime record, Phase 1.5 (P15 §U3.3)
 `runtime.json` beside `settings.json` (same folder, `designChamberDataDir` in `src/shared/app-data.ts`,
@@ -989,7 +1010,7 @@ Types for every route live in `src/shared/api.ts` (WP0).
 | `POST /designs/:slug/comments/mark-sent` | `{ ids, version\|null }` | `{ comments }` | WP1 |
 | `POST /uploads` | `{ total: number(≤ 2 000 000) }` | `{ uploadId }` (TTL 10 min, ≤ 8 open) | WP1 |
 | `PUT /uploads/:id/:index` | `{ data: string }` (each ≤ 60 000 chars stringified) | `{ received }` | WP1 |
-| `GET /outbox` / `PUT /outbox` / `DELETE /outbox` | PUT `{ sessionId, slug, text, commentIds, version }` | `{ outbox \| null }` (one slot, TTL 10 min, in memory) | WP1 |
+| `GET /outbox` / `PUT /outbox` / `DELETE /outbox` | PUT `{ sessionId, slug, system?, text, commentIds, version }` | `{ outbox \| null }` (one slot, in memory; older than 10 min → composer, not sent) | WP1 |
 | `POST /agent/skill` | — | **Removed in Phase 1.5** (route, `ROUTE_KEYS`, fakes, tests, Settings button); the skill ships in the manifest and `DELETE /agent/skill` below removes an older installed copy (§11.6) | — |
 | `POST /loose/import` | `{ name }`: a loose `.html`/`.htm` file directly in the root | `{ slug, title, originalMovedTo: string\|null }`; 400 `bad-request` for a name that breaks the name rule; 404 `not-found` when it is not a regular file in a fresh listing; 409 `conflict` while the same name is importing; 413 `too-large` over 20 MB (§9.8) | WP1 |
 | `GET /designs/:slug/render?screen=<id>&version=<vid>` | — | `{ key, chunks, bytes, title, missing:string[], blocked:string[], external:string[], warnings }` (builds + caches; 413 `too-large` > 60 MB) | WP2 |
@@ -1017,7 +1038,7 @@ check and router; PR 1 registered a graceful stub for each and the sibling branc
 
 | Method & path | Request | Response | Owner branch |
 |---|---|---|---|
-| `POST /open-request` | `{ slug, intent?: "view"\|"comment" }` | `{ ok:true }`; slug regex then store lookup (404 "That design is no longer in your Designs folder."); replaces the slot and emits an `open` change event (§10.11) | seams (PR 1), in `routes/chat.ts` |
+| `POST /open-request` | `{ slug, intent?: "view"\|"comment" }` | `{ ok:true }`; slug regex then store lookup (404 "That design is no longer in your Designs folder."); any item type this build opens is taken, an unknown item answers 409; replaces the slot and emits an `open` change event (§10.11) | seams (PR 1), in `routes/chat.ts` |
 | `POST /session-events` | the SDK `GuestSessionEventRequest`, read with `readSessionEventRequest` | exactly `{ ok:true }` before any work; 400 for a body that is not a session event; an event type we did not ask for, or a session id that is empty, over `SESSION_ID_MAX` or holds a control character → `{ ok:true }`, dropped. An accepted event is queued for the chip linker (§10.5) first, then for turn events (§9.11) | `feat/turn-events`; linking `feat/sdk-2-7` |
 | `POST /mentions/search` | `{ query, directory }` | `{ items: [{ id: slug, title ≤ 120, subtitle ≤ 120 }] }` ≤ 20, from memory only (§9.14) | `feat/design-mentions` |
 | `POST /mentions/resolve` | `{ id }` | `{ text }` ≤ 16 000; 400 for a non-slug, 404 when the design is gone | `feat/design-mentions` |
@@ -1040,7 +1061,7 @@ longer in your Designs folder."; no body carries a path (screens by `SCREEN_ID_P
 | `POST /designs/:slug/edits` | `EditRequest`, one op: `text { screen, base, target, before, after }` · `tokens { base, values }` · `reorder { screens, order }` · `duplicate { screens, id, file }` · `trash-screen { screens, id, file }` · `keep-direction { screens, of, keep, files: { id, file }[] }` (`screens` = the screens stamp, `file` = `FileStamp { size, mtime }`) | `EditResponse { edit: { id, label, detail?, files, undoable }, version: VersionSummary \| null, coalesced, stamps: { file?, tokens?, screens? }, created?: { id, title } }`; 400 malformed op · 404 gone · 409 `stale` (per-op sentence) or `conflict` (a lock) · 413 `too-large` · 422 `invalid` (cannot place, not UTF-8, a link, version first failed, design.json unreadable) · 500 with the folder sentence. Failure table P2 §2.8 | `routes/edits.ts`, `edits/pipeline.ts` |
 | `POST /designs/:slug/edits/:id/undo` | `{}` (anything else 400); `:id` matches `EDIT_ID_PATTERN` (400) | `UndoEditResponse { files, stamps, version }`; 404 "This edit can't be undone any more." (unknown, expired, already undone); 409 `stale` "This file changed after your edit, so it can't be undone here. Restore the version 'Before your edits' from Versions." | same |
 | `GET /designs/:slug/tokens` | — | `TokensResponse { exists, editable, sha256, knobs: TweakState[] }` (each knob `ok`, `value`, `missing`, `formula`, `unit` or `no-file`, with `value`, `fileUnit`, `alsoSet`) | `edits/ops-tokens.ts` `readTokens` |
-| `POST /designs/:slug/hand-edits/clear` | `{ upTo }` (positive integer) | `{ ok:true }`; removes ledger entries with `seq ≤ upTo`; idempotent | `routes/edits.ts` |
+| `POST /designs/:slug/hand-edits/clear` | `{ upTo, drawingsUpTo? }` (positive integers; `upTo` may be 0 beside `drawingsUpTo`) | `{ ok:true }`; removes ledger entries with `seq ≤ upTo`, and with `drawingsUpTo` the same in `.chamber/drawings-edits.json`; idempotent | `routes/edits.ts` |
 | `GET /designs/:slug/page-state` | — | `{ items: [string, string][], chars, gen, damaged?: true }` | `routes/page-state.ts`, `page-state.ts` |
 | `PATCH /designs/:slug/page-state` | `{ gen, clear?, changes?: [string, string \| null][] }` (≤ `PAGE_STATE_CHANGES_MAX`) or `{ gen, uploadId }` | `{ chars, gen }`; 409 `stale` when `gen` predates a Clear (nothing applied); 413 `too-large` "This design tried to save more than 1 MB of page data. The extra wasn't saved." (nothing of the delta applied); 400 malformed (a missing or ill-formed `gen` included) | same |
 | `DELETE /designs/:slug/page-state` | — | `{ ok:true, gen }` (removes the file, bumps the clear counter) | same |
@@ -1132,6 +1153,67 @@ bearer check, body cap, error shape and handler budget.
 `follow-default` and refuses `default`; `POST /chip` `system` takes `"@project"`; `GET /designs/:slug/system`
 `status` gains `{ state: "project" }`.
 
+**Watch the agent build routes** (`documentation/specs/phase-5-watch.md` part 5; typed in `src/shared/api.ts`, owner
+`'WATCH'` in `ROUTE_OWNERS`; 2 routes, counted in `test/shared/api.test.ts`). Same bearer check, body cap, error shape and
+handler budget. Both first check the slug pattern, that the folder is inside the designs root (404 when there is none) and
+that this build knows its type (409 when it does not); they serve designs, boards and data pages alike. Both are stubs
+that answer 500 `internal` "Not built yet." behind those checks until task B3.
+
+| Method & path | Request | Response | Module |
+|---|---|---|---|
+| `GET /designs/:slug/kept` | none | `KeptResponse { entries: KeptEntry[], more, stopped, dropped }` (≤ `KEPT_LIST_MAX` 100 entries, `more` counts the rest; `stopped`: the put-back limit was reached this turn; `dropped`: the oldest held edits are no longer protected) | `routes/kept.ts` |
+| `POST /designs/:slug/kept` | `KeptBody`: `{ id, action: "use-agents" \| "dismiss" }` or `{ action: "dismiss-all" }`; strict keys | the new `KeptResponse`; 404 unknown id · 409 "That part has changed since." | same |
+
+`GET /changes` gains the kind `kept` (slug set, no data): the list changed, so its reader asks again. Other listeners
+ignore it.
+
+**Phase 4 whiteboard routes** (WB §5, `documentation/specs/phase-4-whiteboard-technical.md`; typed in
+`src/shared/api.ts`, owner `'P4W'` in `ROUTE_OWNERS`; 24 routes, **125 → 149**, the total `ROUTE_KEYS` holds,
+asserted in `test/shared/api.test.ts`; the Phase 3 and Phase 4 library routes between 93 and 125 are listed in
+their own specs). Same bearer check, body cap, error shape and handler budget. Every route first checks that
+the folder is a whiteboard (any other type, or a whiteboard in a build that does not ship it, is refused with a
+sentence), and no body carries a path: a media file is named by a checked `rel` inside the board's folder. Three
+routes are built in this PR; the other 21 are stubs that answer 500 `internal` "Not built yet." behind the
+same checks, until the slice named in the last column fills them.
+
+| Method & path | Request | Response | Slice | State |
+|---|---|---|---|---|
+| `GET /whiteboards/:slug/board` | `?fallback=last-good` | `BoardReadResponse { state, sha, … }`; text inline up to 1 MB, else a chunk key | W1 | built |
+| `GET /whiteboards/:slug/board/chunk` | `RenderChunkQuery` | `RenderChunkResponse`; 409 `stale` when the key was evicted | W1 | built |
+| `POST /whiteboards/:slug/board/patch` | `BoardPatchBody` | `BoardPatchResponse`; 409 `stale` (the file is not the `base` the change was made on, or breaks the rules: the guest re-reads, rebases and retries, under the same `seq` only when the rebase left the ops unchanged, else the next), 409 `conflict` (a board from a newer schema: read only), 422 `invalid` | W1 | built |
+| `POST /whiteboards/:slug/media-uploads` | `MediaUploadStartBody` | `MediaUploadStartResponse`; a refusal names the limit before any byte | W2 | stub |
+| `PUT /whiteboards/:slug/media-uploads/:uploadId/:index` | `{ data }` | `{ received }`; positional write | W2 | stub |
+| `POST /whiteboards/:slug/media-uploads/:uploadId/finish` | none | `MediaAddResponse`; sniff, cap, move without replacing | W2 | stub |
+| `DELETE /whiteboards/:slug/media-uploads/:uploadId` | none | `{ ok:true }`; idempotent | W2 | stub |
+| `GET /whiteboards/:slug/media` | `{ rel, offset, length }` | `MediaChunkResponse` (≤ 4 MiB) | W2 | stub |
+| `GET /whiteboards/:slug/media/list` | none | `MediaListResponse`: files, sizes, used or not, totals | W2 | stub |
+| `GET /whiteboards/:slug/media/preview` | `{ rel, size }` | `MediaPreviewResponse`: `ready` with a data URL, `queued` or `unavailable` | W2 | stub |
+| `PUT /whiteboards/:slug/media/poster` | `{ rel, sha, data }` | `{ ok:true }`; WebP ≤ 512 KB | W2 | stub |
+| `POST /whiteboards/:slug/media/clean` | `{ rels }` | `{ undoId, moved }`; unused files only, moved to `.trash` | W2 | stub |
+| `POST /whiteboards/:slug/media/clean/undo` | `{ undoId }` | `{ ok:true }`; within 30 s | W2 | stub |
+| `POST /whiteboards/:slug/media/copy` | `{ fromSlug, rels }` | `MediaAddResponse[]`; paste from another board | W2 | stub |
+| `GET /board-templates` | none | `BoardTemplatesResponse` | W6 | stub |
+| `POST /board-templates` | `{ title, uploadId }` | `BoardTemplateView`; the fragment is validated | W6 | stub |
+| `DELETE /board-templates/:templateId` | none | `{ ok:true }` | W6 | stub |
+| `POST /whiteboard-imports` | `{ name, bytes }` | `MediaUploadStartResponse`; starts a ZIP upload | none | stub, import not built |
+| `PUT /whiteboard-imports/:uploadId/:index` | `{ data }` | `{ received }` | none | stub, import not built |
+| `POST /whiteboard-imports/:uploadId/finish` | none | `ExportJobResponse`; starts the `board-import` job | none | stub, import not built |
+| `DELETE /whiteboard-imports/:uploadId` | none | `{ ok:true }` | none | stub, import not built |
+| `GET /whiteboards/:slug/embed` | `{ id }` | `RenderMeta`; the existing render bundler | W8 | stub |
+| `GET /whiteboards/:slug/embed/chunk` | `RenderChunkQuery` | `RenderChunkResponse` | W8 | stub |
+| `POST /whiteboards/:slug/embed/snapshot` | `{ id, uploadId }` | `{ ok:true }`; a PNG of a running embed, for exports | W8 | stub |
+
+**Drawing on the canvas** (`documentation/specs/rail-parity-and-canvas-tools.md`, Part T; owner `'DRAW'` in
+`ROUTE_OWNERS`; 3 routes, 172 → **175**, asserted in `test/shared/api.test.ts`; `src/service/routes/drawings.ts`). Each
+route first checks that the folder is a canvas this build knows: a page, another type's item or an unknown one answers
+409. The bodies and answers are the board's.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /designs/:slug/drawings` | `?fallback=last-good`, or `?version=<vid>` for what that version held (`missing` when it had none; read only) | `BoardReadResponse`; no file yet answers `state:"ok"` with an empty board and its sha; `comments` is always empty |
+| `GET /designs/:slug/drawings/chunk` | `RenderChunkQuery`, with the same `version` when the read had one | `RenderChunkResponse`; 409 `stale` when the key was evicted |
+| `POST /designs/:slug/drawings/patch` | `BoardPatchBody` | `BoardPatchResponse`; the board patch's rules and refusals, then `checkDrawingOps`: a type, wall or place that isn't allowed, or more items than the file holds, is 422 `invalid` and nothing is written |
+
 `DesignSummary.pending` = no entry/screen file exists yet. Thumbnail `key` = sha256 of the render
 inputs; the guest caches thumbnails by key in memory.
 
@@ -1174,13 +1256,13 @@ inputs; the guest caches thumbnails by key in memory.
 - `camera.ts` — pure wall math ported from design-canvas
   `viewer-client/src/canvas-controller.js:881-892,1063` (`zoomTo` around a point, wheel zoom
   `scale *= exp(-deltaY*0.005)`, pan by deltas) + `fitAll`, `focusArtboard`, clamps scale
-  0.05–4 and pan ±1e6; `layoutWall(screens, viewports, gap)` → artboard rects (rows = screens,
+  0.05–4 (Fit alone goes down to 0.01) and pan ±1e6; `layoutWall(screens, viewports, gap)` → artboard rects (rows = screens,
   columns = viewports, column width = max viewport width in that column, gap 96 px, label 28 px).
 - `frame-doc.ts` — builds the artboard document: `BRIDGE_PLACEHOLDER` (exported by
   `src/shared/bridge-protocol.ts`; the service bundler emits it in render mode) is replaced in place by
   `injectBridge` with the bridge `<script>` (built separately, §12; slice, not `String.replace`, so `$`
   stays verbatim), falling back to a `<head>` search; plus `window.__DC={artboardId, file, mode, scroll, nonce}` at the start of `<head>` (creates
-  `<head>` if absent), returns blob URL; revokes on unload.
+  `<head>` if absent), returns blob URL (or the `srcdoc` text for the fallback feed, `frame-feed.ts`); revokes on unload.
 - `frame-channel.ts` — page side of the bridge: accepts only `event.source === contentWindow` with
   the document nonce and validates message shapes.
 - `bridge/` — the injected script (§8.3) and its pure helpers (`selector.ts`, `anchor.ts`,
@@ -1228,11 +1310,11 @@ inputs; the guest caches thumbnails by key in memory.
     fetched data. Clear cancels the flush, waits for an in-flight `PATCH`, then `DELETE`s.
   - `build-activity.ts` `batchAgentFiles` ignores events with `origin: "user"` (no "Writing …", not counted
     in "Done"); the store still reloads those boards.
-  - `flows.ts` `deliver` calls `POST /designs/:slug/hand-edits/clear { upTo }` after `sent`, `composed`,
+  - `flows.ts` `deliver` calls `POST /designs/:slug/hand-edits/clear { upTo, drawingsUpTo? }` after `sent`, `composed`,
     `outbox` or `new-session`; a failure there is logged and ignored (the lines may repeat once). A failed
     delivery clears nothing.
   - `camera.ts` `layoutWall` takes an optional ghost row (the "+ Screen" board) and direction rows
-    (`directionColumns`: unset on the page = one row; `2` on the rail = a 2×2 grid; cells carry `line` and
+    (`directionColumns`: unset on the page and in the rail of a computer or tablet = one row; `2` on a phone = a 2×2 grid; cells carry `line` and
     `col`); layouts with neither are unchanged.
 - **Phase 2.5** (P25 §9.1, §9.6):
   - `service-client.ts`: `uploadBinary` (base64 chunks of 60 000 chars), `loadBoard` and `loadLivingPage` (the
@@ -1316,7 +1398,7 @@ entry and character caps; `sessionStorage` never leaves the frame. A write past 
 check browser (§9.9).
 
 ### 8.4 Per-frame budget
-Max 12 live artboard frames per page (rail: 4); off-screen artboards (outside viewport + 50%)
+Max 12 live artboard frames per page and per rail on a computer or tablet (a phone: 4); off-screen artboards (outside viewport + 50%)
 beyond the budget are unloaded to a placeholder (title + spinner/thumbnail). Render docs are cached
 by render key (LRU 64 MB of strings).
 **Phase 2:** a frame that loads again after a budget unload (or an agent write, or a Play navigation) is
@@ -1655,7 +1737,9 @@ One engine, two callers: the agent's CLI and the service's on-demand run.
   answer from it instead of stat-walking the root.
 - **`host-calls.ts`** wraps `createServiceHost({ env })` (F27) as `setInstructions(text) →
   'saved' | 'unavailable' | 'refused'`; no callback URL (tests, old hosts) → `unavailable`, logged once;
-  a refusal logs its code only.
+  a refusal logs its code only. It is also the only file that may call the host's `sessions.*`: `startSession`,
+  `sendToSession`, `sessionStatus` and `stopSession` answer a result code (`HostSessionProblem` in `context.ts`) and
+  answer `unavailable` without asking the host until Phase 5 T16 (§9.24).
 
 ### 9.11 Session events and turn snapshots, Phase 1.5 (P15 §U4)
 `routes/session-events.ts`: read the body with `readSessionEventRequest` (400 on `null`); check the
@@ -1688,13 +1772,17 @@ agent finds it without searching; the instructions name it). Input `{ design, sc
 `execute`, built from exported pure functions:
 1. `parseToolInput`: `design` must match `SLUG_PATTERN` (paths refused), screens `SCREEN_ID_PATTERN`,
    ≤ `CHECK_TOOL_SCREENS_MAX`, an array or a comma-separated string.
-2. `installRootOf(process.execPath)`: the part before the last `resources/opencode-cli` segment pair
+2. An OpenCode whose own program is Electron or Node (`runsOnNode`: the running process says so, it is not Bun or a
+   single-file build, and Node's file is `node`, `nodejs` or a versioned name such as Fedora's `node-22`; how OpenChamber starts it since it
+   stopped shipping `opencode-cli`, and under `openchamber serve`) runs the CLI with that same program;
+   the record must exist but nothing it names is run. Otherwise
+   `installRootOf(process.execPath)`: the part before the last `resources/opencode-cli` segment pair
    (case-folded where the platform folds); `null` when OpenCode is not inside an OpenChamber install.
    `validateRuntime`: record `v === 1`, `execPath` absolute, ≤ `RUNTIME_PATH_MAX`, no control
    character; `realpath(execPath)` a regular file named `openchamber` (folded, `.exe` stripped) and
    strictly inside `realpath(installRoot)`. No record: "Design Chamber hasn't set up its check tool yet.
-   Open the Design Chamber panel once, then try again." Any other failure, including web or server
-   setups: "The design_check tool can't run in this setup. Run the check command from the AGENTS.md
+   Open the Design Chamber panel once, then try again." Any other failure, such as an OpenCode installed
+   on its own: "The design_check tool can't run in this setup. Run the check command from the AGENTS.md
    file in the Designs folder instead."
 3. Spawn `execPath` with `[<package>/dist/cli/dc.mjs, 'check', slug, ...--screen, --static?]`, no shell,
    `childEnv` (a fixed allowlist: PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, TMPDIR,
@@ -2198,6 +2286,27 @@ PNGs 720 px at 2×, height ≤ 1 200, ≤ 1 MiB, 5 s each, 60 s per batch, ≤ 8
 14 · `FOLDER_REQUEST_NAMES_MAX` 10 · `SYSTEM_CANDIDATES_MAX` 50 / `SYSTEM_CANDIDATES_SHOWN_MAX` 10 ·
 `LOCATION_READ_LIST_MAX` 20 · `SYSTEM_SWATCHES_MAX` 6 · registry 1 MiB (`FOLDERS_FILE_MAX_BYTES`, service-side).
 
+### 9.24 Live data, Phase 5 (`documentation/specs/phase-5-data-plan.md`; contracts landed, services to come)
+The plan's §4 holds the shapes and §5 the threat model; this section names what touches the rest of the service. No new
+route: `ROUTE_KEYS` keeps its count.
+- **The second outbound path.** After page capture (`src/service/capture/`), a data page's web source is the only other
+  thing the service fetches from the internet: `src/service/data/fetch-source.ts` (T4). Every hop, the first and each
+  redirect, is judged by capture's address policy before the connection is made, and only an address the user approved
+  is fetched. It sends no cookie, sign-in or referrer. No timer starts a fetch.
+- **Adding an address by hand.** `POST /data/:slug/sources/preview` takes `web` (`ApprovedWebAddress`) in place of
+  `uploadId` or `dataset`, fetches once and answers an `uploadId` staged under the approved hash; `POST
+  /data/:slug/sources` takes that `uploadId` with the same `web`, 409 when the hashes differ. Until T12 both routes
+  refuse `web` with 400.
+- **The approval counter file.** `data-approvals.json` beside `settings.json` and `data-key` (T7): one number per page
+  folder name, raised before anything that takes an approval away. `live.json` carries the same number as `seq` (absent
+  reads as 0). A `live.json` with a lower `seq` is an old copy put back: its approvals, held rows and refresh on open
+  don't count. A missing or damaged counter file means every live source asks again.
+- **The coming permission.** `contributes.sessionControl` as exactly `{}` (T16: no reading of answers, no answering of
+  permissions). OpenChamber keeps the whole extension off after that update until the user allows it, so it ships in its
+  own pull request and opens the release note.
+- **Fakes.** `src/guest/fakes/data-live.ts` shows every `DatasetStatus`, `RefreshRunState` and approval state and answers
+  routes 11 to 18 on a page seeded with `service.data.live.seed(slug, …)`.
+
 ---
 
 ## 10. Chat linkage flows (`src/guest/flows.ts`, WP4)
@@ -2234,17 +2343,22 @@ the project from `design.projectDirectory` (matched via `listProjects`) or the c
 1. If `ready.session?.id === design.sessionId`: `prompt({text, send:true})`; busy →
    `compose({ text, mode:"append" })` (never replaces the user's draft) + toast "The agent is
    busy, so your revision is waiting in the composer."
-2. Else if `design.sessionId`: `PUT /outbox {…}`; `openSurface('plugin:design-chamber')` (ignore
-   failure); `openSession(design.sessionId)` (closes the page, F12). The rail panel, on
-   `onSession` where `session.id === outbox.sessionId`, takes the outbox (`DELETE /outbox` first,
-   exactly-once), then step 1. A rail mounted later delivers an outbox < 10 min old. On
-   `NO_SESSION` the outbox is taken back and step 3 runs.
+2. Else if `design.sessionId` (`sendThroughOutbox`, shared with a system's chat): `PUT /outbox {…}`;
+   `openSurface('plugin:design-chamber')` (ignore failure); a toast that says the linked chat is opening
+   and to open Design Chamber there if the message does not show up; `openSession(design.sessionId)`
+   (closes the page, F12). The host keeps the rail open or closed per folder, so the rail may be closed in
+   the linked chat. The rail panel and the Work Status frame both watch: on `onSession` where
+   `session.id === outbox.sessionId` and the frame is still in that chat, one takes the outbox
+   (`DELETE /outbox` first, exactly-once), then step 1. Taken more than 10 min later it goes into the
+   composer with a toast. If the chat refuses it, or a newer message replaces it, a lasting toast offers a
+   copy of the text. On `NO_SESSION` the outbox is taken back and step 3 runs; any other refusal takes it
+   back too and rejects.
 3. No/gone session: `startSession({ ...chip, text, navigation:"open" })` → `PATCH sessionId`.
 On `sent === "sent"` (or composed): `POST comments/mark-sent {ids, version: latest n}`. Once the chat
 has the revision, mark-sent is retried once and a persistent failure is **never** thrown (a
 rejection would invite a duplicate send): the result is still `sent` with `markFailed:true`, and the
 drawer/rail says "Sent — but the comments could not be marked as sent. Resolve them by hand…".
-Through the outbox, the rail marks them when it delivers.
+Through the outbox, the frame that delivers marks them.
 
 **One pin** ("Send this" in the thread popover, a send icon on each open drawer row) goes through
 the same flow with one id. `src/ui/components/send-comments.ts` is the one door for every send
@@ -2254,14 +2368,16 @@ status in the store (the card may be older than a send from the list, and the se
 named comment whatever its status), saves an edited body, then sends. Open comments only.
 
 ### 10.5 Linking a design to its chat
-The evidence is always the chip the user sent, never timing. Two paths, both idempotent:
+The evidence is the chip the user sent (1, 2), or for a chat with no chip the check it ran on a design
+made in its current turn (3). All paths are idempotent:
 1. **Service, from session events (Phase 1.5, `src/service/session-links.ts`).** OpenChamber lists the
    chips a chat carries in every session event's `linked` as `guest:design-chamber:design:<slug>`.
    `chipSlugsOf` reads at most `LINKED_CHIPS_MAX` valid, unique slugs (`SLUG_PATTERN`); a subagent's
    event (`parentId` set) is ignored. One worker drains a per-chat queue (latest event wins for its
    chat, at most `TURN_EVENT_QUEUE_MAX` chats, oldest dropped with a warning). Per slug: a design the
    index already shows linked costs no disk read; otherwise `store.get` (a chip that outlived its design
-   is skipped) and, only while the design's `sessionId` is still null, `store.patch({ sessionId })`.
+   is skipped) and, only while the design's `sessionId` is still null, `store.patch({ sessionId })`. A
+   whiteboard or data page chip goes to the artifact store's `linkIfUnlinked` (`linkEither`).
    It never moves a design from one chat to another. This is the path that links a `/design` or
    `/page` stub started in a chat with no project (F37), and it works with no Design Chamber window
    open. One failing design does not stop the others; the chat's next event tries again. **Being
@@ -2272,8 +2388,18 @@ The evidence is always the chip the user sent, never timing. Two paths, both ide
    → project for the current directory → `onSessions(projectId)` (1 subscription). For each session
    record, items with `id` `design:<slug>`: if that design's `sessionId` is null, or its session is
    not in any loaded snapshot with `state:"ready"`, `PATCH sessionId` to the newest such session (by
-   `updatedAt`). Uses F16. It sees project chats only, and it is the path that repairs a link to a
-   chat that is gone.
+   `updatedAt`). A non-null link is replaced only by a session in the design's `projectDirectory`: the
+   snapshot holds one project, so a chat missing from it may be alive in another (issue #69). Uses F16.
+   It sees project chats only, and it is the path that repairs a link to a chat that is gone.
+3. **Service, from chat claims (issue #69, `src/service/chat-claims.ts`).** `dc check <design>` and
+   `design_check` leave `{ v:1, slug, sessionId, at }` in `<root>/.chamber/chat-claims/<hash>.json`. The
+   service settles claims on a design's `checks` and `added` change events and on every session event,
+   subagents' included (for the parent). It links through `store.linkIfUnlinked` the top chat of the
+   claiming session when the design folder's birth time is not before that chat's current run, and never a
+   handoff or system build chat. A whiteboard or data page links by the same rules through the artifact store's
+   own `linkIfUnlinked` (`.chamber/artifact-state.json`), for a claim and for a chip (path 1); a claim that names
+   an unknown item is dropped with nothing written there. Rules, limits and what stays unlinked:
+   `documentation/features/design-checks.md` ("Which chat a design belongs to").
 
 ### 10.6 Turn snapshots
 Two sources, both → `POST /versions/turn {sessionId}` (deduped per sessionId per 2 s across rail+page
@@ -3212,7 +3338,8 @@ line "The agent is working on this design. It may write over your edit." (editin
   Panel: on the page the docked drawer (`DrawerKind 'tweaks'`, `SheetVariant 'dock'`, as Comments and
   Versions); on the rail a **non-modal bottom sheet** (`SheetVariant 'bottom'`, `components/bottom-sheet.ts`,
   at most half the rail with the wall live above, refit as it moves; `full` below
-  `TWEAKS_SHEET_MIN_HOST_HEIGHT` 560 px). Rows: native range or segmented choice; footer **Reset** and
+  `TWEAKS_SHEET_MIN_HOST_HEIGHT` 560 px). That sheet is the phone's: the rail of a computer or tablet docks Tweaks
+  under the wall like every other drawer (`components/drawer-dock.ts`). Rows: native range or segmented choice; footer **Reset** and
   **Save** (the filled primary; the ask bar's Send drops to outline while the panel is open). States:
   loading, load failed with **Try again**, unsaved badge, saving, saved notice with Undo, stale banner,
   broken knob row with its reason, no tokens.css, viewing a version, design gone (the unsaved values listed),
@@ -3918,7 +4045,7 @@ Uninstall afterwards only if this run installed it.
 - **Visual** (drop-in scenarios, rail 320/480 and page, light and dark): `folder-picker`, `folder-manage`,
   `design-warnings`, `existing-system`; `library-views` and `systems-library` land with L1a/L1b. Budgets (P26 §18)
   counted by hand on rail 320 and page.
-- **Platforms**: macOS is not in CI; run `npm run check` there for the path-comparison changes (§16.4).
+- **Platforms**: CI runs the suite on macOS too, which covers the path-comparison changes (§16.4) on a disk that ignores letter case.
 
 ---
 
@@ -4017,7 +4144,7 @@ untrusted and validated where read; the agent never reaches the service and its 
   moves never overwrite (`moveNoReplace`); stale stamps refuse before any byte is written; the version is
   taken first; two windows serialize on the per-slug chain and the second is refused as stale.
 - **Frame boundary.** Sandbox, CSP and feed unchanged: `ARTBOARD_SANDBOX = 'allow-scripts'` (never
-  `allow-same-origin`), the host's guest CSP, service-bundled HTML in a `blob:` URL. New messages are
+  `allow-same-origin`), the host's guest CSP, service-bundled HTML in a `blob:` URL (since issue #54 a `srcdoc` fallback where blob does not start, same sandbox). New messages are
   validated on both ends (§8.3); `storage-batch` is accepted only from a live board of the open design and
   changes that design's data and nothing else. The check render keeps its sandbox CSP and gains only the
   stand-in script.

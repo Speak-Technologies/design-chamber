@@ -42,7 +42,7 @@ test('any other command name is unknown-command and calls nothing; /design and /
     });
   }
   assert.equal(s.service.requests.length, before);
-  assert.equal(MESSAGES.unknownCommand, 'Design Chamber knows /design, /page and /design-system only.');
+  assert.equal(MESSAGES.unknownCommand, 'Design Chamber knows /design, /page, /board, /data and /design-system only.');
   assert.deepEqual((await s.flows.resolveSlashCommand({ command: 'page', args: '' })).data, { slug: 'untitled-page', kind: 'page' });
 });
 

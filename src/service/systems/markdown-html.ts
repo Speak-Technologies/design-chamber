@@ -31,6 +31,7 @@
 // Pure: no service imports, so the CLI check can bundle it.
 
 import { SYSTEM_NOTE_MAX } from '../../shared/limits.ts';
+import { markdownLinkUrl } from '../../shared/markdown-link.ts';
 import { LIVING_HREF } from './living-safe.ts';
 
 export type MarkdownProfile = 'board' | 'living';
@@ -44,31 +45,8 @@ export const escapeHtml = (text: string): string => text.replace(/[&<>"']/g, (ch
 
 // ---- links ----
 
-/** Control characters and spaces: a scheme split by them (`java\tscript:`) is not a URL we keep. */
-const hasControl = (url: string): boolean => {
-  for (const ch of url) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f) || code === 0x2028 || code === 0x2029 || code === 0x85) return true;
-  }
-  return false;
-};
-
-const SCHEME = /^([a-z][a-z0-9+.-]*):/;
-
-/**
- * The URL a markdown link may carry, or null when it must not: http, https, mailto, or a relative
- * path (no scheme, not protocol-relative, no backslash, no control character or space). A refused
- * URL is shown as written text, never as a link. The value still goes through `escapeHtml` as an
- * attribute, so an entity or a quote in it cannot leave the attribute either.
- */
-export const markdownLinkUrl = (raw: string): string | null => {
-  const url = raw.trim();
-  if (url === '' || hasControl(url) || url.includes('\\')) return null;
-  const scheme = SCHEME.exec(url.toLowerCase())?.[1];
-  if (scheme !== undefined) return scheme === 'http' || scheme === 'https' || scheme === 'mailto' ? url : null;
-  if (url.startsWith('//')) return null;
-  return url;
-};
+// The link rule lives in shared/markdown-link.ts (the wall's note text uses it too); re-exported here.
+export { markdownLinkUrl };
 
 // ---- linear-time lookup tables ----
 
@@ -564,6 +542,17 @@ const GREYS = {
 } as const;
 
 /**
+ * A link's rules. The living page keeps the underline (a link there leaves the page, and the allowlist keeps only fragments).
+ * The board is drawn under the page's click layer, which turns every click into "which entry is this", so a link can't be
+ * followed there (KI-35): it reads as text, with its address after it (a fragment has none to show), as the living page's
+ * refused links do. The `<a>` stays, so the markup and its escaping are the same in both documents.
+ */
+const linkCss = (profile: MarkdownProfile, fg: string, muted: string): string =>
+  profile === 'living'
+    ? `.dc-md-link { color: ${fg}; text-decoration: underline; }`
+    : `.dc-md-link { color: inherit; text-decoration: none; }\n.dc-md-link:not([href^="#"])::after { content: " (" attr(href) ")"; font-family: ui-monospace, monospace; font-size: 0.9em; color: ${muted}; overflow-wrap: anywhere; }`;
+
+/**
  * The markdown rules, scoped so they never restyle the document's own chrome: heading classes
  * outrank `.dc-section h3` (the card labels), and every other rule hangs off a `dc-md-` class the
  * generator alone writes. The living page's copy passes `livingCssProblems` (no url(), no escape).
@@ -598,7 +587,7 @@ export const markdownCss = (profile: MarkdownProfile, scheme: 'light' | 'dark' =
 .dc-md-table { border-collapse: collapse; font-size: 13px; }
 .dc-md-table th, .dc-md-table td { padding: 4px 8px; border: 1px solid ${border}; text-align: left; vertical-align: top; }
 .dc-md-table th { background: ${card}; font-weight: 600; }
-.dc-md-link { color: ${profile === 'living' ? g.fg : 'inherit'}; text-decoration: underline; }
+${linkCss(profile, g.fg, muted)}
 .dc-body p { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 `;
 };

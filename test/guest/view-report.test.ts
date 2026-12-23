@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import type { ViewBody } from '../../src/shared/api.ts';
-import { attachViewReporter, createViewReporter, viewBodyOf, type ViewReporterTimers, type ViewReporterWindow } from '../../src/guest/view-report.ts';
-import { VIEW_HEARTBEAT_MS, VIEW_REPORT_DEBOUNCE_MS, VIEW_SELECTION_TEXT_MAX, VIEW_SELECTOR_MAX } from '../../src/shared/view.ts';
+import { attachViewReporter, createViewReporter, viewBodyOf, viewThemeOf, type ViewReporterTimers, type ViewReporterWindow } from '../../src/guest/view-report.ts';
+import { VIEW_HEARTBEAT_MS, VIEW_REPORT_DEBOUNCE_MS, VIEW_SELECTION_TEXT_MAX, VIEW_SELECTOR_MAX, VIEW_THEME_TOKEN_NAMES } from '../../src/shared/view.ts';
 
 type Rig = { sent: ViewBody[]; visible: { value: boolean }; reporter: ReturnType<typeof createViewReporter>; tick(ms: number): void; failNext(): void };
 
@@ -192,4 +192,68 @@ test('the window wiring: pagehide leaves, becoming visible resumes, and the undo
   assert.equal(last?.slug, 'demo');
   detach();
   assert.equal(listeners.size, 0);
+});
+
+// ---- Phase 4 Data AD-D24 item 3: the host theme rides along ----
+
+test('the host theme: only the known token names, its scheme, nothing over the cap', () => {
+  assert.deepEqual(viewThemeOf({ mode: 'dark', tokens: { background: '#101010', foreground: '#eeeeee', fontFamily: 'Inter', secret: 'x' } }), { scheme: 'dark', tokens: { background: '#101010', foreground: '#eeeeee' } });
+  assert.equal(viewThemeOf({ mode: 'light', tokens: { fontFamily: 'Inter' } }), null);
+  assert.equal(viewThemeOf(null), null);
+  const all = Object.fromEntries(VIEW_THEME_TOKEN_NAMES.map((name) => [name, `#${'a'.repeat(63)}`]));
+  assert.equal(viewThemeOf({ mode: 'light', tokens: all }), null, 'over 2 KiB is not sent');
+  assert.deepEqual(viewBodyOf('page', { slug: null }, { scheme: 'light', tokens: { background: '#ffffff' } }), { surface: 'page', slug: null, theme: { scheme: 'light', tokens: { background: '#ffffff' } } });
+});
+
+test('every report carries the theme the surface shows; a theme switch sends the state again', () => {
+  const pending: (() => void)[] = [];
+  const timers: ViewReporterTimers = {
+    setTimeout: (fn) => pending.push(fn),
+    clearTimeout: () => undefined,
+    setInterval: () => 0,
+    clearInterval: () => undefined,
+  };
+  const sent: ViewBody[] = [];
+  let theme = { mode: 'light', tokens: { background: '#ffffff', foreground: '#111111' } };
+  const reporter = createViewReporter({ surface: 'page', isVisible: () => true, timers, send: (body) => (sent.push(body), Promise.resolve({ ok: true })), theme: () => theme });
+  const flush = (): void => {
+    for (const fn of pending.splice(0)) fn();
+  };
+  reporter.report({ slug: 'demo' });
+  flush();
+  assert.deepEqual(sent.at(-1)?.theme, { scheme: 'light', tokens: { background: '#ffffff', foreground: '#111111' } });
+  theme = { mode: 'dark', tokens: { background: '#101010', foreground: '#eeeeee' } };
+  reporter.themeChanged();
+  flush();
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent.at(-1)?.theme, { scheme: 'dark', tokens: { background: '#101010', foreground: '#eeeeee' } });
+  reporter.themeChanged();
+  flush();
+  assert.equal(sent.length, 2, 'the same theme is not sent twice');
+  reporter.dispose();
+});
+
+// ---- QA WP-D1g round 1: the window's locale rides along ----
+
+test("every report carries the window's locale, as Intl writes it; a bad one is left out", () => {
+  const pending: (() => void)[] = [];
+  const timers: ViewReporterTimers = { setTimeout: (fn) => pending.push(fn), clearTimeout: () => undefined, setInterval: () => 0, clearInterval: () => undefined };
+  const sent: ViewBody[] = [];
+  let locale: unknown = 'de-de';
+  const reporter = createViewReporter({ surface: 'page', isVisible: () => true, timers, send: (body) => (sent.push(body), Promise.resolve({ ok: true })), locale: () => locale });
+  const flush = (): void => {
+    for (const fn of pending.splice(0)) fn();
+  };
+  reporter.report({ slug: 'demo' });
+  flush();
+  assert.equal(sent.at(-1)?.locale, 'de-DE');
+  locale = '__proto__';
+  reporter.report({ slug: 'other' });
+  flush();
+  assert.equal(sent.at(-1)?.slug, 'other');
+  assert.equal('locale' in (sent.at(-1) ?? {}), false);
+  locale = 'pt-BR';
+  reporter.leave();
+  assert.deepEqual(sent.at(-1), { surface: 'page', slug: null, locale: 'pt-BR' });
+  reporter.dispose();
 });

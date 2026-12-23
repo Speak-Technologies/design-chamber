@@ -1,14 +1,14 @@
 // Sending a message about one design system to its chat (Phase 2.5 U2): the ask bar, "Needs work" and
 // "Continue in chat". The service writes the message and its chip (`POST /systems/:id/prompt`); this file
 // puts it where the user is looking: the linked chat when it is the selected one, the linked chat through
-// the outbox when it is another (the rail delivers after `openSession`), a new linked chat otherwise.
+// the outbox when it is another (the rail or the Work Status frame there delivers), a new linked chat otherwise.
 
 import type { AttachIssueRequest } from '@openchamber/sdk';
 
 import type { SystemPromptBody, SystemPromptResponse } from '../../shared/api.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
 import type { Chip } from '../../shared/types.ts';
-import { isHostError, PANEL_SURFACE_ID, type AskOutcome } from '../../guest/flows.ts';
+import { isHostError, sendThroughOutbox, type AskOutcome } from '../../guest/flows.ts';
 import { client, guestHost } from '../guest.ts';
 
 const attachOf = (chip: Chip): AttachIssueRequest => ({ providerId: chip.providerId, id: chip.id, title: chip.title, url: chip.url, text: chip.text, data: { ...chip.data } });
@@ -42,19 +42,25 @@ const linkSession = async (id: string, sessionId: string): Promise<void> => {
  */
 export const sendSystemMessage = async (id: string, chat: SystemChat, body: SystemPromptBody): Promise<AskOutcome> => (await deliverSystemMessage(id, chat, body)).outcome;
 
+/** The outcomes after which the agent has the message, so the comments in it read Sent (KI-43). */
+const reachedAgent = (outcome: AskOutcome): boolean => outcome === 'sent' || outcome === 'new-session';
+
 export type SystemCommentsSent = { outcome: AskOutcome; commentIds: string[]; omitted: string[]; markFailed: boolean };
 
 /**
- * Send board comments (system-builder-depth T21): the named ones, or every open one when `commentIds` is absent. Once the
- * message is delivered (or handed to the linked chat's outbox) the comments the service put in it are marked sent; the ones
- * the length cap left out stay open. Rejects with a sentence, nothing marked, when the message didn't go.
+ * Send board comments (system-builder-depth T21): the named ones, or every open one when `commentIds` is absent. The comments
+ * the service put in the message are marked sent only once the agent will get them (KI-43): when it was sent, or a new chat
+ * started with it. In a busy chat the text is only added to the message box (`composed`), so they stay open and the caller
+ * offers Mark sent for when the user has sent it; for another chat (`outbox`) the ids travel with the outbox entry and the
+ * frame that delivers it marks them. The ones the length cap left out stay open. Rejects with a sentence, nothing marked,
+ * when the message didn't go.
  */
 export const sendSystemComments = async (id: string, chat: SystemChat, commentIds?: string[]): Promise<SystemCommentsSent> => {
   const { outcome, prompt } = await deliverSystemMessage(id, chat, { purpose: 'comments', ...(commentIds ? { commentIds } : {}) });
   const sent = prompt.comments?.commentIds ?? [];
   const omitted = prompt.comments?.omitted ?? [];
   let markFailed = false;
-  if (sent.length > 0) {
+  if (sent.length > 0 && reachedAgent(outcome)) {
     try {
       await client.systemComments.markSent(id, sent);
     } catch (error) {
@@ -89,19 +95,8 @@ const deliverSystemMessage = async (id: string, chat: SystemChat, body: SystemPr
   } else {
     let delivered: AskOutcome | null = null;
     if (chat.sessionId) {
-      await client.call('PUT /outbox', { body: { sessionId: chat.sessionId, slug: id, system: id, text: prompt.text, commentIds: [], version: null } });
-      try {
-        await api.openSurface(PANEL_SURFACE_ID);
-      } catch {
-        // The rail may already be open or unavailable here; openSession still selects the chat.
-      }
-      try {
-        await api.openSession(chat.sessionId);
-        delivered = 'outbox';
-      } catch (error) {
-        if (!isHostError(error, 'NO_SESSION')) throw error;
-        await client.call('DELETE /outbox');
-      }
+      const outbox = { sessionId: chat.sessionId, slug: id, system: id, text: prompt.text, commentIds: prompt.comments?.commentIds ?? [], version: null };
+      if (await sendThroughOutbox({ host: api, client }, outbox)) delivered = 'outbox';
     }
     if (delivered === null) {
       const projectId = (await projectIdFor(guestHost.directory.get())) ?? undefined;

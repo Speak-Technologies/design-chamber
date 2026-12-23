@@ -31,8 +31,10 @@ const K = new Uint32Array([
 const rotr = (value: number, bits: number): number => (value >>> bits) | (value << (32 - bits));
 
 /** Lower-case hex SHA-256 of the UTF-8 bytes of `text`. */
-export const sha256Hex = (text: string): string => {
-  const bytes = new TextEncoder().encode(text);
+export const sha256Hex = (text: string): string => sha256HexOfBytes(new TextEncoder().encode(text));
+
+/** Lower-case hex SHA-256 of `bytes` (the guest has no `node:crypto`; the fake service hashes media with it). */
+export const sha256HexOfBytes = (bytes: Uint8Array): string => {
   const bitLength = bytes.length * 8;
   // Message + 0x80 + zero padding + 64-bit big-endian length, to a multiple of 64 bytes.
   const total = Math.ceil((bytes.length + 9) / 64) * 64;

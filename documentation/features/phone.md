@@ -16,7 +16,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
 
 ## The full-screen page on a phone
 - It is the rail layout, not the 1400 px library: the designs list, the compact viewer and Settings as a
-  sheet, the same screens the 320 to 480 px rail shows ([list](../pages/img/phone-390-dark-page-1-list.png) ·
+  sheet, the screens a phone's rail shows at 320 to 480 px ([list](../pages/img/phone-390-dark-page-1-list.png) ·
   [canvas](../pages/img/phone-390-light-page-3-canvas.png) · [page](../pages/img/phone-390-dark-page-6-page.png)).
   The choice is made once, when the page opens; a phone stays a phone.
 - It reports what is open as the page does, and remembers the open design under the page's key
@@ -27,12 +27,12 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
 - The content keeps clear of the home indicator (the bottom safe area).
 
 ## The drawer tab
-- The rail as on the desktop, with the phone's words: the first-run tip reads "Open Design Chamber full
+- The rail without the tools a computer or tablet adds (arranging, the Wall menu, docked drawers), with the phone's words: the first-run tip reads "Open Design Chamber full
   screen. In your chats list, open More and pick Design Chamber." and the viewer's footer reads "Full screen:
   chats list → More → Design Chamber".
 
 ## On both
-- **Hidden actions.** Reveal in folder, Export ZIP, Export single-file HTML, Export screen as HTML, Export pictures, Export PDF (also a board's and a version's export entries) and Copy
+- **Hidden actions.** Show in folder, Export ZIP, Export single-file HTML, Export screen as HTML, Export pictures, Export PDF (also a board's and a version's export entries) and Copy
   path act on the computer, not the phone (a folder opens there, a download lands in its Downloads), so they
   are left out of the viewer's ⋯ menu, the list rows' menu and the design systems menus
   ([viewer menu](../pages/img/phone-390-dark-page-4-canvas-menu.png) ·
@@ -42,8 +42,12 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   **Reveal living page** on a phone.
 - **Settings** stays, with one line under the folder field: "This folder is on the computer that runs
   OpenChamber." ([Settings](../pages/img/phone-390-dark-page-8-settings.png))
-- **Two live frames.** A canvas keeps at most two artboards loaded (the rail keeps 4, the desktop page 12);
+- **Four live frames.** A phone's canvas keeps at most four artboards loaded (a computer or tablet keeps 12, in the rail and on the
+  full-screen page alike; a phone kept two until 2026-12-21);
   the rest say "Paused" until you pan to them.
+- **Arranged canvases.** A canvas the user arranged on the computer shows as arranged, but boards can't be
+  moved on a phone: a drag moves the wall, and there's no selection toolbar or Tidy up. A phone shows the minimap
+  only where the wall is at least 400 px wide, so one held upright has none. See [Free canvas](free-canvas.md).
 - **Touch-sized controls.** With a coarse pointer, buttons, menu rows, list rows and the ask bar's Send are
   at least 44 px tall, and icon buttons 44 px square. The Checks badge and the design system button keep their
   small look and take taps over 44 px.
@@ -51,7 +55,7 @@ rounded and clamped to 0 to 400 px before it reaches a style. A tablet keeps the
   shortcut line. The Edit text box has a **Cancel** button there, and tapping away from a changed line says
   "Tap Save to keep this change, or Cancel to discard it." Screen readers hear touch wording for the canvas, the
   page and the ask bar.
-- **The on-screen keyboard.** The view stops above the keyboard, so the ask bar and every sheet stay in sight
+- **The on-screen keyboard.** The view stops above the keyboard, so the ask bar (when open) and every sheet stay in sight
   while you type ([keyboard open](../pages/img/phone-390-dark-page-5-keyboard.png)). While a comment card, a
   pin's thread or the Edit text box is open with the keyboard up, the ask bar, the footer hint and the banners
   step aside to give it the room, and come back when the keyboard goes. They stay if the keyboard is up because
@@ -86,5 +90,16 @@ synthesized two-finger gesture, so Play after a pinch still needs a try on a rea
 Present is in the viewer's **More actions**, after Continue in chat. It uses the rail's layout: the bar under the
 stage, never hiding, every control 44 px, swipe in the margin to move. See [Present](present-and-slides.md).
 
+## Whiteboards on the phone
+The whiteboard’s chrome keeps every control at 44 px on a touch screen. The
+formatting row sits above the tool bar and takes its place while the keyboard is up. A board that is only shown
+(view mode) offers Select, Hand and **Open full screen**, and none of the editing controls. See
+[Whiteboard](../pages/whiteboard.md).
+
 ---
-*Last updated: 2026-12-19: Present. Before that, 2026-11-27: the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+*Last updated: 2026-12-21: four live frames (was two). Earlier: 2026-12-20, arranged canvases, and whiteboard chrome on the phone; 2026-12-19, Present; 2026-11-27, the phone shell (page and drawer tab, hidden computer actions, keyboard, two live frames).*
+
+## Live data sources on the phone
+The Sources panel of a data page fills the screen. Each live source has one full-width button (Refresh, Stop, Review… or
+Try again) and the rest in its ⋯ menu; Refresh all and Add source… share a row at the top. Every control is at least 44 px
+high. The approval sheet fills the screen too, with the same words and rules as on a computer.

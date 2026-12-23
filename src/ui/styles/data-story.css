@@ -1,0 +1,320 @@
+/*
+ * The data page's Story view, Present and Read aloud (WP-D6; documentation/features/data-story-and-read-aloud.md).
+ * Host tokens (--oc-*), the kit and --dc-s1 to --dc-s6 only. The part cards themselves are styled by data-view.css; this
+ * sheet is the steps around them, the bar's switch, the reader bar and the Present stage. Motion: opacity and transform,
+ * short and eased like the rest of the app, and none of it under prefers-reduced-motion.
+ */
+
+/* ---------------------------------------------------------------- the Dashboard | Story switch */
+.dc-data-views {
+  flex: none;
+}
+.dc-data-subrow {
+  justify-content: space-between;
+  padding-left: var(--dc-s1);
+}
+.dc-data-subrow .dc-data-meta {
+  margin-left: auto;
+  padding-left: 0;
+}
+.dc-toolbar-compact .dc-data-views {
+  min-width: 0;
+}
+
+/* A finger needs 44 px: the switch here and the design view's Edit | Play switch (the same `.dc-mode` host) both get it. */
+[data-dc-pointer='coarse'] .dc-mode .oc-sdk-tab,
+[data-dc-form='phone'] .dc-mode .oc-sdk-tab {
+  min-height: var(--dc-touch);
+}
+
+/* ---------------------------------------------------------------- the Story view */
+.dc-story {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dc-story[hidden],
+.dc-story-nav[hidden],
+.dc-story-title[hidden],
+.dc-story-scroll[hidden] {
+  display: none;
+}
+.dc-story-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-snap-type: y proximity;
+  /* The step on show is at the top, with a little air above it. */
+  scroll-padding-top: 0;
+  overscroll-behavior: contain;
+}
+.dc-story-scroll:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--oc-primary) 55%, transparent);
+}
+.dc-story-step {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  min-height: var(--dc-story-h, 100%);
+  padding: var(--dc-s5) 0 var(--dc-s6);
+  scroll-snap-align: start;
+  /* The steps that are not on show sit back a little, over 240 ms. */
+  opacity: 0.5;
+  transition: opacity 240ms ease-out;
+}
+.dc-story-step[data-current] {
+  opacity: 1;
+}
+.dc-story-inner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s4);
+  width: var(--dc-story-w, 100%);
+  max-width: 100%;
+  min-width: 0;
+}
+.dc-story-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  padding: 0 var(--dc-story-pad, var(--dc-s4));
+}
+.dc-story-title {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+/* The filters a step is drawn under, said quietly under its title. */
+.dc-data-chips.dc-story-chips {
+  padding: 0;
+  border-bottom: 0;
+}
+.dc-story-chips .dc-data-filter[data-pending] {
+  visibility: hidden;
+}
+.dc-story-chips .dc-data-filter[data-tone='warning'] {
+  color: var(--dc-warning-text);
+  white-space: normal;
+}
+.dc-story-words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  border-radius: var(--dc-r);
+}
+.dc-story-text {
+  max-width: 62ch;
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.55;
+  color: var(--oc-fg);
+  text-wrap: pretty;
+}
+.dc-story-words[data-state='failed'] .dc-story-text {
+  color: var(--oc-muted);
+}
+.dc-story-skel {
+  width: 100%;
+  max-width: 52ch;
+  height: 1em;
+}
+.dc-story-skel-short {
+  width: 60%;
+}
+.dc-story-grid {
+  width: 100%;
+}
+.dc-story-empty {
+  flex: 1 1 auto;
+}
+.dc-story-empty[hidden] {
+  display: none;
+}
+
+/* Previous, "3 of 6", Next: under the steps, never over them. 44 px targets. */
+.dc-story-nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dc-s2);
+  padding: var(--dc-s1) var(--dc-s3);
+  border-top: 1px solid var(--oc-border);
+  background: var(--oc-bg);
+}
+.dc-story-nav .dc-iconbtn {
+  min-width: var(--dc-touch);
+  min-height: var(--dc-touch);
+}
+.dc-story-counter {
+  min-width: 6ch;
+  text-align: center;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--oc-fg);
+}
+
+/* ---------------------------------------------------------------- the part being read */
+.dc-data-part[data-reading] {
+  box-shadow: var(--dc-ring);
+}
+.dc-story-words[data-reading] {
+  background: color-mix(in srgb, var(--oc-primary) 10%, transparent);
+  box-shadow: 0 0 0 var(--dc-s1) color-mix(in srgb, var(--oc-primary) 10%, transparent);
+}
+.dc-data-part,
+.dc-story-words {
+  transition: box-shadow 160ms ease-out, background-color 160ms ease-out;
+}
+
+/* ---------------------------------------------------------------- the reader bar */
+.dc-reader {
+  position: absolute;
+  left: 50%;
+  bottom: var(--dc-s4);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--dc-s3));
+  padding: var(--dc-s1) var(--dc-s1) var(--dc-s1) var(--dc-s3);
+  border: 1px solid var(--oc-sdk-float-edge);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  color: var(--oc-elevated-fg);
+  box-shadow: var(--oc-sdk-float);
+  transform: translateX(-50%);
+  animation: dc-reader-in 160ms ease-out;
+}
+.dc-reader[hidden] {
+  display: none;
+}
+.dc-data-view[data-view='story'] .dc-reader {
+  bottom: calc(var(--dc-touch) + var(--dc-s1) * 2 + var(--dc-s4));
+}
+.dc-reader .dc-iconbtn {
+  min-width: var(--dc-touch);
+  min-height: var(--dc-touch);
+}
+.dc-reader .dc-iconbtn[hidden] {
+  display: none;
+}
+.dc-reader-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.dc-reader-status[data-tone='error'] {
+  color: var(--dc-error-text);
+  white-space: normal;
+}
+@keyframes dc-reader-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, var(--dc-s2));
+  }
+}
+
+/* ---------------------------------------------------------------- Present on a data page */
+/* The cover, ground, bar and 120 ms fade are the design Present's own (styles.css); this is the slide on its stage. */
+.dc-dpresent-stage {
+  display: flex;
+}
+.dc-dpresent-frame {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: var(--dc-s4);
+  outline: none;
+}
+.dc-dpresent[data-surface='page'] .dc-dpresent-frame {
+  padding: var(--dc-s5) var(--dc-s6) calc(var(--dc-touch) + var(--dc-s6) * 2);
+}
+.dc-dpresent-frame:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--dc-present-edge, var(--oc-border));
+}
+.dc-dpresent-slide {
+  width: min(100%, var(--dc-story-w, 100%));
+  min-height: 0;
+  /* In the middle of the stage; a slide taller than the stage starts at the top and scrolls. */
+  margin-block: auto;
+  padding: var(--dc-s5) 0;
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  opacity: 1;
+  scroll-snap-align: none;
+  /* A new slide fades in as the design Present's screens do. */
+  animation: dc-present-in 120ms ease-out;
+}
+.dc-dpresent[data-surface='page'] .dc-story-title {
+  font-size: 1.875rem;
+}
+.dc-dpresent[data-surface='page'] .dc-story-text {
+  font-size: 1.125rem;
+}
+/* The numbers are for looking at on the stage: nothing under it opens. */
+.dc-dpresent .dc-data-part-menu {
+  display: none;
+}
+.dc-dpresent .dc-data-mark {
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- narrow places */
+[data-dc-form='phone'] .dc-story-step,
+.dc-data-view[data-layout='phone'] .dc-story-step,
+.dc-data-view[data-layout='rail'] .dc-story-step {
+  padding-top: var(--dc-s4);
+}
+.dc-data-view[data-layout='phone'] .dc-story-title,
+.dc-data-view[data-layout='rail'] .dc-story-title {
+  font-size: 1.1875rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The steps simply stack: no snapping, no easing, no fade. */
+  .dc-story-scroll {
+    scroll-snap-type: none;
+    scroll-behavior: auto;
+  }
+  .dc-story-step {
+    opacity: 1;
+    transition: none;
+  }
+  .dc-data-part,
+  .dc-story-words {
+    transition: none;
+  }
+  .dc-reader,
+  .dc-dpresent-slide {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dc-data-part[data-reading],
+  .dc-story-words[data-reading] {
+    outline: 2px solid Highlight;
+  }
+}

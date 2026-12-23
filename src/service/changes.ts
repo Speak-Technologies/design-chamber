@@ -7,7 +7,7 @@
 // fell out of the ring answers `reset: true` and must refetch everything. The first call
 // (`since=0&epoch=`) always resets (SPEC §14, WP0 deviation 6).
 
-import { CHANGES_RING_SIZE, CHANGES_WAIT_MAX_MS } from '../shared/limits.ts';
+import { BOARD_WRITER_ID_PATTERN, CHANGES_RING_SIZE, CHANGES_WAIT_MAX_MS, SHA256_PATTERN } from '../shared/limits.ts';
 import type { ChangesResponse } from '../shared/api.ts';
 import type { ChangeEvent } from '../shared/types.ts';
 import type { ChangeEmit, ChangeHub } from './context.ts';
@@ -38,14 +38,21 @@ export const createChangeHub = (epoch: string, options: ChangeHubOptions = {}): 
     seq: () => seq,
     emit(input: ChangeEmit): ChangeEvent {
       seq += 1;
+      // A board patch's writer and sha (whiteboard AD-7, AD-9), so the surface that wrote ignores its own echo; anything
+      // that is not a writer id or a sha256 is left off the event.
+      const writer = typeof input.writer === 'string' && BOARD_WRITER_ID_PATTERN.test(input.writer) ? input.writer : undefined;
+      const sha = typeof input.sha === 'string' && SHA256_PATTERN.test(input.sha) ? input.sha : undefined;
       const event: ChangeEvent = {
         seq,
         slug: input.slug,
         kind: input.kind,
         ...(input.files ? { files: input.files } : {}),
         ...(input.origin ? { origin: input.origin } : {}),
+        ...(writer !== undefined ? { writer } : {}),
+        ...(sha !== undefined ? { sha } : {}),
         ...(input.system !== undefined ? { system: input.system } : {}),
         ...(input.systemChange !== undefined ? { systemChange: input.systemChange } : {}),
+        ...(input.dataChange !== undefined ? { dataChange: input.dataChange } : {}),
       };
       ring.push(event);
       if (ring.length > ringSize) ring.splice(0, ring.length - ringSize);

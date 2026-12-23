@@ -8,7 +8,7 @@ import { BRIEF_MAX, DIRECTION_NAME_MAX, DIRECTION_OPTIONS_MAX, DIRECTION_OPTIONS
 import { VIEWPORT_LAPTOP, VIEWPORT_PHONE } from '../design-json.ts';
 import type { DesignKind, Viewport } from '../types.ts';
 import { clip, codeSpan, designFilePath, formatViewport, joinFolder, oneLine, SYSTEM_GUIDANCE_ONLY, systemOf, VIEWPORT_DESKTOP, VIEWPORT_TABLET, type AgentContext, type AgentSystem, type ProjectBreakpoint, type ProjectRules } from './context.ts';
-import { CHECK_TOOL_NAME } from './guide.ts';
+import { CHECK_LINKS_SENTENCE, CHECK_TOOL_NAME } from './guide.ts';
 
 /** The two bundled rules files, exactly as read from `rules/`. */
 export type RulesDocFiles = { designRules: string; questions: string };
@@ -227,12 +227,21 @@ type LinkedSystem = Extract<AgentSystem, { state: 'linked' }>;
 /** A system path as the agent sees it, in the design folder's separator style. */
 const inSystem = (system: LinkedSystem, relative: string): string => joinFolder(system.folder, ...relative.split('/'));
 
+/**
+ * What to read before building a component. With examples in the copy (Phase 4 A2) the agent starts from the example's
+ * markup; with none the sentence is the one every design has had since Phase 2.5.
+ */
+const componentClause = (system: LinkedSystem): string =>
+  system.hasExamples === true
+    ? `and, before you build a component, its note in system.json and its example in ${inSystem(system, 'components/<id>.html')}: start from that markup and the system's tokens`
+    : "and a component's note in system.json before you build that component";
+
 /** Layer 2 with a linked system (§8.2, §8.10): the system, read by path, never inlined. */
 export const linkedSystemLines = (system: LinkedSystem): string[] => {
   const name = oneLine(system.name);
   return [
     `This design uses the design system "${name}" (revision ${system.revision}), copied into ${system.folder}. Read ${inSystem(system, 'OVERVIEW.md')} first, every time. ` +
-      `Read only the sections a task needs in ${inSystem(system, 'system.json')} and ${inSystem(system, 'tokens.css')}, and a component's note in system.json before you build that component. ` +
+      `Read only the sections a task needs in ${inSystem(system, 'system.json')} and ${inSystem(system, 'tokens.css')}, ${componentClause(system)}. ` +
       'Use only its tokens. Follow its usage notes, including when not to use something. If it lacks something you need, tell the user and propose an addition to the system; don\'t invent it. ' +
       `Never change any file in ${system.folder}; put this design's own changes in tokens.css as overrides. Link ${inSystem(system, 'system.css')} before tokens.css (system/system.css from index.html, ../system/system.css from screens/).`,
     SYSTEM_GUIDANCE_ONLY,
@@ -317,8 +326,9 @@ const viewportsSection = (context: AgentContext): string[] => {
     '',
     `1. Derive them from the project first. ${found.join(' ')}`,
     '2. If the project or brief makes it clear (a desktop-only admin console, a mobile app), use that and state it as an assumption; no question needed.',
-    `3. Otherwise ask which viewports to show, recommending the defaults **${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}**. Add ${formatViewport(VIEWPORT_TABLET)} when the layout changes there, ${formatViewport(VIEWPORT_DESKTOP)} for wide dashboards, 1080×1080 for social posts, 794×1123 for A4 print. Never assume desktop-only for a product people use on phones.`,
-    `4. Record the agreed viewports in design.json \`viewports\` (1–${VIEWPORTS_MAX} items; width ${VIEWPORT_WIDTH_MIN}–${VIEWPORT_WIDTH_MAX}, height ${VIEWPORT_HEIGHT_MIN}–${VIEWPORT_HEIGHT_MAX}).`,
+    `3. Otherwise ask which viewports to show, recommending the defaults **${formatViewport(VIEWPORT_LAPTOP)} + ${formatViewport(VIEWPORT_PHONE)}**. Add ${formatViewport(VIEWPORT_TABLET)} when the layout changes there, ${formatViewport(VIEWPORT_DESKTOP)} for wide dashboards. Never assume desktop-only for a product people use on phones.`,
+    '4. For a post, story, ad, deck or print piece the size comes from where it will be used, so ask that and leave Laptop and Phone out: 1080×1350 for an Instagram post or carousel, 1080×1920 for a story, 1920×1080 for slides, 794×1123 for A4 print.',
+    `5. Record the agreed viewports in design.json \`viewports\` (1–${VIEWPORTS_MAX} items; width ${VIEWPORT_WIDTH_MIN}–${VIEWPORT_WIDTH_MAX}, height ${VIEWPORT_HEIGHT_MIN}–${VIEWPORT_HEIGHT_MAX}).`,
     '',
     `design.json lists now: ${context.viewports.map(formatViewport).join(', ')}${context.pending ? ' (the extension\'s defaults until you change them)' : ''}.`,
   ];
@@ -429,7 +439,9 @@ export const checkSection = ({ tool, command }: CheckSectionInput): string[] => 
       ]
     : [`Check the design with the ${tool} tool after each change, before you say you are done. If you don't have that tool, run:`, '', `    ${command}`]),
   '',
-  `The check renders every screen at every viewport in design.json, saves PNGs in the design's .chamber/check/ folder and lists what it found: files that don't load, content wider than the viewport, cut-off or overlapping text, low contrast, images without alt text, fields without labels, script errors. Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the whole wall as the user sees it: check that it shows the layout you chose (options side by side in rows, each flow numbered left to right, single screens where you meant them). If not, fix the marks or the order of \`screens\` and check again. Say in your reply, in one line, how the wall is laid out.${command === null ? '' : ' The command exits with 0 when there are no errors.'} If the check says no browser was found, it still checks the files; say in your reply that the design was not rendered.`,
+  CHECK_LINKS_SENTENCE,
+  '',
+  `The check renders every screen at every viewport in design.json, saves PNGs in its .chamber/check/ folder and lists files that don't load, content wider than the viewport, cut-off or overlapping text, low contrast, images without alt text, fields without labels, script errors. Fix every error, open the PNGs to see the result, and check again. On a canvas it also saves wall.png, the wall as the user sees it: check it shows the layout you chose (options in rows, flows numbered left to right). If not, fix the marks or the order of \`screens\`. Say in your reply, in one line, how the wall is laid out.${command === null ? '' : ' The command exits with 0 when there are no errors.'} If the check says no browser was found, it still checks the files; say in your reply that the design was not rendered.`,
 ];
 
 /**
@@ -444,6 +456,31 @@ export const referencesSection = (context: Pick<AgentContext, 'references'>): st
     ...(count > 0 ? [`This design has ${count} reference${count === 1 ? '' : 's'} in references/; read them before your next change.`, ''] : []),
     "If a click does something a link can't show (validation, hover, loading, errors), describe it in INTERACTIONS.md at the design's root, one line per interaction.",
   ];
+};
+
+/** The skill doc the `/board` text sends the agent to (whiteboard technical §14.3). Only a build that ships whiteboards builds it. */
+export const BOARD_COMMAND_DOC = 'reference/whiteboard.md';
+
+export type BoardCommandInput = {
+  /** The new board's folder, inside the designs folder. */
+  folder: string;
+  /** Its folder name, the argument of `dc check`. */
+  slug: string;
+  /** What the user typed after `/board`. */
+  brief: string;
+};
+
+/**
+ * The text `/board <brief>` attaches (whiteboard technical §14.3, owner accepted): where to write, the two files in
+ * order, the guide to read first, the two layout rules that matter most, the offer of a canvas for screens, and the
+ * check. No board data, so it is the same for any board; the rules live in `reference/whiteboard.md`.
+ */
+export const buildBoardCommandText = ({ folder, slug, brief }: BoardCommandInput): string => {
+  const words = clip(brief.trim(), BRIEF_MAX);
+  return [
+    ...(words === '' ? ['Brief: none. Ask the user what the board is for.'] : ["Brief (the user's words):", words]),
+    `Make a whiteboard for this brief in ${folder}/. Write artifact.json ("type": "whiteboard") first, then board.json. Read ${BOARD_COMMAND_DOC} in the design-chamber skill before you start. Leave positions out and use sections with "arrange". For a process with decisions, write Mermaid and run dc board ${slug} import <file>. If the brief is screens to ship or a carousel to post, say in one line that a canvas fits better and offer it. When it's written, run dc check ${slug} and look at the pictures it lists.`,
+  ].join('\n');
 };
 
 /** The full RULES.md text for one design. */

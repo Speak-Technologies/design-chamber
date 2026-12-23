@@ -1,0 +1,67 @@
+/* The board canvas (WP-W1-E1): the focusable surface, its two canvases and the DOM layer above them. Chrome around
+   it (toolbar, notices, menus) is whiteboard.css (WP-W1-E3). */
+
+.dc-wb-surface {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  /* Pointer Events drive pan and pinch; the browser must not scroll or zoom the frame. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  background: var(--oc-bg);
+  outline: none;
+}
+
+.dc-wb-surface:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--oc-focus);
+}
+
+/* A clear layer over other content (the drawings on a design canvas): what is under it shows through. */
+.dc-wb-surface[data-clear] {
+  background: transparent;
+}
+
+/* A layer that shares another surface's input: presses are heard there, only the layer's own controls take them here. */
+.dc-wb-surface[data-shared] {
+  pointer-events: none;
+}
+
+.dc-wb-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
+/* The static layer: larger than the view, placed and scaled to the camera by a transform (WB AD-13). */
+.dc-wb-canvas-base {
+  right: auto;
+  bottom: auto;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.dc-wb-dom-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.dc-wb-dom-layer > * {
+  pointer-events: auto;
+  /* A control on the board (a pin, the formatting bar): a pinch that starts on it zooms neither the page nor the board.
+     The text field lets a finger scroll it (whiteboard-tools.css). */
+  touch-action: none;
+}
+
+@media (forced-colors: active) {
+  .dc-wb-surface:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

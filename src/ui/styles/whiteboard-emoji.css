@@ -1,0 +1,347 @@
+/* Whiteboard: the emoji picker (Insert, Emoji…) and Connect to…'s banner. Tokens only: host colours from --oc-*, spacing
+   from --dc-s*, radius from --dc-r. The emoji are drawn by the computer's own emoji font (nothing is bundled). */
+
+/* ---------------------------------------------------------------- emoji picker */
+
+.dc-wb-emoji-pop {
+  --dc-emoji-cell: 36px;
+}
+.dc-pop.dc-wb-emoji-pop .dc-pop-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.dc-wb-emoji {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+  min-height: 0;
+}
+/* When the box is cut to the window (a phone on its side) only the grid gives way: the search, the group tabs, the name
+   line and the notes keep their height. */
+.dc-wb-emoji > :not(.dc-wb-emoji-scroll, .dc-wb-emoji-empty) {
+  flex: none;
+}
+.dc-wb-emoji-top {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s1);
+}
+.dc-wb-emoji-search {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  background: var(--oc-bg);
+  color: var(--oc-fg);
+  font-family: inherit;
+  font-size: 0.8125rem;
+}
+.dc-wb-emoji-search::placeholder {
+  color: var(--oc-muted);
+}
+.dc-wb-emoji-search:focus-visible {
+  outline: none;
+  border-color: var(--oc-primary);
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-emoji-glyph,
+.dc-wb-emoji-cell {
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Twemoji Mozilla', sans-serif;
+}
+.dc-wb-emoji-tone,
+.dc-wb-emoji-tab,
+.dc-wb-emoji-tone-choice {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font-size: 1.0625rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease-out;
+}
+.dc-wb-emoji-tone:hover,
+.dc-wb-emoji-tab:hover,
+.dc-wb-emoji-tone-choice:hover,
+.dc-wb-emoji-tone[aria-expanded='true'] {
+  background: var(--oc-hover);
+}
+.dc-wb-emoji-tone:focus-visible,
+.dc-wb-emoji-tab:focus-visible,
+.dc-wb-emoji-tone-choice:focus-visible,
+.dc-wb-emoji-cell:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-wb-emoji-tones {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: var(--dc-s1);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+}
+.dc-wb-emoji-tones[hidden] {
+  display: none;
+}
+.dc-wb-emoji-tone-choice[aria-checked='true'] {
+  background: var(--oc-selection);
+  /* The tone in use: a ring as well as the fill, so colour is never the only sign. */
+  box-shadow: inset 0 0 0 1.5px var(--oc-fg);
+}
+.dc-wb-emoji-tone-choice[aria-checked='true']:focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--oc-fg), var(--dc-ring);
+}
+
+.dc-wb-emoji-tabs {
+  display: flex;
+  gap: 2px;
+  padding-bottom: var(--dc-s1);
+  border-bottom: 1px solid var(--oc-border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.dc-wb-emoji-tabs::-webkit-scrollbar {
+  display: none;
+}
+.dc-wb-emoji-tab[aria-selected='true'] {
+  background: var(--oc-selection);
+  /* The group on show: an underline as well as the fill. */
+  box-shadow: inset 0 -2px 0 var(--oc-fg);
+}
+.dc-wb-emoji-tab[aria-selected='true']:focus-visible {
+  box-shadow: inset 0 -2px 0 var(--oc-fg), var(--dc-ring);
+}
+
+/* The grid: only the rows in view are built; each is placed by its row number inside a box as tall as every row.
+   It shrinks on a short window (a landscape phone), keeping at least two rows in view, and is at most six rows tall. */
+.dc-wb-emoji-scroll {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: calc(var(--dc-emoji-cell) * 2);
+  max-height: calc(var(--dc-emoji-cell) * 6);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dc-wb-emoji-scroll[hidden] {
+  display: none;
+}
+.dc-wb-emoji-grid,
+.dc-wb-emoji-space {
+  position: relative;
+  width: 100%;
+}
+.dc-wb-emoji-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--dc-emoji-cols, 8), minmax(0, 1fr));
+  height: var(--dc-emoji-cell);
+  contain: layout paint;
+}
+.dc-wb-emoji-slot {
+  display: block;
+  min-width: 0;
+}
+.dc-wb-emoji-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: var(--dc-emoji-cell);
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.dc-wb-emoji-cell:hover {
+  background: var(--oc-hover);
+}
+.dc-wb-emoji-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dc-s1);
+  /* Six rows tall like the grid it stands in for, and as short as two when the box is cut to the window. */
+  flex: 0 1 auto;
+  height: calc(var(--dc-emoji-cell) * 6);
+  min-height: calc(var(--dc-emoji-cell) * 2);
+  padding: var(--dc-s4);
+  text-align: center;
+}
+.dc-wb-emoji-empty[hidden] {
+  display: none;
+}
+.dc-wb-emoji-empty p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dc-wb-emoji-empty-title {
+  color: var(--oc-fg);
+  font-size: 0.8125rem;
+}
+.dc-wb-emoji-empty-hint {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-wb-emoji-name {
+  min-height: 1.25rem;
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-wb-emoji-name::first-letter {
+  font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', 'Twemoji Mozilla', sans-serif;
+}
+.dc-wb-emoji-note {
+  margin: 0;
+  padding: var(--dc-s2);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r);
+  color: var(--oc-fg);
+  font-size: 0.75rem;
+}
+.dc-wb-emoji-note[hidden] {
+  display: none;
+}
+
+/* A touch screen: cells and buttons are 44 px. */
+[data-dc-pointer='coarse'] .dc-wb-emoji-pop {
+  --dc-emoji-cell: 44px;
+}
+[data-dc-pointer='coarse'] :is(.dc-wb-emoji-tone, .dc-wb-emoji-tab, .dc-wb-emoji-tone-choice) {
+  width: 44px;
+  height: 44px;
+}
+[data-dc-pointer='coarse'] .dc-wb-emoji-search {
+  height: 44px;
+  font-size: 1rem;
+}
+
+/* ---------------------------------------------------------------- Connect to…: the banner over the board */
+
+.dc-wb-dom-layer > .dc-wb-connect {
+  position: absolute;
+  /* Under the page tabs and undo row, centred, as wide as its words and no wider than the board. */
+  top: calc(var(--dc-s6) + var(--dc-s4) + var(--dc-s2));
+  left: 0;
+  right: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s3);
+  width: fit-content;
+  max-width: calc(100% - var(--dc-s4));
+  margin: 0 auto;
+  padding: var(--dc-s2) var(--dc-s2) var(--dc-s2) var(--dc-s3);
+  border: 1px solid var(--oc-border);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  box-shadow: var(--oc-sdk-float);
+  color: var(--oc-elevated-fg);
+  font-size: 0.8125rem;
+  pointer-events: auto;
+  animation: dc-wb-connect-in 160ms ease-out;
+}
+.dc-wb-connect-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.dc-wb-connect-text {
+  font-weight: 500;
+}
+.dc-wb-connect-keys,
+.dc-wb-connect-now {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.dc-wb-connect-now:empty {
+  display: none;
+}
+.dc-wb-connect-now {
+  color: var(--oc-fg);
+}
+.dc-wb-connect-cancel {
+  flex: none;
+}
+[data-dc-pointer='coarse'] .dc-wb-connect-cancel {
+  min-width: 44px;
+  min-height: 44px;
+}
+@keyframes dc-wb-connect-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-wb-dom-layer > .dc-wb-connect {
+    animation: none;
+  }
+  .dc-wb-emoji-tone,
+  .dc-wb-emoji-tab,
+  .dc-wb-emoji-tone-choice {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------- forced colours */
+
+@media (forced-colors: active) {
+  .dc-wb-emoji-tab[aria-selected='true'],
+  .dc-wb-emoji-tone-choice[aria-checked='true'] {
+    background: Highlight;
+    color: HighlightText;
+    box-shadow: none;
+    outline: 2px solid ButtonText;
+    outline-offset: -2px;
+  }
+  .dc-wb-emoji-tone:focus-visible,
+  .dc-wb-emoji-tab:focus-visible,
+  .dc-wb-emoji-tone-choice:focus-visible,
+  .dc-wb-emoji-cell:focus-visible,
+  .dc-wb-emoji-search:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .dc-wb-emoji-cell {
+    color: ButtonText;
+    forced-color-adjust: none;
+  }
+  .dc-wb-dom-layer > .dc-wb-connect {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

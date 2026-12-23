@@ -45,7 +45,8 @@ export const VIEWPORT_WIDTH_MIN = 200;
 export const VIEWPORT_WIDTH_MAX = 3840;
 export const VIEWPORT_HEIGHT_MIN = 200;
 export const VIEWPORT_HEIGHT_MAX = 4320;
-export const SCREENS_MAX = 40;
+/** Screens in a canvas. 120 since Phase 4 PR 5 (walls hold 40 each, `SCREENS_PER_WALL_MAX`); a build from before it shows only its first 40. */
+export const SCREENS_MAX = 120;
 export const SCREEN_DESCRIPTION_MAX = 500;
 /** Characters of a session id or project directory kept in design.json. */
 export const SESSION_ID_MAX = 128;
@@ -317,6 +318,8 @@ export const STATUS_STARTING_GIVE_UP_MS = 10_000;
 export const STATUS_INDEX_WAIT_MS = 1500;
 /** One design's check state is read for this long; a slower read leaves that row without a check part [U5]. */
 export const STATUS_CHECK_READ_MS = 1500;
+/** How long Work Status trusts its list of whiteboards and data pages before reading it again. */
+export const STATUS_ITEMS_TTL_MS = 2000;
 /** Base64 text accepted into a thumbnail `data:` URL in a chat block [U7, U8]. */
 export const THUMB_DATA_TEXT_MAX = 4_194_304;
 /** A pending thumbnail in a chat block is asked again after these delays [U7, U8]. */
@@ -357,6 +360,10 @@ export const EDITS_FILE_MAX_BYTES = 262_144;
 export const HAND_EDITS_LEDGER_MAX = 30;
 /** Characters of a quoted before/after/title in a ledger entry [§2.1]. */
 export const HAND_EDIT_QUOTE_MAX = 80;
+/** A `board` ledger entry's lists (whiteboard AD-20); what is over a cap folds into the entry's `...More` count. */
+export const HAND_EDIT_ADDED_MAX = 20;
+export const HAND_EDIT_TEXT_MAX = 5;
+export const HAND_EDIT_DELETED_MAX = 10;
 /** Characters of one rendered ledger line [§7.2]. */
 export const HAND_EDIT_LINE_MAX = 240;
 /** Characters of the whole hand-edit block in a message [§7.2]. */
@@ -386,14 +393,15 @@ export const DIRECTION_NAME_MAX = 40;
 export const FLOW_NAME_MAX = 40;
 /** Steps in one flow row: fewer is a normal row, more and the rest show as normal rows (flow rows §1.3). */
 export const FLOW_STEPS_MIN = 2;
-export const FLOW_STEPS_MAX = 12;
+/** Raised from 12 in Phase 4 (library and canvas §G); rows follow (decision R5). */
+export const FLOW_STEPS_MAX = 20;
 /**
  * Screens in one row group (row marks §1.3): fewer is a normal row, more and the rest show as
  * normal rows. Equal to the flow numbers by decision R5, separate so one can change alone. The
  * name length is `FLOW_NAME_MAX` (one parser for both marks).
  */
 export const ROW_SCREENS_MIN = 2;
-export const ROW_SCREENS_MAX = 12;
+export const ROW_SCREENS_MAX = 20;
 /** The largest `rowColumns` (screens per line on the page) a row group accepts (row marks §1.3, L1). */
 export const ROW_COLUMNS_MAX = 12;
 
@@ -437,13 +445,31 @@ export const SYSTEM_EXAMPLE_MAX = 20_000;
 export const SYSTEM_JSON_MAX_BYTES = 1_048_576;
 /**
  * Files and bytes across a system's assets/ and sources/. 400 since system-builder-depth Phase 2
- * (owner decision 6), so a full icon set fits; it was 200.
+ * (owner decision 6), so a full icon set fits; 1,000 files and 256 MiB since Phase 4 PR 5 (C9), so
+ * video and PDF fit.
  */
-export const SYSTEM_FILES_MAX = 400;
-export const SYSTEM_BYTES_MAX = 100 * 1024 * 1024;
+export const SYSTEM_FILES_MAX = 1_000;
+export const SYSTEM_BYTES_MAX = 256 * 1024 * 1024;
 export const SYSTEM_FONT_MAX_BYTES = 5 * 1024 * 1024;
 export const SYSTEM_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
-export const SYSTEM_DOCUMENT_MAX_BYTES = 20 * 1024 * 1024;
+export const SYSTEM_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
+/** A system's video file (Phase 4 PR 5, asset groups). */
+export const SYSTEM_VIDEO_MAX_BYTES = 32 * 1024 * 1024;
+/** Named asset groups in a system's `system.json` `assetGroups` (Phase 4 S1, §G). */
+export const SYSTEM_ASSET_GROUPS_MAX = 24;
+/** Characters of an asset group's name (S1: 1 to 40, unique ignoring case). */
+export const SYSTEM_ASSET_GROUP_NAME_MAX = 40;
+/** Named component groups in a system's `system.json` `componentGroups` (Phase 4 S4, §G); names follow the asset group rules. */
+export const SYSTEM_COMPONENT_GROUPS_MAX = 24;
+/**
+ * Video bytes the specimen board plays (S1): videos are inlined into the board document (`RENDER_DOC_MAX_BYTES`), so
+ * past this total a video shows a sentence instead of playing. One video at its 32 MB cap does not always fit: base64 makes
+ * it about 43 MB, so with about 14 MB of fonts and logos the document passes 60 MB, and then the board is drawn once more
+ * playing no video at all, each video card saying why (KI-134, `bundleBoard` in board-assemble.ts).
+ */
+export const SYSTEM_BOARD_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
+/** Disk-staged `media` uploads (system video, PDF and pictures, S1) open at once. */
+export const MEDIA_STAGED_OPEN_MAX = 2;
 /** Quiet period before a non-user system change bumps the revision (= VERSION_QUIET_MS). */
 export const SYSTEM_QUIET_MS = 8000;
 /** Whole-file undo text cap for a token edit; over it the edit stands with undoable: false. */
@@ -622,8 +648,8 @@ export const LIVING_PAGE_MAX_BYTES = 20 * 1024 * 1024;
 /** One font or logo embedded into the living page. */
 export const LIVING_PAGE_ASSET_MAX_BYTES = 4 * 1024 * 1024;
 export const LIVING_PAGE_OMITTED_MAX = 50;
-/** rev 3: PNG examples (S8's 1 is superseded); rev 4 (value 3): markdown bodies; value 4: board layout runs and tables, the 90ch measure; value 5: pattern and brand examples, colour pairs; value 6: motion specimens, the tinted icon grid, screen pictures. */
-export const LIVING_PAGE_GENERATOR_VERSION = 6;
+/** rev 3: PNG examples (S8's 1 is superseded); rev 4 (value 3): markdown bodies; value 4: board layout runs and tables, the 90ch measure; value 5: pattern and brand examples, colour pairs; value 6: motion specimens, the tinted icon grid, screen pictures; value 7: a body that opens with its own title no longer shows it twice (KI-36). */
+export const LIVING_PAGE_GENERATOR_VERSION = 7;
 /**
  * The example pictures' own generator: their inputs (example HTML, tokens, fonts) did not change with
  * markdown, so the PNG cache survives a page-generator bump. The cache key is the picture's content
@@ -714,7 +740,7 @@ export const EXPORT_PICTURE_SIDE_MAX = 16_384;
 export const EXPORT_PICTURE_PIXELS_MAX = 64_000_000;
 /** Device px per captured strip; memory holds one strip, not the picture (AD-2). */
 export const EXPORT_STRIP_DEVICE_PX = 2048;
-/** Artboards one job renders (40 screens × 8 viewports). */
+/** Artboards one job renders (40 screens × 8 viewports; a canvas of more is exported by wall, or refused with a sentence). */
 export const EXPORT_ARTBOARDS_MAX = 320;
 /** One artboard's render, and one whole job; at the budget the job ends with what is done (AD-1). */
 export const EXPORT_ARTBOARD_TIMEOUT_MS = 20_000;
@@ -735,6 +761,8 @@ export const WALL_EXPORT_PIXELS_MAX = 64_000_000;
 /** A PDF page side in points (PDF 1.x viewers), and the CSS px length a PDF page is cut at (AD-3). */
 export const PDF_PAGE_PT_MAX = 14_400;
 export const PDF_PAGE_CSS_PX_MAX = 16_384;
+/** Pages in one PDF (WP-C4): a print size makes one page per printed page, so the total is bounded before a page is added. */
+export const PDF_PAGES_MAX = 4_000;
 /** `/Link` annotations per PDF page (B14-1). */
 export const PDF_LINKS_PER_PAGE_MAX = 500;
 /** Slides per deck (40 screens × Current + up to 3 directions). */
@@ -798,3 +826,424 @@ export const PRESENT_SWIPE_MAX_MS = 600;
 export const PRESENT_ACTIVITY_THROTTLE_MS = 250;
 /** A typed screen number clears after this. */
 export const PRESENT_DIGITS_MS = 1_500;
+
+// ---- Phase 4: library and canvas (documentation/specs/phase-4-library-and-canvas-technical.md §G) ----
+// Not here yet, by the build plan (documentation/specs/phase-4-build-plan.md): `INSPECT_PROPS` lands
+// with the properties panel's property list (WP-C5a). `SCREENS_MAX` (120, C7) and the design-system
+// file limits (C9) were raised in T0-5.
+
+/** A new type's id in `artifact.json` (§A.2). */
+export const ARTIFACT_TYPE_PATTERN = /^[a-z][a-z0-9-]{1,23}$/;
+/** `artifact.json`, `.chamber/artifact-state.json`, one typed comment anchor, and a type's summary read. */
+export const ARTIFACT_JSON_MAX_BYTES = 65_536;
+export const ARTIFACT_STATE_MAX_BYTES = 1_048_576;
+export const ARTIFACT_ANCHOR_MAX_BYTES = 4_096;
+export const ARTIFACT_SUMMARY_READ_BYTES = 1_048_576;
+/** Entries kept in the library's Opened list (view state). */
+export const OPENED_MAX = 1_000;
+/** Screens shown on one wall; past it a screen is not shown there (`wall-full`). */
+export const SCREENS_PER_WALL_MAX = 40;
+/** Walls per canvas, and a wall name's length (flow-name character rules). */
+export const WALLS_MAX = 20;
+export const WALL_NAME_MAX = FLOW_NAME_MAX;
+/** Everything placed on all walls of one canvas: artboards, notes, stickies, sections, arrows, link cards. */
+export const BOARDS_MAX = 3_000;
+/** Notes the agent may put in design.json, and link cards in layout.json. */
+export const AGENT_NOTES_MAX = 200;
+export const LINK_CARDS_MAX = 50;
+/** Text lengths of a note, a sticky, a section title and an arrow label. */
+export const NOTE_TEXT_MAX = 2_000;
+export const STICKY_TEXT_MAX = 500;
+export const SECTION_TITLE_MAX = 120;
+export const ARROW_LABEL_MAX = 120;
+/** Board groups and element locks in layout.json. */
+export const BOARD_GROUPS_MAX = 200;
+export const ELEMENT_LOCKS_MAX = 500;
+/** layout.json on disk. */
+export const LAYOUT_JSON_MAX_BYTES = 2 * 1024 * 1024;
+/** Every placed coordinate stays within this many px of the origin, each way. */
+export const WORLD_HALF = 100_000;
+/** px between an agent note placed `above` a screen and that screen's board. */
+export const NOTE_ABOVE_GAP = 24;
+/** Alt+arrow nudges within this time become one layout write. */
+export const NUDGE_COMMIT_MS = 400;
+/** A responsive board's width range, and how close to a design width it snaps. */
+export const RESPONSIVE_WIDTH_MIN = 320;
+export const RESPONSIVE_WIDTH_MAX = 1_920;
+export const RESPONSIVE_SNAP_PX = 12;
+/** Pages of a print size drawn on the wall (and pictured by the check). */
+export const PRINT_WALL_PAGES_MAX = 20;
+/** Pages of one print artboard a PDF export makes (WP-C4): each is one strip capture, inside the artboard's 20 s. */
+export const PRINT_EXPORT_PAGES_MAX = 40;
+/** Steps of an `ElementTarget` path from `<body>`, its class attribute and its text head (AD-H1). */
+export const ELEMENT_DEPTH_MAX = 64;
+export const ELEMENT_CLASS_MAX = 200;
+export const ELEMENT_TEXT_HEAD_MAX = 80;
+/** What an `inspect-result` may carry. */
+export const INSPECT_RULES_MAX = 50;
+export const INSPECT_RULE_TEXT_MAX = 2_000;
+export const INSPECT_MESSAGE_MAX_BYTES = 65_536;
+/** Computed properties one `inspect-result` lists (the panel's list is about 45), each value, and the own `style` text (AD-H3). */
+export const INSPECT_COMPUTED_MAX = 64;
+export const INSPECT_VALUE_MAX = 200;
+export const INSPECT_OWN_STYLE_MAX = 4_000;
+/** A matched rule's selector text, and the most a rule's `matches` count says. */
+export const INSPECT_SELECTOR_MAX = 300;
+export const INSPECT_MATCHES_MAX = 999;
+/** Declarations one `preview-style` message sets (J.1). */
+export const PREVIEW_STYLE_DECLS_MAX = 50;
+/** A CSS property name a bridge message may carry: a standard name or a custom property. */
+export const CSS_PROPERTY_PATTERN = /^(?:--[A-Za-z0-9_-]{1,62}|-?[a-z][a-z0-9-]{0,62})$/;
+/** Elements listed in the Layers panel. */
+export const LAYERS_NODES_MAX = 5_000;
+/** Hand styling: one CSS value, the declarations in one edit, and the Code panel's text. */
+export const CSS_VALUE_MAX = 2_000;
+export const CSS_DECLARATIONS_MAX = 200;
+export const CSS_EDIT_TEXT_MAX = 20_000;
+/** Matches one find counts. */
+export const FIND_MATCHES_MAX = 2_000;
+/** Media a user puts into a design: a picture, a video, all media together, and the picture bounds. */
+export const DESIGN_PICTURE_BYTES_MAX = 10 * 1024 * 1024;
+export const DESIGN_VIDEO_BYTES_MAX = 32 * 1024 * 1024;
+export const DESIGN_MEDIA_BYTES_MAX = 200 * 1024 * 1024;
+export const MEDIA_PIXELS_MAX = 64_000_000;
+export const MEDIA_SIDE_MAX = 16_384;
+/** Review updates: rows listed, and designs updated in one batch. */
+export const REVIEW_UPDATES_ROWS = 60;
+export const REVIEW_UPDATES_APPLY_MAX = 200;
+/**
+ * `dist/panel/main.js` in bytes (build plan C11). A drift alarm, not a host limit: raised only by the
+ * main agent with the measured size in the PR text. Measured 2,918,641 bytes with data pages, canvas
+ * tools and watching the agent build joined; the cap is that plus 10%, rounded up to the next 10,000.
+ */
+export const PANEL_BUNDLE_MAX_BYTES = 3_220_000;
+
+// ---- end Phase 4: library and canvas ----
+
+// ---- Agent look (documentation/specs/phase-4-agent-playbook.md C.3) ----
+
+/** Targets in one `dc look` call, and pictures it answers across all of them. */
+export const LOOK_TARGETS_MAX = 4;
+export const LOOK_PICTURES_MAX = 12;
+/** A picture's longest side; above it a model downscales, so a look tiles instead. */
+export const LOOK_SIDE_MAX = 1_600;
+/** Below half size text stops being readable: split rather than shrink. */
+export const LOOK_SCALE_MIN = 0.5;
+/** Tiles per target. */
+export const LOOK_TILES_MAX = 6;
+/** Animation frames per target, each at 0 to `LOOK_FRAME_AT_MAX_MS`. */
+export const LOOK_FRAMES_MAX = 6;
+export const LOOK_FRAME_AT_MAX_MS = 10_000;
+/** A selector a look names (the check's own cap). */
+export const LOOK_SELECTOR_MAX = CHECK_SELECTOR_MAX;
+/** One look run, under the tool's `CHECK_TOOL_TIMEOUT_MS`. */
+export const LOOK_RUN_BUDGET_MS = 60_000;
+/** Look runs kept; older ones are pruned after `CHECK_RUN_KEEP_MS`. */
+export const LOOK_RUNS_KEPT = 3;
+
+// ---- end Agent look ----
+
+// ---- Phase 4: whiteboard (documentation/specs/phase-4-whiteboard-technical.md §7) ----
+// Every cap is checked before anything is allocated for it; board units are the board's own coordinates.
+
+/** The board file inside a whiteboard folder, and the schema it declares (AD-4). */
+export const BOARD_FILE = 'board.json';
+/** What the user draws over a canvas's screens, in the board file's own format (src/shared/drawings.ts). */
+export const DRAWINGS_FILE = 'drawings.json';
+export const BOARD_SCHEMA = 'design-chamber/board@1';
+/** `board.json` on disk; a larger file is refused before it is parsed. */
+export const BOARD_FILE_BYTES_MAX = 5 * 1024 * 1024;
+/** Items, topics, connectors and strokes together, across every board page. */
+export const BOARD_ITEMS_MAX = 3_000;
+/** Board pages, and how deep a page may nest under another. */
+export const BOARD_PAGES_MAX = 50;
+export const BOARD_PAGE_DEPTH_MAX = 3;
+/** Sections inside sections, and groups inside groups (through `in` chains). */
+export const BOARD_SECTION_DEPTH_MAX = 3;
+export const BOARD_GROUP_DEPTH_MAX = 8;
+/** Page, item and topic ids, unique across the whole board. */
+export const BOARD_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+/** The per-surface writer id a patch and its change event carry (AD-9). */
+export const BOARD_WRITER_ID_PATTERN = /^w_[A-Za-z0-9]{8,24}$/;
+/** A board page or section title. */
+export const BOARD_TITLE_MAX = 200;
+/** Characters of one item's text, and runs in one rich text. */
+export const BOARD_TEXT_MAX = 10_000;
+export const BOARD_RUNS_MAX = 2_000;
+/** Every coordinate stays within this many board units of the origin, each way. */
+export const BOARD_COORD_MAX = 1_000_000;
+/** A connector's `lane`: how many steps further out than usual its elbow passes the shapes it goes round. */
+export const BOARD_LANE_MAX = 7;
+/** An item's width and height. */
+export const BOARD_ITEM_SIDE_MAX = 200_000;
+export const BOARD_ITEM_SIDE_MIN = 1;
+/** A numeric text size, in board units. */
+export const BOARD_TEXT_SIZE_MIN = 8;
+export const BOARD_TEXT_SIZE_MAX = 400;
+/** Tables (W2). */
+export const BOARD_TABLE_ROWS_MAX = 200;
+export const BOARD_TABLE_COLS_MAX = 30;
+export const BOARD_TABLE_CELLS_MAX = 5_000;
+export const BOARD_TABLE_CELL_CHARS_MAX = 1_000;
+/** Mind maps (W4): topics in one map and its depth; topics count towards `BOARD_ITEMS_MAX`. */
+export const BOARD_MAP_TOPICS_MAX = 500;
+export const BOARD_MAP_DEPTH_MAX = 32;
+/** Points in one pen stroke (W3). */
+export const BOARD_STROKE_POINTS_MAX = 5_000;
+/** Vector illustrations (W7). */
+export const BOARD_ILLUSTRATION_LAYERS_MAX = 30;
+export const BOARD_ILLUSTRATION_LAYER_BYTES_MAX = 200 * 1024;
+export const BOARD_ILLUSTRATION_PATHS_MAX = 2_000;
+/** Commands in one path's data. */
+export const BOARD_VECTOR_COMMANDS_MAX = 20_000;
+/** Media (W2, AD-11): one picture, its pixels, an animated picture's pixels per frame, an SVG picture. */
+export const BOARD_PICTURE_BYTES_MAX = 20 * 1024 * 1024;
+export const BOARD_PICTURE_PIXELS_MAX = 50_000_000;
+export const BOARD_ANIMATED_PIXELS_MAX = 8_000_000;
+export const BOARD_SVG_PICTURE_BYTES_MAX = 5 * 1024 * 1024;
+/** One video and its length in seconds. */
+export const BOARD_VIDEO_BYTES_MAX = 100 * 1024 * 1024;
+export const BOARD_VIDEO_SECONDS_MAX = 600;
+/** All media in one board's `assets/`. */
+export const BOARD_MEDIA_BYTES_MAX = 250 * 1024 * 1024;
+export const BOARD_MEDIA_FILES_MAX = 800;
+/** Media copied into one snapshot when the disk can neither clone nor hard-link; past it, by reference only. */
+export const BOARD_SNAPSHOT_MEDIA_COPY_MAX = 100 * 1024 * 1024;
+/** Media at least this large is cloned or linked into versions, not copied (AD-11). */
+export const MEDIA_LINK_MIN_BYTES = 256 * 1024;
+/** Videos playing at once (AD-12), on a desktop and on a phone. */
+export const BOARD_VIDEOS_PLAYING_MAX = 4;
+export const BOARD_VIDEOS_PLAYING_PHONE_MAX = 2;
+/** The guest's media memory budget, least recently used released first. */
+export const BOARD_GUEST_MEDIA_BYTES_MAX = 512 * 1024 * 1024;
+export const BOARD_GUEST_MEDIA_PHONE_BYTES_MAX = 192 * 1024 * 1024;
+/** Agent embeds (W8): running at once, the watchdog's ping and hang times, and the board summary an embed may read. */
+export const BOARD_EMBEDS_RUNNING_MAX = 3;
+export const BOARD_EMBED_PING_MS = 2_000;
+export const BOARD_EMBED_HANG_MS = 6_000;
+export const BOARD_EMBED_SUMMARY_ITEMS_MAX = 500;
+/** Undo steps kept at least, and the most kept before pruning (AD-10). */
+export const BOARD_UNDO_STEPS = 200;
+export const BOARD_UNDO_KEEP = 300;
+/** The save loop (AD-7): a save starts this long after the last change, and at most this long after the first. */
+export const BOARD_SAVE_DEBOUNCE_MS = 800;
+export const BOARD_SAVE_MAX_WAIT_MS = 3_000;
+/** Rebase and save again at most this many times in a row (AD-8). */
+export const BOARD_REBASE_ATTEMPTS = 5;
+/** A board.json that fails to parse this soon after a change is taken as still being written (AD-9). */
+export const BOARD_WRITING_GRACE_MS = 1_500;
+/** Operations in one patch, and the ops text sent inline (longer goes through a text upload). */
+export const BOARD_PATCH_OPS_MAX = 5_000;
+export const BOARD_PATCH_INLINE_CHARS_MAX = 60_000;
+/** A patch's (slug, writer, seq) answer is remembered this long, so a retry gets the same answer. */
+export const BOARD_PATCH_MEMO_MS = 600_000;
+/** `GET /whiteboards/:slug/board` answers the text inline up to this size, else a chunk key. */
+export const BOARD_READ_INLINE_BYTES_MAX = 1_000_000;
+/** Pending operations mirrored to host storage; over it they stay in memory only. */
+export const BOARD_DRAFT_BYTES_MAX = 256 * 1024;
+/** Items one copy may carry. */
+export const BOARD_CLIPBOARD_ITEMS_MAX = 3_000;
+/** Media upload ids (AD-12). */
+export const MEDIA_UPLOAD_ID_PATTERN = /^mu_[A-Za-z0-9_-]{16,40}$/;
+/**
+ * Bytes per media upload chunk. The spec's 45,000 encodes to 60,002 characters as a JSON string, over
+ * `UPLOAD_CHUNK_MAX_CHARS`; 44,997 (a multiple of 3, as `BASE64_CHUNK_BYTES`) encodes to 59,998.
+ */
+export const MEDIA_UPLOAD_CHUNK_BYTES = 44_997;
+/** Chunks in flight per upload, and media uploads open at once. */
+export const MEDIA_UPLOAD_PARALLEL = 4;
+export const MEDIA_UPLOADS_OPEN_MAX = 4;
+/** A staged upload left this long is swept. */
+export const MEDIA_UPLOAD_TTL_MS = 30 * 60_000;
+/** One media read answer, before base64. */
+export const MEDIA_READ_CHUNK_BYTES = 4 * 1024 * 1024;
+/** A video poster the guest sends (WebP). */
+export const BOARD_POSTER_BYTES_MAX = 512 * 1024;
+/** Picture preview widths the service caches. */
+export const BOARD_PREVIEW_SIZES: readonly number[] = Object.freeze([512, 2048]);
+/** One check picture's longest side and pixels (AD-26); larger regions are tiled. */
+export const BOARD_CHECK_PICTURE_SIDE_MAX = 4_096;
+export const BOARD_CHECK_PICTURE_PIXELS_MAX = 16_000_000;
+/** Section detail pictures per board page. */
+export const BOARD_CHECK_SECTION_PICTURES_MAX = 12;
+/** An item further than this from its page's content is reported as far away. */
+export const BOARD_FAR_UNITS = 40_000;
+/** A page with more items than this gets detail pictures (the readable floor and tile side are `LOOK_SCALE_MIN` and `LOOK_SIDE_MAX`). */
+export const BOARD_CHECK_DETAIL_ITEMS = 150;
+/** Loose areas pictured per page, tiles per region, and the margin around a looked-at item. */
+export const BOARD_CHECK_AREAS_PER_PAGE = 4;
+export const BOARD_CHECK_TILES_MAX = 4;
+export const BOARD_LOOK_ITEM_MARGIN = 200;
+/** One check run: board pages, pictures and pixels. */
+export const BOARD_CHECK_PAGES_MAX = 20;
+export const BOARD_CHECK_PNGS_MAX = 60;
+export const BOARD_CHECK_RUN_PIXELS_MAX = 400_000_000;
+/** Text smaller than this at 100% is reported; overlap share and the distance a free connector end counts as loose. */
+export const BOARD_TINY_TEXT_UNITS = 10;
+export const BOARD_OVERLAP_SHARE = 0.3;
+export const BOARD_LOOSE_END_UNITS = 24;
+/** The library draws a live mini board for a board.json up to this size, else the type plate. */
+export const BOARD_LIVE_THUMB_BYTES_MAX = 1_000_000;
+/** `dc board outline` lines, and what `dc board show` prints. */
+export const BOARD_OUTLINE_LINES_MAX = 2_000;
+export const BOARD_SHOW_BYTES_MAX = 200 * 1024;
+/** Board ZIP import (W6): the ZIP, its entries and the bytes of their names. */
+export const BOARD_ZIP_IMPORT_BYTES_MAX = 300 * 1024 * 1024;
+export const BOARD_ZIP_ENTRIES_MAX = 1_000;
+export const BOARD_ZIP_NAMES_BYTES_MAX = 64 * 1024;
+/** Saved board templates and the size of one (W6). */
+export const BOARD_TEMPLATES_MAX = 50;
+export const BOARD_TEMPLATE_BYTES_MAX = 512 * 1024;
+/** Mermaid import (W9). */
+export const BOARD_MERMAID_CHARS_MAX = 100_000;
+export const BOARD_MERMAID_NODES_MAX = 500;
+export const BOARD_MERMAID_EDGES_MAX = 1_000;
+/** Item ids an ask may name, and ids one comment anchor may hold. */
+export const BOARD_ASK_IDS_MAX = 200;
+export const BOARD_ANCHOR_IDS_MAX = 50;
+/** The camera: 5% to 800% zoom, and how far it may pan. */
+export const BOARD_CAMERA_SCALE_MIN = 0.05;
+export const BOARD_CAMERA_SCALE_MAX = 8;
+export const BOARD_CAMERA_PAN_MAX = BOARD_COORD_MAX * 8 + 10_000;
+
+// ---- end Phase 4: whiteboard ----
+
+// ---- Phase 4: Data (documentation/specs/phase-4-data-technical.md §6) ----
+
+/** A dataset, part, formula, filter or story step id (unique per kind), and a refresh run id. */
+export const DATA_ID_PATTERN = /^[a-z][a-z0-9-]{0,47}$/;
+export const DATA_RUN_ID_PATTERN = /^r_[A-Za-z0-9]{16}$/;
+/** A part link (`dc-part:<slug>#<part>` without the prefix), as `open-part` and `data-dc-part` carry it (§9). */
+export const DATA_PART_REF_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}#[a-z][a-z0-9-]{0,47}$/;
+/** data.json and what it may hold. */
+export const DATA_JSON_MAX_BYTES = 2 * 1024 * 1024;
+export const DATA_DATASETS_MAX = 50;
+export const DATA_PARTS_MAX = 80;
+export const DATA_FORMULAS_MAX = 200;
+export const DATA_FILTERS_MAX = 30;
+export const DATA_STORY_STEPS_MAX = 30;
+export const DATA_LABEL_MAX = 120;
+export const DATA_TEXT_MAX = 4_000;
+export const DATA_SUMMARY_MAX = 300;
+export const DATA_QUERY_TEXT_MAX = 20_000;
+export const DATA_TOOL_NAME_MAX = 120;
+export const DATA_URL_MAX = 2_000;
+export const DATA_PARAMS_MAX = 10;
+export const DATA_PARAM_TEXT_MAX = 100;
+export const DATA_FILTER_OPTIONS_MAX = 1_000;
+/** Source files: one file, one JSON file, all of a page's sources, one refresh answer. */
+export const DATA_FILE_BYTES_MAX = 50 * 1024 * 1024;
+export const DATA_JSON_FILE_BYTES_MAX = 20 * 1024 * 1024;
+export const DATA_PAGE_SOURCES_BYTES_MAX = 200 * 1024 * 1024;
+export const DATA_REFRESH_BYTES_MAX = 20 * 1024 * 1024;
+/** Rows, columns and cells while reading (AD-D4), and the loaded-dataset cache. */
+export const DATA_ROWS_MAX = 500_000;
+export const DATA_COLUMNS_MAX = 200;
+export const DATA_DATASET_CELLS_MAX = 5_000_000;
+export const DATA_PAGE_CELLS_MAX = 10_000_000;
+export const DATA_CELL_CHARS_MAX = 10_000;
+export const DATA_CACHE_BYTES_MAX = 256 * 1024 * 1024;
+/** The JSON prescan (`jsonShapeWithin`). */
+export const DATA_JSON_DEPTH_MAX = 32;
+export const DATA_JSON_VALUES_MAX = 6_000_000;
+/** XLSX (AD-D5): entries, inflated bytes per entry and in all, the ratio after the first MiB, sheets, XML depth. */
+export const DATA_XLSX_ENTRIES_MAX = 2_000;
+export const DATA_XLSX_ENTRY_INFLATED_MAX = 200 * 1024 * 1024;
+export const DATA_XLSX_INFLATED_MAX = 300 * 1024 * 1024;
+export const DATA_XLSX_RATIO_MAX = 200;
+export const DATA_XLSX_SHEETS_MAX = 100;
+export const DATA_XML_DEPTH_MAX = 64;
+export const DATA_SHARED_STRINGS_MAX = 2_000_000;
+/** Characters of shared strings held while one sheet is read. */
+export const DATA_XLSX_SHARED_CHARS_MAX = 64 * 1024 * 1024;
+/** The import preview. */
+export const DATA_PREVIEW_ROWS = 20;
+export const DATA_PREVIEW_BYTES = 256 * 1024;
+/** Formulas (AD-D6): text length, parsed nodes and depth; the time one page's queries may take. */
+export const DATA_FORMULA_MAX = 500;
+export const DATA_FORMULA_NODES_MAX = 200;
+export const DATA_FORMULA_DEPTH_MAX = 32;
+/** Parts one measure may stand for once every formula it uses is written out (formulas that use each other multiply). */
+export const DATA_FORMULA_EXPANDED_MAX = DATA_FORMULA_NODES_MAX * 10;
+export const DATA_COMPUTE_BUDGET_MS = 2_000;
+/** What a drawn part holds, and what the query answers carry. */
+export const DATA_CHART_POINTS_MAX = 5_000;
+export const DATA_SERIES_MAX = 12;
+export const DATA_DONUT_SLICES_MAX = 12;
+export const DATA_TABLE_PAGE_ROWS = 100;
+export const DATA_SHOW_ROWS_MAX = 500;
+export const DATA_RESULTS_BYTES_MAX = 2 * 1024 * 1024;
+/** Saved rows (AD-D13), history entries, and how long an undo lasts. */
+export const DATA_SAVED_ROWS_MAX = 5_000;
+export const DATA_SAVED_BYTES_MAX = 1024 * 1024;
+export const DATA_HISTORY_MAX = 50;
+export const DATA_UNDO_MS = 30_000;
+/** Web sources (AD-D9). */
+export const DATA_FETCH_CONNECT_MS = 10_000;
+export const DATA_FETCH_TIMEOUT_MS = 20_000;
+export const DATA_FETCH_REDIRECTS_MAX = 5;
+export const DATA_FETCH_CONCURRENCY = 4;
+export const DATA_REFRESH_MIN_GAP_MS = 5_000;
+/** Through-the-agent sources (AD-D10). */
+export const DATA_AGENT_WAIT_MS = 300_000;
+export const DATA_AGENT_STATUS_POLL_MS = 3_000;
+export const DATA_REQUEST_TEXT_MAX = 60_000;
+export const DATA_INGEST_SETTLE_MS = 500;
+export const DATA_TOMBSTONE_MS = 3_600_000;
+/** Disk-staged data file uploads (AD-D22), the snapshot export (AD-D19), part embeds (AD-D18). */
+export const DATA_UPLOAD_FILE_MAX = 50 * 1024 * 1024;
+export const DATA_UPLOADS_OPEN_MAX = 1;
+export const DATA_SNAPSHOT_BYTES_MAX = 30 * 1024 * 1024;
+export const DATA_EMBEDS_PER_DOC_MAX = 20;
+export const DATA_EMBED_SIDE_MAX = 2_000;
+/** Certified queries in a project (AD-D21). */
+export const DATA_CERTIFIED_FILES_MAX = 200;
+export const DATA_CERTIFIED_FILE_BYTES_MAX = 64 * 1024;
+/** Filters wait this long after typing; the approval key's length. */
+export const DATA_FILTER_DEBOUNCE_MS = 150;
+export const DATA_KEY_BYTES = 32;
+/** `data-approvals.json` beside the key (phase-5-data-plan.md §5.2): one counter per page folder name, about 13,000 pages. */
+export const DATA_APPROVAL_COUNTER_BYTES_MAX = 1024 * 1024;
+/**
+ * The visual check (AD-D24): pictures per run, story steps pictured, the two widths and the beside-chat scale. One
+ * beside-chat section is `LOOK_SIDE_MAX / DATA_CHECK_BESIDE_CHAT_SCALE` tall.
+ */
+export const DATA_CHECK_PNGS_MAX = 24;
+export const DATA_CHECK_STORY_STEPS_MAX = 12;
+export const DATA_CHECK_FULL_WIDTH = 1400;
+export const DATA_CHECK_BESIDE_CHAT_WIDTH = 400;
+export const DATA_CHECK_BESIDE_CHAT_SCALE = 2;
+export const DATA_CHECK_COMPUTE_MS = 20_000;
+export const DATA_CHECK_RENDER_BUDGET_MS = 60_000;
+export const DATA_CHECK_THEME_BYTES_MAX = 2_048;
+/** `rules/reference/data.md`. */
+export const DATA_GUIDE_TEXT_MAX = 11_000;
+
+// ---- end Phase 4: Data ----
+
+// ---- Phase 4 Data WP-D3 (additive): how many changes one request may carry (AD-D13) ----
+/** `PATCH /data/:slug/saved/:dataset`: saved-row ops per body. */
+export const DATA_SAVED_OPS_MAX = 50;
+/** `POST /data/:slug/edits`: hand-edit ops per body. */
+export const DATA_EDIT_OPS_MAX = 20;
+
+// ---- Watch the agent build: the guard (documentation/specs/phase-5-watch.md, part 5) ----
+
+/** The user's edits held for one item (`.chamber/held.json`), as edits and as bytes; past either the oldest go. */
+export const GUARD_HELD_EDITS_MAX = 500;
+export const GUARD_HELD_BYTES_MAX = 1024 * 1024;
+/** Held edits older than this are emptied, never applied (a stopped turn sends no event). */
+export const GUARD_HELD_MS_MAX = 30 * 60_000;
+/** Without a linked chat, the turn lasts this long after the agent's last save. */
+export const GUARD_QUIET_TURN_MS = 2 * 60_000;
+/** How long the watcher waits for a put-back before the agent's `files` event goes out. */
+export const GUARD_SETTLE_MS = 1_500;
+/** Put-backs per item per turn; then the guard stops for that turn. */
+export const GUARD_PUT_BACKS_MAX = 20;
+/** Tries at one put-back whose file changed right before the rename, one per flush. */
+export const GUARD_WRITE_TRIES_MAX = 3;
+/** Entries `GET /designs/:slug/kept` answers (the rest are counted), and the characters of each of an entry's words. */
+export const KEPT_LIST_MAX = 100;
+export const KEPT_WORDS_MAX = 80;
+
+// ---- end Watch the agent build ----

@@ -1,6 +1,9 @@
 // WP1 — GET /designs, POST /designs, GET /designs/:slug, PATCH /designs/:slug, DELETE /designs/:slug,
 // POST /loose/import (docs/SPEC.md §7, §9.3; documentation/specs/agent-guidance-and-pages.md §3.5).
 
+import { realpath } from 'node:fs/promises';
+import path from 'node:path';
+
 import type {
   CreateDesignBody,
   CreateDesignResponse,
@@ -19,13 +22,21 @@ import {
   TITLE_MAX,
   UPLOAD_ID_PATTERN,
 } from '../../shared/limits.ts';
+import type { ArtifactTypeSpec } from '../../shared/artifact-types.ts';
+import { stripDisplayControls } from '../../shared/display-text.ts';
+import { isChatFolder } from '../../shared/path-compare.ts';
 import type { DesignKind } from '../../shared/types.ts';
 import type { ServiceContext } from '../context.ts';
 import { ApiError, type Router } from '../http.ts';
-import { createProjectFolderStats } from '../folders.ts';
+import { createProjectFolderStats, normalizeProjectDirectory, PROJECT_UNUSABLE } from '../folders.ts';
 import { createLooseImporter, listLooseHtml, type LooseList } from '../loose.ts';
 import { designSystemSummary, type IndexedSystem } from '../../shared/system-copy.ts';
+import { isDirectory } from '../root.ts';
 import { ensureLinkService } from '../systems/link.ts';
+import { projectPicked } from '../data/approvals.ts';
+import { unsupportedMessage } from '../artifacts/registry.ts';
+import { ensureArtifactStore } from '../artifacts/store.ts';
+import { readLayoutView } from '../layout-file.ts';
 import { projectDirectoryOf } from './chat.ts';
 
 const isBodyRecord = (body: unknown): body is Record<string, unknown> =>
@@ -87,16 +98,19 @@ const validateCreate = (ctx: ServiceContext, body: unknown): CreateDesignBody =>
   };
 };
 
+/** A new name: 1 to `TITLE_MAX` characters of text, trimmed. */
+const titleOf = (value: unknown): string => {
+  const title = optionalText(value, TITLE_MAX, 'title');
+  if (title === null || title === undefined || title.trim().length === 0) throw new ApiError('bad-request', 'The title must be 1–120 characters of text.');
+  return title.trim();
+};
+
 const validatePatch = (body: unknown): PatchDesignBody => {
   if (!isBodyRecord(body)) throw new ApiError('bad-request', 'The update must be a JSON object.');
   const patch: PatchDesignBody = {};
   let fields = 0;
   if (body.title !== undefined) {
-    const title = optionalText(body.title, TITLE_MAX, 'title');
-    if (title === null || title === undefined || title.trim().length === 0) {
-      throw new ApiError('bad-request', 'The title must be 1–120 characters of text.');
-    }
-    patch.title = title.trim();
+    patch.title = titleOf(body.title);
     fields += 1;
   }
   if (body.sessionId !== undefined) {
@@ -109,6 +123,42 @@ const validatePatch = (body: unknown): PatchDesignBody => {
   }
   if (fields === 0) throw new ApiError('bad-request', 'Say what to change: "title", "sessionId" and/or "projectDirectory".');
   return patch;
+};
+
+/**
+ * The project a data page is linked to: a folder that is there, by its full path, and none of the ones that are no
+ * project (the designs folder or inside it, a drive, a chat's own folder), also when a link leads there. The agent will
+ * be started in it, so anything else is refused. Kept as it was picked, the name OpenChamber knows the project by.
+ */
+const linkedProjectOf = async (value: unknown, root: string): Promise<string> => {
+  const picked = normalizeProjectDirectory(value, root);
+  const real = picked === null || !path.isAbsolute(picked) ? null : await realpath(picked).catch(() => null);
+  const directory = real === null ? null : normalizeProjectDirectory(real, await realpath(root).catch(() => root));
+  if (picked === null || directory === null || path.parse(directory).root === directory || isChatFolder(picked) || isChatFolder(directory) || !(await isDirectory(directory))) throw new ApiError('bad-path', PROJECT_UNUSABLE);
+  return picked;
+};
+
+const ARTIFACT_PATCH_KEYS: readonly string[] = ['title', 'sessionId', 'projectDirectory'];
+
+/**
+ * The body of a new-type item's `PATCH /designs/:slug`: its name, its chat link and, for a data page, its project (its
+ * refresh chat runs there; any other type answers its "can't do that" sentence). The store refuses a name or a link the
+ * type does not offer. Strict: a JSON object of known keys, a title as a design's, and a session id that is one
+ * printable word of 1 to `SESSION_ID_MAX` characters (or `null` to unlink). Nothing else reaches the store.
+ */
+const validateArtifactPatch = async (body: unknown, spec: Readonly<ArtifactTypeSpec>, root: string): Promise<PatchDesignBody> => {
+  if (!isBodyRecord(body)) throw new ApiError('bad-request', 'The update must be a JSON object.');
+  if (Object.keys(body).some((key) => !ARTIFACT_PATCH_KEYS.includes(key))) throw new ApiError('bad-request', 'Say what to change: "title" and/or "sessionId".');
+  if (body.projectDirectory !== undefined && spec.id !== 'data') throw new ApiError('conflict', unsupportedMessage(spec));
+  const patch: PatchDesignBody = body.title === undefined ? {} : { title: titleOf(body.title) };
+  if (body.projectDirectory !== undefined) patch.projectDirectory = await linkedProjectOf(body.projectDirectory, root);
+  const { sessionId } = body;
+  if (sessionId === undefined && Object.keys(patch).length > 0) return patch;
+  if (sessionId === null) return { ...patch, sessionId: null };
+  if (typeof sessionId !== 'string' || sessionId.length === 0 || sessionId.length > SESSION_ID_MAX || /\s/.test(sessionId) || stripDisplayControls(sessionId) !== sessionId) {
+    throw new ApiError('bad-request', `The chat id must be one word of at most ${SESSION_ID_MAX} characters, or null.`);
+  }
+  return { ...patch, sessionId };
 };
 
 /**
@@ -148,7 +198,10 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
       ctx.log.warn('loose.list-failed', { error: error instanceof Error ? error.message : String(error) });
       return { files: [], total: 0 };
     });
-    return { root, designs, loose, projectFolders: await projectFolders(designs) };
+    // Phase 4 §A.4 List: every artifact.json folder, known or not, beside the pages and canvases. The kind filter
+    // and search are the designs' own; the library filters new types itself.
+    const artifacts = kindParam !== undefined ? [] : await ensureArtifactStore(ctx).list();
+    return { root, designs, loose, projectFolders: await projectFolders(designs), artifacts };
   });
 
   router.on('POST /loose/import', async ({ body }): Promise<ImportLooseResponse> => {
@@ -161,7 +214,12 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
     return { slug: record.slug, path: record.path, design: record.design };
   });
 
+  // Phase 4 §A.4 Routes: the generic routes classify the folder first. An unknown item answers 409 with nothing
+  // read beyond the classification; a known item of a new type is the artifact store's.
   router.on('GET /designs/:slug', async ({ params }): Promise<DesignDetailResponse> => {
+    const item = await ensureArtifactStore(ctx).assertKnownType(params.slug);
+    // The detail of a new type (`ArtifactDetail`) needs the route's answer type widened in api.ts first.
+    if (item.as === 'artifact') throw new ApiError('conflict', unsupportedMessage(item.spec));
     const record = await ctx.store.get(params.slug);
     return {
       slug: record.slug,
@@ -172,15 +230,31 @@ export function registerDesignsRoutes(router: Router, ctx: ServiceContext): void
       warnings: record.warnings,
       screensStamp: record.screensStamp,
       designJson: record.designJson,
+      // Phase 4 AD-C1: a canvas's arrangement; a page has none.
+      layout: record.design.kind === 'canvas' ? await readLayoutView(record.path, ctx.log) : null,
     };
   });
 
   router.on('PATCH /designs/:slug', async ({ params, body }): Promise<PatchDesignResponse> => {
-    const record = await ctx.store.patch(params.slug, validatePatch(body));
+    const artifacts = ensureArtifactStore(ctx);
+    const item = await artifacts.assertKnownType(params.slug);
+    // A new type's item keeps its name in artifact.json and its chat link in its own state
+    // (`.chamber/artifact-state.json`). The store refuses what the type does not offer with its sentence. Nothing is
+    // written for a refusal.
+    if (item.as === 'artifact') {
+      const patch = await validateArtifactPatch(body, item.spec, ctx.settings.root());
+      const artifact = await artifacts.patch(params.slug, patch);
+      if (typeof patch.projectDirectory === 'string') await projectPicked(ctx, params.slug, patch.projectDirectory);
+      return { design: null, artifact };
+    }
+    const patch = validatePatch(body);
+    const record = await ctx.store.patch(params.slug, patch);
     return { design: record.design };
   });
 
-  router.on('DELETE /designs/:slug', async ({ params }): Promise<DeleteDesignResponse> => ({
-    trashedTo: await ctx.store.trash(params.slug),
-  }));
+  router.on('DELETE /designs/:slug', async ({ params }): Promise<DeleteDesignResponse> => {
+    const artifacts = ensureArtifactStore(ctx);
+    const item = await artifacts.assertKnownType(params.slug);
+    return { trashedTo: item.as === 'artifact' ? await artifacts.trash(params.slug) : await ctx.store.trash(params.slug) };
+  });
 }

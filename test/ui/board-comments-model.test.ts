@@ -18,6 +18,9 @@ import {
   boardPinNumbers,
   boardPinSpots,
   boardSendResult,
+  COMPOSED_NOTICE,
+  markSentLabel,
+  waitingForSend,
   boardThreadKey,
   cardPlacement,
   commentBodyProblem,
@@ -56,6 +59,7 @@ const detail = (): SystemDetail =>
     notes: [],
     patterns: [],
     brand: [],
+    screens: [],
     pairs: [],
     components: [{ id: 'button', name: 'Button' }],
   }) as unknown as SystemDetail;
@@ -125,11 +129,26 @@ test('the toast after a send says what went, names one comment by number, and ne
   assert.deepEqual(boardSendResult({ outcome: 'sent', sent: 2, omitted: 0, number: null }), { kind: 'success', message: '2 comments sent to the chat.' });
   assert.deepEqual(boardSendResult({ outcome: 'sent', sent: 1, omitted: 0, number: 4 }), { kind: 'success', message: 'Comment 4 sent to the chat.' });
   assert.deepEqual(boardSendResult({ outcome: 'new-session', sent: 1, omitted: 0, number: 4 }), { kind: 'success', message: 'Started a new chat with comment 4.' });
-  assert.deepEqual(boardSendResult({ outcome: 'composed', sent: 3, omitted: 0, number: null }), { kind: 'info', message: 'The agent is busy, so 3 comments are waiting in the composer.' });
+  // KI-43: a message only in the chat's message box is not "sent": the toast says so and what to do next.
+  assert.deepEqual(boardSendResult({ outcome: 'composed', sent: 3, omitted: 0, number: null }), { kind: 'info', message: COMPOSED_NOTICE });
+  assert.equal(COMPOSED_NOTICE, 'Added to the chat’s message box. Send it there, then mark these sent.');
   assert.deepEqual(boardSendResult({ outcome: 'outbox', sent: 1, omitted: 0, number: 2 }), { kind: 'success', message: 'Opening the system’s chat with comment 2.' });
   assert.deepEqual(boardSendResult({ outcome: 'sent', sent: 3, omitted: 2, number: null }), { kind: 'info', message: '3 of 5 comments sent. Send again for the rest.' });
   assert.deepEqual(boardSendResult({ outcome: 'sent', sent: 2, omitted: 0, number: null, markFailed: true }), { kind: 'info', message: MARK_FAILED });
   assert.deepEqual(boardSendResult({ outcome: 'sent', sent: 0, omitted: 0, number: null }), { kind: 'info', message: 'There are no open comments to send.' });
+});
+
+test('a message in the message box leaves its comments open: Mark sent waits for the ones still open, and says how many', () => {
+  const rows = [
+    { id: 'c_a', status: 'open' as const },
+    { id: 'c_b', status: 'resolved' as const },
+    { id: 'c_c', status: 'sent' as const },
+    { id: 'c_d', status: 'open' as const },
+  ];
+  assert.deepEqual(waitingForSend(['c_a', 'c_b', 'c_c', 'c_d', 'c_gone'], rows), ['c_a', 'c_d'], 'resolved, sent and deleted comments no longer wait');
+  assert.deepEqual(waitingForSend([], rows), []);
+  assert.equal(markSentLabel(1), 'Mark sent');
+  assert.equal(markSentLabel(3), 'Mark 3 sent');
 });
 
 test('"Send this" refuses a comment that was sent, resolved or deleted since the card opened', () => {
@@ -230,11 +249,14 @@ test('the keyboard can reach every entry of a section, not only the first', () =
     type: [{ id: 'heading', name: 'Heading' }, { id: 'body', name: 'Body' }],
     fonts: [{ family: 'Inter' }],
     components: [{ id: 'button', name: 'Button' }, { id: 'card', name: 'Card' }],
+    screens: [{ id: 'home', title: 'Home', kind: 'page' }, { id: 'og-card', title: 'Social card', kind: 'marketing' }],
   } as unknown as SystemDetail;
   assert.deepEqual(entriesOf(full, 'colours'), ['token:--brand', 'token:--danger', 'pair:0', 'pair:1']);
   assert.deepEqual(entriesOf(full, 'spacing'), ['token:--space-2']);
   assert.deepEqual(entriesOf(full, 'typography'), ['type:heading', 'type:body', 'font:0']);
   assert.deepEqual(entriesOf(full, 'components'), ['component:button', 'component:card']);
   assert.deepEqual(entriesOf(full, 'overview'), ['overview', 'note:tone']);
-  assert.deepEqual(entriesOf(full, 'patterns'), []);
+  // A screen's card on the board takes a comment like any entry, in its area's section.
+  assert.deepEqual(entriesOf(full, 'patterns'), ['screen:home']);
+  assert.deepEqual(entriesOf(full, 'brand'), ['screen:og-card']);
 });

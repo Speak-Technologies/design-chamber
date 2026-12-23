@@ -3,6 +3,31 @@
 // Show select, the Add to folder dialog, the remembered view and the "folders couldn't load" state. Folders are labels:
 // the fake backend never moves a design. `helpers`: openPage, check, checkSoon, listReady, thumbsReady.
 
+
+/** The Type select's options as { label: count }: on the rail it sits in Filters, opened first and closed again. */
+const typeHints = async (p) => {
+  const rail = await p.guest('return !!doc.querySelector(".dc-filters-btn")');
+  const wasOpen = rail && (await p.guest('return doc.querySelector(".dc-filters-btn")?.getAttribute("aria-expanded") === "true"'));
+  if (rail && !wasOpen) {
+    await p.click('.dc-filters-btn');
+    await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
+  }
+  await p.click('.dc-type-select button');
+  await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the type options');
+  const hints = await p.guest('return JSON.stringify(Object.fromEntries([...doc.querySelectorAll(".oc-sdk-popup [role=option]")].map((n) => [n.querySelector(".oc-sdk-option-label")?.textContent.trim(), n.querySelector(".oc-sdk-option-hint")?.textContent.trim() ?? ""])))');
+  await p.key('Escape');
+  await p.settle(150);
+  if (rail && !wasOpen) await p.click('.dc-filters-btn');
+  await p.settle(150);
+  return JSON.parse(hints);
+};
+/** The rail's Show select and folder actions sit in Filters: open the area first. */
+const openFilters = async (p) => {
+  if ((await p.guest('return doc.querySelector(".dc-filters-btn")?.getAttribute("aria-expanded")')) !== 'true') {
+    await p.click('.dc-filters-btn');
+    await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
+  }
+};
 const FAKE = 'window.frames[0].__dcFake';
 const SHOP = 'C:\\Users\\you\\work\\shop';
 const APP_WORK = 'C:\\Users\\you\\work\\app';
@@ -74,7 +99,8 @@ const pageFlow = async (h, width, theme) => {
   await p.click('.dc-side-main', { text: 'shop' });
   await h.checkSoon(async () => JSON.stringify(await gridSlugs(p)) === '["habit-tracker","northwind-pricing"]', `${tag}: the shop row shows only shop's designs`);
   h.check(await p.guest('return doc.querySelector(".dc-page-count")?.textContent === "shop · 2 designs" && !doc.querySelector(".dc-card-project")'), `${tag}: the count line names the view and the cards drop their project line inside it`);
-  h.check(await p.guest('const t = [...doc.querySelectorAll(".dc-tabs [role=tab]")].map((n) => n.textContent.replace(/\\s+/g, " ").trim()); return /All.*2/.test(t[0]) && /Canvases.*1/.test(t[1]) && /Pages.*1/.test(t[2])'), `${tag}: tab counts follow the project`);
+  const shopHints = await typeHints(p);
+  h.check(shopHints['All types'] === '2' && shopHints.Canvases === '1' && shopHints.Pages === '1', `${tag}: type counts follow the project (${JSON.stringify(shopHints)})`);
   h.check(String(await p.host('window.__host.storageGet("list-scope:page")')).startsWith('project:'), `${tag}: the chosen view is remembered (list-scope:page)`);
   await p.type('.dc-search input', 'zzz');
   await h.checkSoon(() => p.guest('return /No designs in shop match .zzz./.test(doc.querySelector(".dc-grid-message")?.textContent ?? "")'), `${tag}: an empty search names the project: No designs in shop match “zzz”.`);
@@ -267,11 +293,12 @@ const railFlow = async (h, width, theme, full) => {
   await groupSamples(h, p, tag);
   await p.settle(400);
 
-  h.check(await p.guest('const f = doc.querySelector(".dc-rail-filters"); const show = f.querySelector(".dc-rail-show"); const tabs = f.querySelector(".dc-tabs"); return !!show && !!(show.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING)'), `${tag}: one Show select sits above the tabs`);
+  h.check(await p.guest('const f = doc.querySelector(".dc-rail-filters"); return f.querySelectorAll(".dc-rail-show").length === 1 && !f.querySelector(".dc-tabs")'), `${tag}: one Show select, and the Type lives in Filters (no tab strip)`);
   h.check(await p.guest('return doc.querySelector(".dc-rail-show-select button").getAttribute("aria-label") === "Show: All designs"'), `${tag}: the select is named "Show: All designs"`);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow`);
   await p.shot(`${tag}-1-list`);
 
+  await openFilters(p);
   await p.click('.dc-rail-show-select button');
   await p.waitFor('return !!doc.querySelector(".oc-sdk-popup")', 'the Show options');
   const options = await p.guest('return [...doc.querySelectorAll(".oc-sdk-popup .oc-sdk-option-label")].map((n) => n.textContent)');
@@ -398,6 +425,7 @@ const manualFlow = async (h, surface, width, theme) => {
     h.check(await p.guest('const c = doc.querySelector(".dc-card[data-slug=launch-announcement] .dc-card-project"); return c?.querySelector(".dc-card-project-name")?.textContent === "app · personal" && c.dataset.filed !== "true" && !/Filed here/.test(c.title)'), `${tag}: a design made for a project keeps that project on its card`);
     await p.click('.dc-side-main', { text: 'mychamba' });
   } else {
+    await openFilters(p);
     await p.click('.dc-rail-show-select button');
     await p.waitFor('return !!doc.querySelector(".oc-sdk-popup .oc-sdk-option")', 'the Show options');
     const options = await p.guest('return [...doc.querySelectorAll(".oc-sdk-popup .oc-sdk-option")].map((n) => n.textContent.replace(/\\s+/g, " ").trim())');
@@ -407,7 +435,7 @@ const manualFlow = async (h, surface, width, theme) => {
   }
   await h.checkSoon(async () => JSON.stringify(await gridSlugs(p)) === '["invoice-template","launch-announcement"]', `${tag}: choosing mychamba lists the two filed designs`);
   h.check(await p.guest('return !doc.querySelector(".dc-card-project, .dc-row-project") || [...doc.querySelectorAll(".dc-card-project-name, .dc-row-project-name")].every((n) => n.textContent !== "mychamba")'), `${tag}: inside mychamba its own line goes`);
-  h.check(await p.guest('const t = [...doc.querySelectorAll(".dc-tabs [role=tab]")].map((n) => n.textContent.replace(/\\s+/g, " ").trim()); return /All.*2/.test(t[0])'), `${tag}: the tab counts follow the filed designs`);
+  h.check((await typeHints(p))['All types'] === '2', `${tag}: the type counts follow the filed designs`);
   await p.shot(`${tag}-1-mychamba`);
 
   // The menu of a design filed here: Move to folder… and Remove from mychamba. A derived member has neither (launch is made for app · personal).

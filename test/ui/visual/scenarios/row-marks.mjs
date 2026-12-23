@@ -77,6 +77,17 @@ export const run = async (helpers) => {
       await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
       await p.settle(500);
     };
+    /** Headers on the wall, shown or not: zoomed far out a rail hides a lower row's, as the page does at that zoom. */
+    const headCount = (selector) => p.guest(`return doc.querySelectorAll(${q(selector)}).length`);
+    /** Zoom in about a row's first board until its header shows. */
+    const reachHead = async (head, first) => {
+      for (let attempt = 0; attempt < 8 && !((await visible(head)) && (await inWall(head))); attempt += 1) {
+        const corner = await box(board(first));
+        if (corner === null) break;
+        await p.wheel(Math.max(4, corner.x + 4), Math.max(4, corner.y - 4), 0, -80, { ctrl: true });
+        await p.settle(250);
+      }
+    };
     await p.waitFor('return (doc.querySelector(".dc-build")?.dataset.phase ?? "hidden") === "hidden"', 'the build strip to clear', 15000).catch(() => undefined);
 
     // 1. the agent lays out the wall: the Home row (Home C not written yet), the Checkout flow, the Plans row
@@ -84,10 +95,10 @@ export const run = async (helpers) => {
     await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Home', [{ id: 'home' }, { id: 'home-b', title: 'Home B · Editorial' }, { id: 'home-c', title: 'Home C · Cards' }], 1)`);
     await p.guest(`win.__dcFake.addFlow(${q(SLUG)}, 'Checkout', [{ id: 'pricing' }, { id: 'checkout' }], 0)`);
     await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Plans', [{ id: 'plan-a', title: 'Plans A · Monthly' }, { id: 'plan-b', title: 'Plans B · Yearly' }], 2)`);
-    await checkSoon(async () => (await count(ROW_HEAD)) === 2, `${tag}: two row headers appear`);
+    await checkSoon(async () => (await headCount(ROW_HEAD)) === 2, `${tag}: two row headers appear`);
     await fit();
     check((await heads()) === 'Home · 3 screens|Plans · 2 screens', `${tag}: the headers read "Home · 3 screens" and "Plans · 2 screens" (${await heads()})`);
-    check((await count('.dc-direction-head[data-kind="flow"]')) === 1, `${tag}: the flow keeps its own header`);
+    check((await headCount('.dc-direction-head[data-kind="flow"]')) === 1, `${tag}: the flow keeps its own header`);
     check((await count('.dc-board[data-board^="home"][data-board$="@phone"]')) === 0, `${tag}: the row shows one size, not one board per size`);
     check((await memberNames()) === 'Home, screen 1 of 3 in row Home|Home B · Editorial, screen 2 of 3 in row Home|Home C · Cards, screen 3 of 3 in row Home', `${tag}: members in list order (${await memberNames()})`);
     check((await text('.dc-label[data-row-member="true"] .dc-label-name')) === 'Home', `${tag}: a label is the title alone`);
@@ -113,7 +124,9 @@ export const run = async (helpers) => {
     // 2. a member's menu: Duplicate, Move to trash, Try 3 directions… (a member does not move on its own)
     await p.click(memberMenu('Home B · Editorial'));
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the member menu');
-    check((await entries()) === 'Duplicate|Move to trash|Try 3 directions…|Export picture|Export PDF', `${tag}: the member menu (${await entries()})`);
+    // Still no Move up or Move down on a member. Layout guides are offered on the full-screen page only.
+    const memberEntries = ['Duplicate', 'Move to trash', 'Try 3 directions…', 'Sizes…', 'Play from here', ...(rail ? [] : ['Show layout guides']), 'Export picture', 'Export PDF'].join('|');
+    check((await entries()) === memberEntries, `${tag}: the member menu (${await entries()})`);
     await p.shot(`${tag}-2-member-menu`);
     await closeMenu();
     await p.click(memberMenu('Home C · Cards'));
@@ -129,10 +142,13 @@ export const run = async (helpers) => {
     check(await p.guest(`return doc.querySelector('${HOME_HEAD} .dc-label-menu').getAttribute('aria-label') === 'Actions for the Home row'`), `${tag}: the header's ⋯ names the row`);
     await p.shot(`${tag}-3-row-menu`);
     await closeMenu();
-    await p.click(`${ROW_HEAD}[data-row-head="plan-a"] .dc-label-menu`);
+    const PLANS_HEAD = `${ROW_HEAD}[data-row-head="plan-a"]`;
+    await reachHead(PLANS_HEAD, 'plan-a');
+    await p.click(`${PLANS_HEAD} .dc-label-menu`);
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'the Plans menu');
     check((await reasonOf('down')) === 'This row is already at the bottom.', `${tag}: the last row says it is already at the bottom`);
     await closeMenu();
+    await fit();
 
     // 4. Show at: Phone for every member, then back. Zoomed out on the rail the header gives up Show at first (as every grouped
     // row's does), so the user zooms in on the row's corner (Ctrl + wheel around the pointer) until Show at fits.
@@ -248,9 +264,15 @@ export const run = async (helpers) => {
 
     // 9. Move to trash down to one member: Plans is a normal row, and the band says why; Undo brings the row back
     await p.settle(300);
+    // On the rail the minimap floats over the bottom right of the wall. If it lies on this ⋯, put it away as a user would.
+    const underMap = await p.guest(`const n = doc.querySelector(${q(memberMenu('Plans B · Yearly'))}); if (!n) return false; const r = n.getBoundingClientRect(); return !!doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('.dc-minimap')`);
+    if (underMap) {
+      await p.click('.dc-minimap [aria-label="Hide the minimap"]');
+      await p.settle(200);
+    }
     await p.click(memberMenu('Plans B · Yearly'));
     await p.click(`${MENU} [role=menuitem]`, { text: 'Move to trash' });
-    await checkSoon(async () => (await count(ROW_HEAD)) === 1, `${tag}: one member left is no row`);
+    await checkSoon(async () => (await headCount(ROW_HEAD)) === 1, `${tag}: one member left is no row`);
     check(!!(await box(board('plan-a'))) && !!(await box(board('plan-a', 'phone'))), `${tag}: Plans A is a normal row again, at both sizes`);
     await p.guest(`win.__dcFake.setWarnings(${q(SLUG)}, [{ code: 'row-single-screen', field: 'screens[5].row', message: 'Row "Plans" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark.' }])`);
     await checkSoon(async () => ((await text('.dc-warnings')) ?? '').includes('Row "Plans" has only one screen'), `${tag}: the band says why`);
@@ -285,25 +307,25 @@ export const run = async (helpers) => {
     check((await memberNames()).startsWith('Home, screen 1 of 3 in row Home|Home B · Editorial, screen 2 of 3'), `${tag}: Home B is the second member again (${await memberNames()})`);
     check(await inReadingOrder(MEMBERS), `${tag}: and the boards read in that order`);
 
-    // 11. twelve members with rowColumns 4: lines of 4 on the page, 2 per line on the rail; Duplicate off with the cap reason
-    const tabs = Array.from({ length: 12 }, (_, n) => `{ id: 'tab-${n + 1}', title: 'Tab ${n + 1}' }`).join(', ');
-    await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Tabs', [${tabs}], 12, 4)`);
+    // 11. a full row (20 members, ROW_SCREENS_MAX) with rowColumns 4: lines of 4 on the page, 2 per line on the rail; Duplicate off with the cap reason
+    const tabs = Array.from({ length: 20 }, (_, n) => `{ id: 'tab-${n + 1}', title: 'Tab ${n + 1}' }`).join(', ');
+    await p.guest(`win.__dcFake.addRow(${q(SLUG)}, 'Tabs', [${tabs}], 20, 4)`);
     const TABS_HEAD = `${ROW_HEAD}[data-row-head="tab-1"]`;
-    await checkSoon(async () => (await title(TABS_HEAD)) === 'Tabs · 12 screens', `${tag}: twelve members (${await title(TABS_HEAD)})`);
+    await checkSoon(async () => (await title(TABS_HEAD)) === 'Tabs · 20 screens', `${tag}: twenty members (${await title(TABS_HEAD)})`);
     // Focus the Tabs row: double-click its first label, as a user would.
     await p.guest(`const t = [...doc.querySelectorAll('.dc-label[data-row-member="true"] .dc-label-text')].find((n) => n.title.startsWith('Tab 1,')); t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await p.settle(600);
-    const tops = await p.guest(`return Array.from({ length: 12 }, (_, n) => doc.querySelector('.dc-board[data-board="tab-' + (n + 1) + '@laptop"]')?.getBoundingClientRect().top ?? null)`);
+    const tops = await p.guest(`return Array.from({ length: 20 }, (_, n) => doc.querySelector('.dc-board[data-board="tab-' + (n + 1) + '@laptop"]')?.getBoundingClientRect().top ?? null)`);
     const lines = new Set(tops.map((y) => Math.round(y ?? -1))).size;
-    check(lines === (rail ? 6 : 3), `${tag}: ${rail ? '2 per line on the rail (6 lines)' : 'rowColumns 4 makes 3 lines on the page'} (${lines} lines)`);
+    check(lines === (rail ? 10 : 5), `${tag}: ${rail ? '2 per line on the rail (10 lines)' : 'rowColumns 4 makes 5 lines on the page'} (${lines} lines)`);
     await fit();
     check(await noOverflow(), `${tag}: no horizontal overflow`);
-    await p.shot(`${tag}-11-twelve`);
+    await p.shot(`${tag}-11-full`);
     const onScreen = await p.guest(`const w = doc.querySelector('.dc-wall').getBoundingClientRect(); const b = [...doc.querySelectorAll('.dc-label-menu[aria-label^="Actions for Tab "]')].find((n) => { const r = n.getBoundingClientRect(); return !n.hidden && r.width > 0 && r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom; }); return b?.getAttribute('aria-label') ?? null`);
     check(onScreen !== null, `${tag}: a member's ⋯ is on screen (${onScreen})`);
     await p.click(`.dc-label-menu[aria-label=${q(onScreen ?? '')}]`);
     await p.waitFor(`return !!doc.querySelector(${q(MENU)})`, 'a member menu');
-    check((await reasonOf('duplicate')) === 'A row holds up to 12 screens.', `${tag}: Duplicate is off with "A row holds up to 12 screens." (${await reasonOf('duplicate')})`);
+    check((await reasonOf('duplicate')) === 'A row holds up to 20 screens.', `${tag}: Duplicate is off with "A row holds up to 20 screens." (${await reasonOf('duplicate')})`);
     await p.shot(`${tag}-11-cap`);
     await closeMenu();
     await p.close();

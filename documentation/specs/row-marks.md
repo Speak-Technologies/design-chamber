@@ -5,6 +5,11 @@ its technical design `documentation/specs/flow-rows-technical.md`; read those fi
 for this feature is `documentation/specs/row-marks-technical.md` (2026-12-09); lines it changed here are marked
 "(amended, T<n>)" with the decision number there.
 
+**Amended for Phase 4 (2026-12-20, `documentation/specs/phase-4-build-plan.md` T0-1):** a row holds up to 20
+screens, not 12 (`ROW_SCREENS_MAX` 20, beside `FLOW_STEPS_MAX` 20). The numbers below are updated; "1 to 12" for
+`rowColumns` is a different limit and stays. A build from before Phase 4 still shows the first 12
+(`documentation/known-issues.md` KI-66).
+
 ## Overview
 Today the only way an agent can put different screens side by side on the canvas wall is a flow (numbered
 steps with chevrons) or directions (Current, A, B, C with Keep). The user wants side by side to be a plain
@@ -93,7 +98,7 @@ skill's DirectionPick line actively steers agents to separate design folders.
 | R16 | Viewing an old version keeps the current layout with the version's files; restoring a version restores its marks. Export carries marks unchanged. | Same as D14; no new behaviour. | 2026-12-09 |
 | R17 | Guidance: options for the user to compare go on **one canvas**, side by side. A **row** is the default for new options and for related screens or states; **directions** only when the user will keep one of several versions of a screen that already exists; a **flow** for a step-by-step journey. Separate design folders for options only when the user asks for separate designs. | The user's words ("it should just be at the agent's disposal", options A B C with no Keep). Directions keep their value (Keep replaces the original in place) where there is an original to replace. Pending Q1 for options that differ in design system. | 2026-12-09 |
 | R18 | The DirectionPick line in the skill stops steering agents to separate folders (it is a chat block over design folder slugs only, verified). See "Agent guidance". | It is the strongest steer toward the pentima outcome. | 2026-12-09 |
-| R19 | Free x/y placement is not built. | See "Layout menu"; not cheap, not safe for the rail's Fit and every move op. | 2026-12-09 (user: do not require) |
+| R19 | Free x/y placement is not built. | See "Layout menu"; not cheap, not safe for the rail's Fit and every move op. | 2026-12-09 (user: do not require). Superseded by Phase 4: the free canvas stores positions in `layout.json`, never in row marks; see [Free canvas](../features/free-canvas.md). |
 
 ## The agent-facing contract
 
@@ -112,7 +117,7 @@ skill's DirectionPick line actively steers agents to separate design folders.
 ```
 (Illustrative of the requirement only; the architect confirms the shape.)
 - `row` is the row's name, shown as the row's header. Name rules as R1.
-- A row has 2 to 12 screens (R5). Rows per canvas are bounded only by the 40-screen cap.
+- A row has 2 to 20 screens (R5; 12 before Phase 4). Rows per canvas are bounded only by the 40-screen cap.
 - The agent lists a row's screens next to each other in `screens`, left to right.
 - Never on a direction (R8). Never together with a flow mark (R9).
 
@@ -121,7 +126,7 @@ skill's DirectionPick line actively steers agents to separate design folders.
 |---|---|---|
 | `row` not a string, empty, over 40 characters, or holds a refused character | Normal row | `invalid-row`: Screen "x" has a row mark Design Chamber can't read, so it shows as a normal screen. |
 | Only one screen carries a given row name | Normal row | `row-single-screen`: Row "Home" has only one screen, so it shows as a normal screen. Add the other screens or remove the mark. |
-| More than 12 screens | First 12 form the row; the rest are normal rows in their places | `row-too-long`: Row "Home" has 15 screens. Design Chamber shows the first 12 as the row and the rest as normal screens. |
+| More than 20 screens | First 20 form the row; the rest are normal rows in their places | `row-too-long`: Row "Home" has 23 screens. Design Chamber shows the first 20 as the row and the rest as normal screens. |
 | A direction carries `row` | Mark ignored; direction works as today | `row-on-direction`: Screen "x" is a direction, so its row mark is ignored. Its directions already sit in one row with the original. |
 | A screen is a step of a valid (or paused) flow and carries `row` | Row mark ignored; the flow works (R9) | `row-on-flow` (amended, T5, T6): Screen "x" is a step of a flow, so its row mark is ignored. A screen can be in a flow or a row, not both. |
 | Members not next to each other in `screens` | Still one row, at the first member's place, in list order | `row-split` (note): The screens of row "Home" are not next to each other in screens. The wall draws them together where the first one is. |
@@ -143,8 +148,8 @@ design the wall however they want to lay it out." With rows added, the agent's t
 |---|---|---|
 | Order of `screens` | Rows top to bottom in that order | Always |
 | Plain screen | One row: the screen at every viewport it lists, side by side (Laptop and Phone of one screen) | A single screen |
-| `"row"` (new) | 2 to 12 different screens left to right at one size, header, titles only | Options to compare, states of a screen, tabs or related screens |
-| `"flow"` | 2 to 12 steps left to right at one size, numbered, chevrons | A click-through journey |
+| `"row"` (new) | 2 to 20 different screens left to right at one size, header, titles only | Options to compare, states of a screen, tabs or related screens |
+| `"flow"` | 2 to 20 steps left to right at one size, numbered, chevrons | A click-through journey |
 | `"direction"` | An existing screen ("Current") and 2 to 4 versions, letters, Keep | Versions of an existing screen the user will keep one of |
 | Screen `viewports` subset | Which sizes a screen (and so a row's Show at) offers | A phone-only or laptop-only screen or row |
 
@@ -206,8 +211,8 @@ separates them from the row above. Section headings over several rows are Out of
   "This row is already at the bottom."
 - **Each member's ⋯**: Duplicate, Move to trash, a divider, Try 3 directions… (same reasons and limits as
   today; Try 3 directions on a member leads to the paused row of R8).
-- **Duplicate**: copy right after the original, in the row (R7); notice "Duplicated Home B"; off at 12 with
-  "A row holds up to 12 screens."
+- **Duplicate**: copy right after the original, in the row (R7); notice "Duplicated Home B"; off at 20 with
+  "A row holds up to 20 screens."
 - **Move to trash**: the member leaves; the rest close up; with one left the row becomes a normal row and the
   design-warnings band explains it. Undo restores the member and the row.
 - **Drag** (page): pressing the first member's label drags the whole row; chip "Home row", "3 screens"; the
@@ -359,7 +364,7 @@ folder and names their paths in the report.
 
 ## Edge Cases
 - One-member row: normal row plus `row-single-screen` (R6).
-- 13 or more members: first 12 in the row, rest normal rows, `row-too-long`.
+- 21 or more members: first 20 in the row, rest normal rows, `row-too-long`.
 - Names differing only in case or spacing: one row, titled with the first member's spelling.
 - Members scattered through `screens`: drawn together at the first member, `row-split` note; the next user
   move gathers them.
@@ -369,7 +374,7 @@ folder and names their paths in the report.
 - A row and a flow both named "Checkout": two separate groups, two Show at choices (R14).
 - Members limited to different sizes (Phone-only and Laptop-only): `row-no-shared-size`, normal rows.
 - The remembered size removed by the agent: falls back to the default. A renamed row: default size.
-- Duplicate at 12 members or 40 screens: off with the reason (40 wins).
+- Duplicate at 20 members or 40 screens: off with the reason (40 wins).
 - Trash the last-but-one member: normal row; Undo restores the row.
 - Keep a direction on a paused row, then Undo: paused again with the direction row back.
 - Viewing an old version with no row marks: plain rows. An older Design Chamber opening a design with row
@@ -439,8 +444,8 @@ folder and names their paths in the report.
 - [ ] Drag (first member's label, page) or Move up and Move down (header ⋯) move all members together in
   order; notice "Moved the Home row above Pricing" (or "above the Pricing row" when Pricing is a row, T9); Undo
   restores.
-- [ ] Duplicate on a member puts the copy right after it, in the row; off at 12 members ("A row holds up to
-  12 screens.") or at 40 screens (that sentence wins).
+- [ ] Duplicate on a member puts the copy right after it, in the row; off at 20 members ("A row holds up to
+  20 screens.") or at 40 screens (that sentence wins).
 - [ ] Trash a member closes the row up; at one member the row is a normal row; Undo restores the row.
 - [ ] Pins show on row boards; picking a comment made at another size switches that row's Show at.
 - [ ] Play mode works inside a row as on any board.

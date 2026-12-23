@@ -1,0 +1,41 @@
+/* Insert → Diagram or outline, and the menu a pasted diagram opens (whiteboard/diagram-paste.ts). */
+.dc-wb-diagram-hint,
+.dc-wb-diagram-status {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.dc-wb-diagram-status {
+  color: var(--oc-fg);
+}
+.dc-wb-diagram-text.dc-textarea {
+  width: 100%;
+  min-height: 132px;
+  max-height: 40vh;
+  font-family: var(--oc-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  white-space: pre;
+}
+/* 16 px on a touch screen, so a phone does not zoom the page when the field takes focus. */
+[data-dc-pointer='coarse'] .dc-wb-diagram-text.dc-textarea {
+  font-size: 1rem;
+}
+.dc-wb-diagram-file {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s2);
+}
+.dc-wb-diagram-sheet .dc-sheet-foot {
+  flex-wrap: wrap;
+}
+/* Before anything is typed there is nothing to add: the buttons are not shown, and their row keeps its height. */
+.dc-wb-diagram-sheet .dc-sheet-foot[data-empty='true'] > * {
+  visibility: hidden;
+}
+/* The menu's heading stands a little apart from its rows. */
+.dc-menu-note[data-kind='title'] {
+  color: var(--oc-fg);
+  font-weight: 500;
+}

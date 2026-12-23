@@ -44,6 +44,8 @@ export type ExportSheetOptions = {
   showAt: WallShowAt | null;
   /** Slides: the size Present was last used at, so the deck starts there; null when not known. */
   presentViewport?: string | null;
+  /** The open wall when the canvas has several: the sheet offers This wall and All walls. */
+  wall?: { id: string; name: string } | null;
   onStarted: (job: ExportJobView) => void;
 };
 
@@ -52,8 +54,8 @@ const PLAN_DEBOUNCE_MS = 180;
 
 type Option<T extends string> = { value: T; label: string; hint?: string | null; disabled?: boolean };
 
-/** A group of native radios: arrow keys move, Space picks, the legend names the group. */
-const radioGroup = <T extends string>(legend: string, options: readonly Option<T>[], value: T, onChange: (next: T) => void, look: 'rows' | 'segmented'): HTMLElement => {
+/** A group of native radios: arrow keys move, Space picks, the legend names the group. The board's sheet uses it too. */
+export const radioGroup = <T extends string>(legend: string, options: readonly Option<T>[], value: T, onChange: (next: T) => void, look: 'rows' | 'segmented'): HTMLElement => {
   const name = nextId('dc-export-radio');
   const set = h('fieldset', { class: 'dc-export-field', 'data-look': look }, h('legend', { class: 'oc-sdk-field-label' }, legend));
   const list = h('div', { class: 'dc-export-options' });
@@ -81,7 +83,7 @@ const radioGroup = <T extends string>(legend: string, options: readonly Option<T
 export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
   const scope = createScope();
   const locale = host.snapshot()?.locale ?? 'en';
-  const context = { kind: options.kind, isPage: options.isPage, viewports: options.viewports, screen: options.screen?.id ?? null, presentViewport: options.presentViewport ?? null };
+  const context = { kind: options.kind, isPage: options.isPage, viewports: options.viewports, screen: options.screen?.id ?? null, presentViewport: options.presentViewport ?? null, wall: options.wall ?? null };
   let remembered: RememberedExport = readRememberedExport(undefined);
   let choices: ExportChoices = initialChoices(context, remembered);
   let plan: { state: 'loading' } | { state: 'ready'; data: ExportPlanResponse } | { state: 'error'; message: string } = { state: 'loading' };
@@ -296,7 +298,7 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
     plan = { state: 'loading' };
     paintOutcome();
     try {
-      const data = await client.call('POST /designs/:slug/export-plan', { params: { slug: options.slug }, body: exportBodyOf({ kind: options.kind, slug: options.slug, viewports: options.viewports, version: options.version?.id ?? null, showAt: options.showAt }, choices) });
+      const data = await client.call('POST /designs/:slug/export-plan', { params: { slug: options.slug }, body: exportBodyOf({ kind: options.kind, slug: options.slug, viewports: options.viewports, version: options.version?.id ?? null, showAt: options.showAt, wall: options.wall?.id ?? null }, choices) });
       if (mine === planToken) plan = { state: 'ready', data };
     } catch (error) {
       if (mine === planToken) plan = { state: 'error', message: errorText(error) };
@@ -311,7 +313,7 @@ export const openExportSheet = (options: ExportSheetOptions): SheetHandle => {
     startError = null;
     paintOutcome();
     try {
-      const job = await startExport(exportBodyOf({ kind: options.kind, slug: options.slug, viewports: options.viewports, version: options.version?.id ?? null, showAt: options.showAt }, choices));
+      const job = await startExport(exportBodyOf({ kind: options.kind, slug: options.slug, viewports: options.viewports, version: options.version?.id ?? null, showAt: options.showAt, wall: options.wall?.id ?? null }, choices));
       remembered = rememberedOf(choices, remembered);
       void host.storage.set(exportStorageKey(options.slug), remembered);
       starting = false;

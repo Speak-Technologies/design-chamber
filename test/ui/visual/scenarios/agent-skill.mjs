@@ -34,7 +34,7 @@ const settingsWith = (skill) => ({
   },
 });
 
-export const run = async ({ openPage, check, sleep }) => {
+export const run = async ({ openPage, check, sleep, straight }) => {
   const only = process.env.DC_SKILL_ONLY ? new RegExp(process.env.DC_SKILL_ONLY) : null;
   for (const [width, theme] of VARIANTS) {
     const tag = `rail-${width}-${theme}-skill`;
@@ -68,7 +68,7 @@ export const run = async ({ openPage, check, sleep }) => {
 
     // ---- no old copy (the fake backend's own answer): the Built in row says it all, there is no Older copy row
     await openSettings();
-    check((await builtInText()) === 'Design rules, the design-chamber skill, and the design_check, design_list and design_read tools.', `${tag}: the Built in row names the skill and the tools`);
+    check((await builtInText()) === 'Design rules, the design-chamber skill, and the design_check, design_look, design_list and design_read tools.', `${tag}: the Built in row names the skill and the tools`);
     check(await p.guest(`return !doc.querySelector('${ROW}')`), `${tag}: no old copy means no Older copy row`);
     check(await p.guest(`return !/Agent skill/.test(doc.querySelector('.dc-settings')?.textContent ?? '')`), `${tag}: the old Agent skill row is gone`);
     check(await noOverflow(), `${tag}: no horizontal overflow`);
@@ -94,7 +94,7 @@ export const run = async ({ openPage, check, sleep }) => {
     await p.route('DELETE /agent/skill', { status: 500, body: { error: 'internal', message: "Design Chamber isn't allowed to delete C:\\Users\\you\\.config\\opencode\\skills\\design-chamber\\SKILL.md. Delete it yourself if you don't need it." } });
     await p.click(ACTION);
     await p.waitFor(`return !!doc.querySelector('${ROW} .dc-form-error')`, 'the failure message');
-    check((await p.guest(`return doc.querySelector('${ROW} .dc-form-error').textContent`)) === "Design Chamber isn't allowed to delete C:\\Users\\you\\.config\\opencode\\skills\\design-chamber\\SKILL.md. Delete it yourself if you don't need it.", `${tag}: a failed remove shows the service's message as written`);
+    check(straight(await p.guest(`return doc.querySelector('${ROW} .dc-form-error').textContent`)) === "Design Chamber isn't allowed to delete C:\\Users\\you\\.config\\opencode\\skills\\design-chamber\\SKILL.md. Delete it yourself if you don't need it.", `${tag}: a failed remove shows the service's message as written`);
     check(await p.guest(`return doc.querySelector('${ROW} .dc-form-error').getAttribute('role') === 'alert'`), `${tag}: the failure is announced (role alert)`);
     check(await p.guest(`const b = doc.querySelector('${ACTION}'); return !!b && !b.disabled && b.dataset.loading === 'false'`), `${tag}: Remove old copy is usable again after a failure`);
     check(await p.guest(`return doc.activeElement === doc.querySelector('${ACTION}')`), `${tag}: focus is back on Remove old copy`);

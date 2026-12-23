@@ -78,7 +78,7 @@ test('a browser that cannot be driven is a "failed" render with a way forward, n
   const tmp = await useTmpRoot(t);
   const dir = await tmp.writeDesign('demo', { 'design.json': designJson('canvas'), 'screens/home.html': GOOD });
   // `true` starts and exits at once: the pipe closes, so it never answers Browser.getVersion.
-  const result = await runCheck(input(dir, { browserPath: process.platform === 'win32' ? 'cmd.exe' : '/bin/true' }));
+  const result = await runCheck(input(dir, { browserPath: process.platform === 'win32' ? 'cmd.exe' : '/usr/bin/true' }));
   assert.equal(result.report.render?.state, 'failed');
   const failure = result.report.render?.findings.find((finding) => finding.code === 'render-failed');
   assert.equal(failure?.detail, "This browser build can't be driven. Set another browser in Settings.");
@@ -119,9 +119,9 @@ test('result line wording', () => {
 });
 
 test('arguments', () => {
-  assert.deepEqual(parseArgs(['check', 'demo']), { kind: 'check', root: null, target: 'demo', screens: [], staticOnly: false, json: false });
-  assert.deepEqual(parseArgs(['--root', '/d', 'check', 'demo', '--screen', 'a', '--screen=b', '--static', '--json']), { kind: 'check', root: '/d', target: 'demo', screens: ['a', 'b'], staticOnly: true, json: true });
-  assert.deepEqual(parseArgs(['--root=/d', 'check', 'demo']), { kind: 'check', root: '/d', target: 'demo', screens: [], staticOnly: false, json: false });
+  assert.deepEqual(parseArgs(['check', 'demo']), { kind: 'check', root: null, target: 'demo', screens: [], staticOnly: false, json: false, fromScreen: null, wall: null });
+  assert.deepEqual(parseArgs(['--root', '/d', 'check', 'demo', '--screen', 'a', '--screen=b', '--static', '--json']), { kind: 'check', root: '/d', target: 'demo', screens: ['a', 'b'], staticOnly: true, json: true, fromScreen: null, wall: null });
+  assert.deepEqual(parseArgs(['--root=/d', 'check', 'demo']), { kind: 'check', root: '/d', target: 'demo', screens: [], staticOnly: false, json: false, fromScreen: null, wall: null });
   assert.equal(parseArgs([]).kind, 'help');
   assert.equal(parseArgs(['-h']).kind, 'help');
   assert.equal(parseArgs(['--root', 'a', '--root', 'b', 'check', 'x']).kind, 'error');

@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 
-import type { ChecksResponse, StatusDesignsResponse } from '../../../src/shared/api.ts';
-import { STATUS_RECENT_MS, STATUS_ROWS_MAX, WRITING_WINDOW_MS } from '../../../src/shared/limits.ts';
+import type { ChecksResponse, KnownArtifactSummary, StatusDesignsResponse } from '../../../src/shared/api.ts';
+import { STATUS_ITEMS_TTL_MS, STATUS_RECENT_MS, STATUS_ROWS_MAX, WRITING_WINDOW_MS } from '../../../src/shared/limits.ts';
 import type { ChangeEvent, DesignSummary } from '../../../src/shared/types.ts';
 import { RESTORE_QUIET_MS } from '../../../src/guest/build-activity.ts';
 import { createFakeServices } from '../../../src/guest/fake-services.ts';
@@ -150,7 +150,7 @@ type Rig = {
   activity: Map<string, SessionActivity>;
 };
 
-const rig = (initial: DesignSummary[], over: { ready?: boolean; checksFor?: StatusDesignsDeps['checksFor']; index?: Partial<DesignIndex>; activity?: Partial<ActivityTracker> } = {}): Rig => {
+const rig = (initial: DesignSummary[], over: { ready?: boolean; items?: StatusDesignsDeps['items']; checksFor?: StatusDesignsDeps['checksFor']; index?: Partial<DesignIndex>; activity?: Partial<ActivityTracker> } = {}): Rig => {
   let designs = initial;
   const listeners = new Set<(event: ChangeEvent) => void>();
   const disposers: (() => void)[] = [];
@@ -186,7 +186,7 @@ const rig = (initial: DesignSummary[], over: { ready?: boolean; checksFor?: Stat
     log: { info: () => undefined, warn: (event) => void logs.push(event), error: (event) => void logs.push(event) },
     onDispose: (fn) => void disposers.push(() => void fn()),
   };
-  const status = createStatusDesigns(ctx, { checksFor: over.checksFor ?? (() => Promise.resolve(checksResponse())), now: () => clock.now, indexWaitMs: 20, checkReadMs: 30 });
+  const status = createStatusDesigns(ctx, { checksFor: over.checksFor ?? (() => Promise.resolve(checksResponse())), ...(over.items ? { items: over.items } : {}), now: () => clock.now, indexWaitMs: 20, checkReadMs: 30 });
   return {
     status,
     emit: (slug, kind, files) => {
@@ -483,4 +483,59 @@ test('Phase 3 B16-3: a design handed off to this chat comes first in it, from an
   // Another chat does not see it first, and a missing handoff session matches nothing.
   assert.deepEqual(slugs(pick(designs, { directory: '/work/shop', sessionId: 'ses_other' }).picked), ['recent']);
   assert.deepEqual(slugs(pick([summary('none', { handoffSessionId: null, projectDirectory: '/x' })], { directory: '/work/shop', sessionId: 'ses_coding' }).picked), []);
+});
+
+// ---- whiteboards and data pages beside the designs ----
+
+const boardItem = (slug: string, over: Partial<KnownArtifactSummary> = {}): KnownArtifactSummary => ({
+  slug,
+  type: 'whiteboard',
+  title: slug,
+  created: iso(NOW - DAY),
+  updated: iso(NOW - DAY),
+  pending: false,
+  sessionId: null,
+  projectDirectory: null,
+  openComments: 0,
+  thumb: { state: 'unavailable', key: null },
+  facts: { pending: false, counts: [], warnings: [] },
+  warnings: [],
+  ...over,
+});
+
+test('a whiteboard and a data page this chat made are rows beside its designs, with their own checks', async () => {
+  const checked: string[] = [];
+  const r = rig([summary('crumb')], {
+    items: () => Promise.resolve([boardItem('staff-plan', { sessionId: 'ses_me', openComments: 1, title: 'Staff training plan' }), boardItem('numbers', { type: 'data', updated: iso(NOW - 1000) })]),
+    checksFor: (slug) => {
+      checked.push(slug);
+      return Promise.resolve(checksResponse());
+    },
+  });
+  const { rows, total } = await r.status.answer({ session: 'ses_me' });
+  assert.deepEqual(rows.map((row) => [row.slug, row.kind, row.here]), [['staff-plan', 'whiteboard', true], ['numbers', 'data', false], ['crumb', 'page', false]]);
+  assert.equal(total, 3);
+  assert.deepEqual([rows[0]?.title, rows[0]?.openComments, rows[0]?.checks?.render.state], ['Staff training plan', 1, 'fresh']);
+  assert.deepEqual(checked.sort(), ['crumb', 'numbers', 'staff-plan']);
+});
+
+test('an items list that fails or never answers leaves the designs showing, and the last good list is kept', async () => {
+  const slow = rig([summary('crumb')], { items: () => new Promise(() => undefined) });
+  assert.deepEqual((await slow.status.answer({})).rows.map((row) => row.slug), ['crumb']);
+  let fail = false;
+  let reads = 0;
+  const r = rig([summary('crumb')], {
+    items: () => {
+      reads += 1;
+      return fail ? Promise.reject(new Error('disk')) : Promise.resolve([boardItem('staff-plan', { updated: iso(NOW - 1000) })]);
+    },
+  });
+  await r.status.answer({});
+  await r.status.answer({});
+  assert.equal(reads, 1, 'asked again right away, the list in memory answers');
+  fail = true;
+  r.clock.now += STATUS_ITEMS_TTL_MS;
+  assert.deepEqual((await r.status.answer({})).rows.map((row) => row.slug), ['staff-plan', 'crumb']);
+  assert.equal(reads, 2);
+  assert.ok(r.logs.includes('status.items-failed'));
 });

@@ -8,11 +8,12 @@ import { mkdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'n
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import type { FSWatcher } from 'node:fs';
+import { watch as fsWatch, type FSWatcher } from 'node:fs';
 
 import { createChangeHub } from '../../../src/service/changes.ts';
+import { linuxRecursiveWatch } from '../../../src/service/folder-watch.ts';
 import { createDesignStore } from '../../../src/service/store.ts';
-import { FINGERPRINT_ENTRIES_MAX, carryNested, startWatcher, sweepSlice, takeFingerprint, takeReferences, type Fingerprint, type Watcher } from '../../../src/service/watch.ts';
+import { FINGERPRINT_ENTRIES_MAX, carryNested, startWatcher, sweepSlice, takeFingerprint, takeIncoming, takeReferences, type Fingerprint, type Watcher } from '../../../src/service/watch.ts';
 import type { ChangeHub, Logger, SettingsStore } from '../../../src/service/context.ts';
 import { WATCH_POLL_MS } from '../../../src/shared/limits.ts';
 import type { ChangeEvent, ChangeKind } from '../../../src/shared/types.ts';
@@ -70,19 +71,35 @@ const makeWatchEnv = async (
   };
 
   const store = options.withStore ? createDesignStore({ settings, log, hub }) : undefined;
+  let heard = false;
+  const platformWatch = process.platform === 'linux' ? linuxRecursiveWatch : fsWatch;
+  const hearingWatch = ((root: string, how: object, listener: (event: string, name: string | null) => void) =>
+    platformWatch(root, how, (event, name) => {
+      heard = true;
+      listener(event, name);
+    })) as unknown as typeof fsWatch; // Safe: the watcher calls it with exactly these three.
   const watcher = startWatcher({
     settings,
     hub,
     log,
     debounceMs: options.debounceMs ?? 50,
     pollMs: options.pollMs ?? WATCH_POLL_MS,
-    ...(options.watchImpl ? { watchImpl: options.watchImpl } : {}),
+    watchImpl: options.watchImpl ?? hearingWatch,
     ...(options.sweepTicks === undefined ? {} : { sweepTicks: options.sweepTicks }),
     ...(options.fingerprint ? { fingerprint: options.fingerprint } : {}),
   });
   t.after(() => watcher.stop());
   // Folders a test creates after this are changes, not part of the startup baseline.
   await watcher.ready;
+  // macOS starts delivering a moment after `fs.watch` returns, and what is made before that is found by the 3 s poll, which
+  // many tests here turn off. So a file the watcher ignores is written until something is heard.
+  if (options.watchImpl === undefined) {
+    const deadline = Date.now() + 4000;
+    for (let n = 0; !heard && Date.now() < deadline; n += 1) {
+      await writeFile(tmp.at('.watching'), String(n), 'utf8');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
 
   const waitForEvent = async (predicate: (event: ChangeEvent) => boolean, timeoutMs = 4000): Promise<ChangeEvent> => {
     const deadline = Date.now() + timeoutMs;
@@ -1010,5 +1027,41 @@ describe('Phase 3 file classes on the watcher (AD-8)', () => {
     assert.ok(keys.includes('references/brief.png'));
     assert.ok(keys.includes('system/system.css'), 'a later folder is still walked: no truncation');
     assert.ok(!keys.some((key) => key.endsWith('…')));
+  });
+
+  for (const how of ['fs.watch', 'the poll'] as const) {
+    test(`a data page's incoming/ reaches only onIncoming, a canvas keeps its own as files (${how})`, async (t) => {
+      const env = await makeWatchEnv(t, how === 'the poll' ? { watchImpl: deadWatch, pollMs: 100 } : { pollMs: 600_000 });
+      const heard: string[] = [];
+      const off = env.watcher.onIncoming((slug) => heard.push(slug));
+      await env.tmp.write('sales/artifact.json', { schema: 'design-chamber/artifact@1', type: 'data', title: 'Sales' });
+      await env.tmp.write('sales/data.json', { schema: 'design-chamber/data@1', datasets: [], parts: [] });
+      await env.tmp.writeDesign('shop', { 'design.json': { version: 1, kind: 'canvas', title: 'Shop', screens: [] } });
+      for (const slug of ['sales', 'shop']) await env.waitForEvent((event) => event.slug === slug && event.kind === 'added', 6000);
+      await env.quietFor(400);
+      const mark = env.hub.seq();
+      for (const slug of ['sales', 'shop']) await env.tmp.write(`${slug}/incoming/orders.json`, '{}');
+      await env.waitForEvent((event) => event.slug === 'shop' && isFilesWith(event, 'incoming'), 6000);
+      await env.quietFor(300);
+      assert.ok(heard.length > 0 && heard.every((slug) => slug === 'sales'), JSON.stringify(heard));
+      assert.deepEqual(env.events.filter((event) => event.seq > mark && event.slug === 'sales'), []);
+      off();
+      const before = heard.length;
+      await env.tmp.write('sales/incoming/orders.json', '{"more":1}');
+      await env.quietFor(400);
+      assert.equal(heard.length, before);
+    });
+  }
+
+  test('takeIncoming takes the drop box out, by the disk\'s own letters; its files are fingerprinted last', async (t) => {
+    const batch = new Set(['data.json', 'incoming/', 'incoming/a.json', 'incoming/…', 'sources/incoming/a.csv']);
+    assert.equal(takeIncoming(batch, false), true);
+    assert.deepEqual([...batch], ['data.json', 'sources/incoming/a.csv']);
+    assert.deepEqual([takeIncoming(new Set(['Incoming/a.json']), false), takeIncoming(new Set(['Incoming/a.json']), true)], [false, true]);
+    const { root } = await useTmpRoot(t, 'dc-fp-incoming-');
+    for (const folder of ['incoming', 'sources']) await mkdir(path.join(root, folder));
+    for (let n = 0; n < FINGERPRINT_ENTRIES_MAX + 10; n += 1) await writeFile(path.join(root, 'incoming', `x${n}.json`), '{}', 'utf8');
+    await writeFile(path.join(root, 'sources', 'sales.csv'), 'a', 'utf8');
+    assert.ok((await takeFingerprint(root)).has('sources/sales.csv'));
   });
 });

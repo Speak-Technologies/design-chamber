@@ -24,8 +24,9 @@ brief names no sections or you are stuck.
    empty, error and loading, {{stack.stack_edge_cases}}.
 4. **{{stack.discipline_rule}}**
 5. **{{risk.rule}}**
-6. **Outbound requests need their own design.** Any new outbound network request needs its own
-   approval design (capture is the only one today).
+6. **Older builds stay safe.** A new item type is an `artifact.json` folder classified by
+   `classifyFolder`; `design.json` `kind` never widens past `page | canvas`. Any new outbound
+   network request needs its own approval design (capture is the only one today).
 7. **{{stack.data_principles}}** Risk-surface logic is designed as pure functions you name for
    unit tests. Multi-step mutations go through service routes; guests never get the token, the
    host bridge or a route.

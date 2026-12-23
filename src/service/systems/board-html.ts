@@ -9,18 +9,20 @@
 // `<script>` elements and keeps the example's CSS scoped (§5.7, §11.4).
 
 import { AREA_OF_SECTION, SYSTEM_AREAS, SYSTEM_SECTIONS } from '../../shared/system-json.ts';
-import type { SystemArea, SystemDetail, SystemSection } from '../../shared/types.ts';
+import type { SystemArea, SystemAssetItem, SystemDetail, SystemSection } from '../../shared/types.ts';
 import { markdownCss } from './markdown-html.ts';
-import { AREA_TITLES, CURRENT_COLOR_CSS, escapeHtml, GROUND_TEXT, renderSpecimenSection, specimenSystemCss, type ExampleEntry } from './specimen-html.ts';
+import { AREA_TITLES, boardVideosOf, CURRENT_COLOR_CSS, escapeHtml, GROUND_TEXT, renderSpecimenSection, screenCards, specimenSystemCss, VIDEO_NOT_SHOWN_SENTENCE, type ExampleEntry } from './specimen-html.ts';
 
 export { escapeHtml } from './specimen-html.ts';
 
 /**
  * Bumped when the generated document changes shape, so cached boards are not reused (8: motion specimens, the icon grid;
  * 9: a motion demo plays under the pointer the page reports, `BOARD_POINTER_VAR`; 10: an example's box has room around
- * it, so a card that lifts on hover isn't clipped).
+ * it, so a card that lifts on hover isn't clipped; 11: a pattern or brand body drops a leading heading that repeats its title,
+ * the Screens row (`screenCards`), and a markdown link on the board reads as text with its address after it, not as an
+ * underlined link the board can't follow; 12: asset groups with their tiles, videos that play muted, PDFs as a card).
  */
-export const BOARD_GENERATOR_VERSION = 10;
+export const BOARD_GENERATOR_VERSION = 12;
 
 /**
  * The page's click layer lies over the board's frame, so the frame never sees the pointer and `:hover` never matches. The page
@@ -46,6 +48,11 @@ export type BoardHtmlOptions = {
    * blank. The page leaves it off (a long board stays fast to open); the layout once drawn is the same.
    */
   eager?: boolean;
+  /**
+   * `false`: play no video, so every video card says `VIDEO_OVER_BUDGET_SENTENCE`. The board draws this way once more
+   * when its videos take the whole document past `RENDER_DOC_MAX_BYTES` next to its fonts and logos.
+   */
+  playVideos?: boolean;
 };
 
 // ---- the board's own chrome ----
@@ -124,6 +131,9 @@ ${CURRENT_COLOR_CSS}
 .dc-area-title { margin: 24px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dc-board-muted, ${f.muted}); }
 .dc-text-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .dc-body { margin-top: 8px; }
+/* The Screens row: small cards that point at a screen; a click opens it in the Screens view. */
+.dc-screen-title { font-weight: 600; overflow-wrap: anywhere; }
+.dc-screen .dc-screen-open { margin-top: 8px; }
 /* Components: columns, not grid rows, so each card is as tall as its own content (a short card never stretches to a tall
    neighbour's row, a long preview never gets a fixed-height box). The 600px minimum gives a table, a KPI row or a tab strip room to
    fit: two columns on a full-screen page, one in a narrow stage. A card whose preview is still wider than its column (the board script
@@ -186,6 +196,13 @@ ${CURRENT_COLOR_CSS}
   .dc-trow.dc-wide { grid-template-columns: 1fr; }
   .dc-trow.dc-wide .dc-tcell { grid-column: 1 / -1; grid-row: auto; }
 }
+.dc-grid.dc-assets.dc-tile-s { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.dc-grid.dc-assets.dc-tile-l { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+.dc-assets.dc-tile-l .dc-logo { max-height: 220px; }
+.dc-video { display: block; width: 100%; max-height: 360px; border-radius: calc(var(--dc-board-radius, 8px) - 2px); background: #000; margin-bottom: 8px; }
+.dc-pdf { display: flex; align-items: center; gap: 10px; padding: 16px 8px; margin-bottom: 8px; border-radius: calc(var(--dc-board-radius, 8px) - 2px); background: ${f.ground}; color: ${GROUND_TEXT.light}; }
+.dc-pdf-mark { flex: 0 0 auto; padding: 6px 8px; border-radius: 4px; background: #c4302b; color: #ffffff; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
+.dc-pdf-pages { font-size: 13px; }
 ${markdownCss('board', scheme)}`;
 };
 
@@ -208,6 +225,20 @@ const boardExample =
       html += `<div class="dc-note">${escapeHtml("This example asks for files from the internet, which don't load here:")} ${entry.remote.map(escapeHtml).join(', ')}</div>`;
     }
     return html;
+  };
+
+// ---- videos in asset groups (Phase 4 S1) ----
+
+/** Over the budget: the board says so instead of inlining more video. */
+export const VIDEO_OVER_BUDGET_SENTENCE = 'Not played here: the board plays up to 32 MB of video.';
+
+/** A video the board plays, muted and looping (the board script starts it unless the user asked for reduced motion). */
+const boardVideo =
+  (playable: ReadonlySet<string>) =>
+  (item: SystemAssetItem, url: string | null): string => {
+    if (url === null) return `<div class="dc-muted">${escapeHtml(VIDEO_NOT_SHOWN_SENTENCE)}</div>`;
+    if (!playable.has(item.file)) return `<div class="dc-muted">${escapeHtml(VIDEO_OVER_BUDGET_SENTENCE)}</div>`;
+    return `<video class="dc-video" src="${escapeHtml(url)}" muted loop playsinline controls preload="metadata"></video>`;
   };
 
 // ---- areas ----
@@ -296,6 +327,13 @@ const BOARD_SCRIPT = `(function () {
   if (window.MutationObserver) new MutationObserver(styleChanged).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   play();
   if (cards.length > 0) widen();
+  // Asset-group videos play muted and looping, unless the user asked for reduced motion (then they wait for Play).
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var videos = document.querySelectorAll('video.dc-video');
+  for (var v = 0; v < videos.length; v += 1) {
+    videos[v].muted = true;
+    if (!still) { var started = videos[v].play(); if (started && started.catch) started.catch(function () {}); }
+  }
 })();`;
 
 // ---- the document ----
@@ -320,7 +358,13 @@ export const buildBoardHtml = (detail: SystemDetail, options: BoardHtmlOptions):
   const sub = detail.empty
     ? '<p class="dc-board-sub">This design system has nothing in it yet. Ask the agent to fill it in.</p>'
     : `<p class="dc-board-sub">${escapeHtml(detail.status === 'ready' ? 'Ready' : 'Draft')}</p>`;
-  const specimen = { unusable, tinted: options.tinted ?? new Set<string>(), example: boardExample(examples, hasDark(detail)) };
+  const specimen = {
+    unusable,
+    tinted: options.tinted ?? new Set<string>(),
+    example: boardExample(examples, hasDark(detail)),
+    screens: (area: 'patterns' | 'brand') => screenCards(detail, area),
+    video: boardVideo(options.playVideos === false ? new Set<string>() : boardVideosOf(detail)),
+  };
   const areas = AREA_SECTIONS.map(({ area, sections }) => areaBlock(area, sections.map((section) => renderSpecimenSection(detail, section, specimen)).join('')));
   const body = [heading, sub, ...areas].join('');
   return documentOf(title, options.scheme, specimenSystemCss(detail, unusable), body, true, options.eager === true);

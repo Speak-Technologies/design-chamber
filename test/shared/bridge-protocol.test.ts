@@ -126,6 +126,20 @@ describe('hit entry (Phase 2.5 §4.2)', () => {
   });
 });
 
+describe('hit container (borrowed features, item 4)', () => {
+  const element = { selector: 'main > h1', text: 'Hi', html: '<h1>', rect: { x: 0, y: 0, w: 10, h: 10 }, tag: 'h1' };
+  const hit = (container: unknown) => parseFrameMessage({ ...env, type: 'hit', x: 1, y: 1, element: { ...element, container } });
+  test('absent, null or a box parses', () => {
+    for (const container of [undefined, null, { x: -4, y: 0, w: 300, h: 0 }]) assert.notEqual(hit(container), null, JSON.stringify(container));
+  });
+  test('a bad box drops the whole message, as a bad rect does', () => {
+    // Mutation: dropping the container line in isHitElement turns this red.
+    for (const container of [{}, [], 'main', 7, { x: 0, y: 0, w: -1, h: 1 }, { x: 0, y: 0, w: 1 }, { x: Number.NaN, y: 0, w: 1, h: 1 }, { x: 0, y: 0, w: Number.POSITIVE_INFINITY, h: 1 }, { x: 1e12, y: 0, w: 1, h: 1 }, { x: '0', y: 0, w: 1, h: 1 }]) {
+      assert.equal(hit(container), null, JSON.stringify(container));
+    }
+  });
+});
+
 describe('set-tokens', () => {
   test('valid preview values parse, including an empty list (clear)', () => {
     assert.notEqual(parsePageMessage({ ...env, type: 'set-tokens', vars: [] }), null);
@@ -227,7 +241,7 @@ describe('present mode (Phase 3 §9)', () => {
   });
 
   test('the present keys are forwardable; anything else is still refused', () => {
-    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'h', 'H', 'p', 'P', '2', '5', '9']) {
+    for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', 'h', 'H', 'l', 'L', 'p', 'P', '2', '5', '9']) {
       assert.notEqual(parseFrameMessage({ ...env, type: 'key', key, ctrl: false, meta: false, shift: false }), null, key);
     }
     for (const key of ['Tab', 'Backspace', 'a', 'F11', 'ArrowLeftX', '10', 'Delete']) {
@@ -235,12 +249,12 @@ describe('present mode (Phase 3 §9)', () => {
     }
   });
 
-  test('Edit and Play forward the old wall keys plus P; a page design in present forwards only Esc and H', () => {
+  test('Edit and Play forward the old wall keys plus P; a page design in present forwards only Esc, H and L', () => {
     assert.deepEqual([...BRIDGE_WALL_KEYS], ['Escape', ' ', '+', '=', '-', '0', '1', 'p', 'P']);
-    assert.deepEqual([...BRIDGE_PRESENT_SCROLL_KEYS], ['Escape', 'h', 'H']);
+    assert.deepEqual([...BRIDGE_PRESENT_SCROLL_KEYS], ['Escape', 'h', 'H', 'l', 'L']);
     for (const key of [...BRIDGE_WALL_KEYS, ...BRIDGE_PRESENT_SCROLL_KEYS]) assert.ok((BRIDGE_KEYS as readonly string[]).includes(key), key);
     // Arrows and H pan the wall and toggle its pan tool, so they must never ride in Edit or Play.
-    for (const key of ['ArrowLeft', 'ArrowDown', 'h', 'H', 'Home', 'Enter']) assert.ok(!BRIDGE_WALL_KEYS.includes(key as (typeof BRIDGE_KEYS)[number]), key);
+    for (const key of ['ArrowLeft', 'ArrowDown', 'h', 'H', 'l', 'L', 'Home', 'Enter']) assert.ok(!BRIDGE_WALL_KEYS.includes(key as (typeof BRIDGE_KEYS)[number]), key);
   });
 
   test('activity and drag-files are envelope only, frame to page only', () => {
@@ -259,5 +273,109 @@ describe('present mode (Phase 3 §9)', () => {
       assert.equal(parseFrameMessage({ ...env, type: 'swipe', direction }), null, String(direction));
     }
     assert.equal(parsePageMessage({ ...env, type: 'swipe', direction: 'next' }), null);
+  });
+});
+
+// Phase 4 library and canvas AD-H1, AD-H3, AD-H4, J.1: the element target beside a probe, inspect and its
+// report, and the style preview. Advisory messages: each validates here, bounded, in its own direction only.
+describe('Phase 4: element target, inspect, preview-style', () => {
+  const target = { steps: [{ tag: 'main', nth: 0, of: 1, children: 2 }, { tag: 'h1', nth: 2, of: 3, children: 5 }], id: null, className: 'hero big', textHead: 'Simple pricing' };
+  const report = {
+    target,
+    computed: [['color', 'rgb(0, 0, 0)'], ['--brand', '#123']],
+    rules: [{ selectorText: '.hero h1', declarations: 'color: black;', src: 'assets/site.css', matches: 3 }],
+    ownStyle: 'margin: 0',
+    layout: { parentDisplay: 'flex', position: 'static' },
+    media: null,
+  };
+
+  test('edit-probe-result carries a target only beside a probe', () => {
+    assert.notEqual(parseFrameMessage({ ...env, type: 'edit-probe-result', x: 1, y: 1, probe, target }), null);
+    assert.equal(parseFrameMessage({ ...env, type: 'edit-probe-result', x: 1, y: 1, probe: null, target }), null);
+    for (const bad of [
+      { ...target, steps: Array.from({ length: 65 }, () => ({ tag: 'div', nth: 0, of: 1, children: 1 })) },
+      { ...target, steps: [{ tag: 'div', nth: -1, of: 1, children: 1 }] },
+      { ...target, steps: [{ tag: '', nth: 0 }] },
+      // QA C5a #1: each step carries its parent's counts, and they agree with each other.
+      { ...target, steps: [{ tag: 'div', nth: 0 }] },
+      { ...target, steps: [{ tag: 'div', nth: 0, of: 0, children: 1 }] },
+      { ...target, steps: [{ tag: 'div', nth: 1, of: 1, children: 1 }] },
+      { ...target, steps: [{ tag: 'div', nth: 0, of: 2, children: 1 }] },
+      { ...target, steps: [{ tag: 'div', nth: 0, of: 1, children: 5001 }] },
+      { ...target, steps: [{ tag: 'div', nth: 0, of: 1.5, children: 2 }] },
+      { ...target, id: '' },
+      { ...target, className: 'x'.repeat(201) },
+      { ...target, textHead: 'x'.repeat(81) },
+      { ...target, textHead: undefined },
+    ]) {
+      assert.equal(parseFrameMessage({ ...env, type: 'edit-probe-result', x: 1, y: 1, probe, target: bad }), null, JSON.stringify(bad).slice(0, 80));
+    }
+  });
+
+  test('inspect goes page to frame; inspect-result frame to page, with a report or null', () => {
+    assert.notEqual(parsePageMessage({ ...env, type: 'inspect', x: 5, y: 6 }), null);
+    assert.equal(parseFrameMessage({ ...env, type: 'inspect', x: 5, y: 6 }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'inspect-result', x: 5, y: 6, report }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'inspect-result', x: 5, y: 6, report: null }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'inspect-result', x: 5, y: 6, report: { ...report, media: { tag: 'img', source: 'file', width: 640, height: 480 } } }), null);
+    assert.equal(parsePageMessage({ ...env, type: 'inspect-result', x: 5, y: 6, report: null }), null);
+  });
+
+  test('a report out of shape or over a cap is dropped whole', () => {
+    for (const bad of [
+      { ...report, computed: [['Not A Prop', 'x']] },
+      { ...report, computed: [['color']] },
+      { ...report, computed: Array.from({ length: 65 }, () => ['color', 'red']) },
+      { ...report, rules: Array.from({ length: 51 }, () => report.rules[0]) },
+      { ...report, rules: [{ ...report.rules[0], matches: 1000 }] },
+      { ...report, rules: [{ ...report.rules[0], src: '' }] },
+      { ...report, ownStyle: 'x'.repeat(4001) },
+      { ...report, layout: { parentDisplay: 'x'.repeat(41), position: 'static' } },
+      { ...report, media: { tag: 'canvas', source: 'file', width: 1, height: 1 } },
+      { ...report, media: { tag: 'img', source: 'ftp', width: 1, height: 1 } },
+    ]) {
+      assert.equal(parseFrameMessage({ ...env, type: 'inspect-result', x: 0, y: 0, report: bad }), null, JSON.stringify(bad).slice(0, 120));
+    }
+  });
+
+  test('inspect-result over the whole-message byte cap is dropped even when every field is within its own cap', () => {
+    // 50 rules of 2,000 characters each pass the field caps and add up to about 100 KB, over 64 KiB.
+    const rules = Array.from({ length: 50 }, () => ({ selectorText: 'h1', declarations: 'x'.repeat(2_000), src: null, matches: 1 }));
+    assert.equal(parseFrameMessage({ ...env, type: 'inspect-result', x: 0, y: 0, report: { ...report, rules } }), null);
+    assert.notEqual(parseFrameMessage({ ...env, type: 'inspect-result', x: 0, y: 0, report: { ...report, rules: rules.slice(0, 20) } }), null);
+  });
+
+  test('preview-style sets plain declarations or clears; never both, never CSS text', () => {
+    assert.notEqual(parsePageMessage({ ...env, type: 'preview-style', decls: [{ prop: 'color', value: 'red' }, { prop: '--gap', value: '12px' }] }), null);
+    assert.notEqual(parsePageMessage({ ...env, type: 'preview-style', clear: true }), null);
+    assert.equal(parseFrameMessage({ ...env, type: 'preview-style', clear: true }), null);
+    for (const bad of [
+      { clear: true, decls: [] },
+      { clear: false },
+      {},
+      { decls: Array.from({ length: 51 }, () => ({ prop: 'color', value: 'red' })) },
+      { decls: [{ prop: 'color; background', value: 'red' }] },
+      { decls: [{ prop: 'Color', value: 'red' }] },
+      { decls: [{ prop: 'color', value: 'red\n}' }] },
+      { decls: [{ prop: 'color', value: 'red\u0085' }] },
+      { decls: [{ prop: 'color', value: 'x'.repeat(2_001) }] },
+    ]) {
+      assert.equal(parsePageMessage({ ...env, type: 'preview-style', ...bad }), null, JSON.stringify(bad).slice(0, 80));
+    }
+  });
+});
+
+describe('Phase 4 Data: open-part (DATA AD-D18, §9; typed in T0-D)', () => {
+  test('a part link is frame to page only, and carries a slug#part ref and nothing else of use', () => {
+    assert.deepEqual(parseFrameMessage({ ...env, type: 'open-part', ref: 'sales#revenue' }), { ...env, type: 'open-part', ref: 'sales#revenue' });
+    assert.equal(parsePageMessage({ ...env, type: 'open-part', ref: 'sales#revenue' }), null, 'never page to frame');
+  });
+
+  test('a ref that is not a slug#part is dropped, and so is a broken envelope', () => {
+    for (const ref of [undefined, null, 3, '', 'sales', '#revenue', 'sales#', 'Sales#revenue', 'sales#Revenue', '../etc#revenue', 'sales/x#revenue', 'sales#revenue#x', 'sales#rev enue', `sales#${'a'.repeat(49)}`, `${'a'.repeat(64)}#revenue`]) {
+      assert.equal(parseFrameMessage({ ...env, type: 'open-part', ref }), null, String(ref));
+    }
+    assert.equal(parseFrameMessage({ ...env, type: 'open-part', ref: 'sales#revenue', nonce: '' }), null);
+    assert.equal(parseFrameMessage({ ...env, dc: 2, type: 'open-part', ref: 'sales#revenue' }), null);
   });
 });

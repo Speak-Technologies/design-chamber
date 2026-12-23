@@ -1,12 +1,18 @@
 # Feature Specification: Phase 4, Data (dashboards with live sources)
 
+> **Scope change, 2026-12-21.** Live data (web and agent sources, the `sessionControl` permission, certified queries,
+> the approval sheet, Refresh and held rows) and data depth (D2, D3 and D10: filters, formulas, saved rows, hand edits
+> and XLSX import) are no longer Phase 4: they move to Phase 5. Phase 4 ships Data with file sources (D1) and ways out
+> (D6 to D8), with no new outbound network and no extension re-approval. The live-source and data-depth designs below
+> are unchanged and are Phase 5's input.
+
 Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`, written while Phase 3 is being
 built. Roadmap item **V4 Data** (review page `/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4
 block). Input: the owner's research notes `documentation/specs/phase-4-claude-native-notes.md` §1, and three Claude
 Help Center pages fetched on 2026-12-19 (listed under "Parity and beyond"). The library, the "Make something new"
 row and the other Phase 4 types are specified elsewhere (`documentation/specs/phase-4-library-and-canvas.md`,
 `documentation/specs/phase-4-whiteboard.md`); this file covers Data only and refers to them where they meet. Live
-sharing and collaboration are Phase 5 and out of scope here. The technical design comes next (architect).
+sharing and collaboration are Phase 5.5 and out of scope here. The technical design comes next (architect).
 
 Anything marked **(pending owner answer)** is tied to "Questions for the owner" below. Work can start on the
 recommended default except where a slice says it waits for an answer.
@@ -256,6 +262,8 @@ formula. `design_check` reports a number written into text as a finding ("The su
 gives it").
 
 ### Calculated values with visible formulas
+> Moved to Phase 5 by the owner (D2, with filters).
+
 - Supported: sum, count, count distinct, average, median, min, max, difference, ratio, share of total, percent
   change, running total, rank, group by, filter conditions, date buckets (day, week, month, quarter, year).
 - Each calculated value has a plain-words line ("Share of paid signups = paid signups ÷ all signups") and the
@@ -293,6 +301,8 @@ For each dataset:
 Order: failed and held-back first, then stale, then the rest by name.
 
 ### Filters and their rules
+> Moved to Phase 5 by the owner (D2).
+
 - Kinds: dropdown and multi-select (values from a column), date range (with presets: last 7, 30, 90 days, this
   month, this quarter, this year, custom), search box, and click-to-filter (click a bar, a donut slice or a table
   row to filter the page by that value; click again or **Clear** to undo).
@@ -310,13 +320,15 @@ Order: failed and held-back first, then stale, then the rest by name.
 - The active filters show as chips under the header ("Region: EU ×"), so a screenshot or export says what it shows.
 
 ### Saved rows
+> Moved to Phase 5 by the owner (D3).
+
 - A table part can be an **editable table** backed by a saved rows dataset: the user adds a row, edits a cell, ticks
   a box, deletes a row (Undo). Column types and allowed values come from the agent's definition (a target must be a
   number, a status one of a list).
 - Saved rows are kept in the data page's folder, versioned with it, readable by the agent, and can feed charts and
   formulas like any dataset.
 - At most 5,000 saved rows and 1 MB per data page (product bound, matching the saved page data cap).
-- Per-person private rows and shared rows are Phase 5 (one user locally).
+- Per-person private rows and shared rows are Phase 5.5 (one user locally).
 - The agent may add or change saved rows only when the user asks; its rules say so. The next message Design Chamber
   sends to the linked chat lists saved rows the user changed since the last one, the same way hand edits are listed.
 
@@ -334,7 +346,7 @@ Order: failed and held-back first, then stale, then the rest by name.
 - **Story**: the agent's story steps, one per screen height: a short text and one or two parts, filters fixed to that
   step's values. Scroll, arrow keys or Page Down move step by step; a step counter ("3 of 6"). Respects reduced
   motion (steps simply stack, no animation). If the agent wrote no story, the Story switch is off with "No story yet.
-  Ask the agent to write one." and **Ask the agent**.
+  Ask the agent to write one." and **Ask the agent**. Note: fixed step filters are Phase 5.
 - A header switch **Dashboard | Story** on every surface (1 click).
 - Present mode (Phase 3) on a data page presents the story steps, with the same keys; with no story it presents the
   dashboard by rows. (Depends on Phase 3 P3-3.)
@@ -383,6 +395,8 @@ Order: failed and held-back first, then stale, then the rest by name.
 - **Download data (CSV)** per dataset (Sources panel) and per part (the rows behind it after filters). Cells starting
   with `=`, `+`, `-` or `@` are written so that a spreadsheet does not run them as formulas.
 - Every export that contains rows says so in its notice: "This file contains your data."
+- Note: filter chips in PNG and PDF, the snapshot's working filters and Download data after filters are Phase 5 (with
+  filters, 6c).
 - All computer only; hidden on a phone (existing rule).
 
 ---
@@ -411,6 +425,8 @@ Order: failed and held-back first, then stale, then the rest by name.
   sales.csv. Ask the agent to use it" with **Ask the agent**.
 
 ### Importing files
+> XLSX import (D10) moved to Phase 5 by the owner.
+
 - **Accepted**: `.csv`, `.tsv`, `.json` (an array of objects, an array of arrays with a header row, or an object
   holding one such array, the agent or the import preview picks which), `.txt` when it is delimited. `.xlsx`
   pending owner answer (question 5). Anything else is refused by name: `.xls`, `.numbers`, `.ods` get "Save it as
@@ -514,7 +530,7 @@ Order: failed and held-back first, then stale, then the rest by name.
 |---|---|---|---|
 | D1 | Data includes live sources, not only dropped files. (Owner) | "the same, plus live sources" | 2026-12-19 |
 | D2 | The architect may recommend an MIT-licensed chart library if it saves months. (Owner) | Owner note | 2026-12-19 |
-| D3 | Phase 3 ships first; Data is built in slices after it. Local only. Sharing, live collaboration, per-person private rows and shared connections are Phase 5. (Owner) | Owner note | 2026-12-19 |
+| D3 | Phase 3 ships first; Data is built in slices after it. Local only. Sharing, live collaboration, per-person private rows and shared connections are Phase 5.5. (Owner) | Owner note | 2026-12-19 |
 | D4 | Every number on a data page is drawn by Design Chamber from a dataset or a formula; the agent never hand-types numbers into the page. | Tracing, filters and checks need it; follows the roadmap's "Design Chamber's own JSON, drawn by Design Chamber" direction. | 2026-12-19 (proposed) |
 | D5 | Design Chamber never stores, asks for or sees credentials, never connects to a database or MCP server itself, and never runs agent-written code. | Smallest attack surface; the agent's connector already holds the user's access under OpenCode permissions. | 2026-12-19 (proposed, confirmed by question 1) |
 | D6 | Only a user gesture starts a query or fetch; nothing runs on a timer inside Design Chamber. | The owner's brief: queries touch the user's real systems. Parity: Claude has no timer either. | 2026-12-19 (proposed, detail in question 2) |
@@ -666,11 +682,11 @@ Sources:
 | Dashboard page of charts, numbers and tables on a data layer [N]; "each chart shows its query and when it was last refreshed" [H1] | Same; every part shows its age; the query is one click away | Parity |
 | Live queries on connectors, run with the viewer's access [N][H1][H3] | Through the agent with the user's own connectors; Web address for public data | Parity, adapted to local |
 | Refresh when opened and due; "doesn't refresh on a schedule" [H1] | Web addresses on open if the user opts in; agent sources on a click; schedules via an OpenChamber scheduled task the agent sets up | Parity for web; deliberately stricter for agent sources (model cost, D6) |
-| Shared connectors and live sharing, "only the exact approved calls run" [N][H1] | Exact approval per query (D7); sharing is Phase 5 | Parity on approval; sharing out of scope |
+| Shared connectors and live sharing, "only the exact approved calls run" [N][H1] | Exact approval per query (D7); sharing is Phase 5.5 | Parity on approval; sharing out of scope |
 | Certified queries; editing drops the badge; connector-certified marks [N][H1] | Certified in <project> from the repo; Approved by you; connector marks as text only | Parity, adapted |
 | Attached files CSV, TSV, JSON, text [N]; uploads up to 20 MB per file [H2] | Same plus a preview with types, encodings and delimiters; 50 MB per file; XLSX pending | Beyond (preview, bigger files) |
 | Files made by code, code kept with the file to check and rerun [N] **unverified** | Script sources: the script shown word for word, rerun through the agent | Parity |
-| Saved rows, private and shared [N]; artifact storage personal and shared [H2] | Saved rows, versioned; private vs shared is Phase 5 | Parity for one user |
+| Saved rows, private and shared [N]; artifact storage personal and shared [H2] | Saved rows, versioned; private vs shared is Phase 5.5 | Parity for one user |
 | Calculated values with visible formulas [N] **unverified** | Same, in plain words and as written | Parity |
 | Sources panel: datasets, freshness, query, link, filter rules [N]; data sidebar [H1] | Same plus status, preview rows, history | Beyond (history, held-back rows) |
 | Click a number to see dataset and column [N][H1] | Trace card with rows used, filters, formula, age, Show rows | Beyond (rows used, Show rows) |
@@ -685,7 +701,7 @@ Sources:
 | Comments, drafts and remix versions [N]; version history with read-only preview and Restore [H1] | Pins on parts and data points, Send comments, versions with Undo | Beyond (pins on a data point) |
 | Edit titles, captions and charts directly [H1] | Edit text, Show as, Hide, Move up and down | Parity plus reorder |
 | No drag-and-drop builder [N] | Same; Move up and down only | Parity |
-| People outside the org see no live data [N] | n/a until Phase 5 | n/a |
+| People outside the org see no live data [N] | n/a until Phase 5.5 | n/a |
 | "Ask Claude from inside an artifact" is not available on Data [H2] | Ask the agent on any part, through the ask bar | Beyond |
 | Live artifacts warn: "Only open shared artifacts from people you trust" [H3] | Local only; untrusted values shown as text; approval before any run | Parity in spirit |
 
@@ -758,7 +774,7 @@ Files and limits
 - [ ] CSV download guards formula-leading cells.
 
 Ways out and embedding
-- [ ] PNG and PDF exports of a data page show filter chips and ages; single-file HTML says "Snapshot from <date>".
+- [ ] PNG and PDF exports of a data page show ages (filter chips are Phase 5); single-file HTML says "Snapshot from <date>".
 - [ ] Copy part link, used in a design screen, shows that part live with its age; the design cannot read its rows
   (test: a design script finds no data beyond what is drawn) and cannot start a refresh.
 - [ ] Every export containing rows says "This file contains your data."; all exports and downloads are hidden on a
@@ -793,13 +809,15 @@ Each slice is releasable on its own. Data waits for Phase 3 to ship.
 | D9 | Certified in <project> | D5; Open Question answer | S |
 | D10 | XLSX import | D1; owner answer 5 | S |
 
+(D4, D5, D9 and data depth 6c (D2, D3 and D10) moved to Phase 5 on 2026-12-21; Phase 4 builds D1 and D6 to D8.)
+
 Order: D1, then D2 and D3 and D6 and D8 in parallel, then D4, then D5 and D7, then D9 and D10. D4 and D5 are the
 risk-surface slices: they get the strongest-model review (protocol §3) and a threat model in the technical design.
 
 ## Out of Scope
 - Design Chamber holding credentials or connecting to databases, MCP servers or company APIs itself.
 - A refresh timer inside Design Chamber (schedules go through OpenChamber scheduled tasks the agent sets up).
-- Sharing, shared connections, live sharing, per-person private rows, viewer roles (Phase 5).
+- Sharing, shared connections, live sharing, per-person private rows, viewer roles (Phase 5.5).
 - Visual short videos and letters (Claude Data formats); a written summary is a text part.
 - A drag-and-drop dashboard builder; free layout.
 - Maps, funnels, heat maps and box plots in v1 (unless the chosen library gives them for free).
@@ -828,7 +846,7 @@ Live-source questions first: these decide what touches your real systems.
    change asks again; rows the agent returns from a query you did not approve are held back (old rows stay) until
    you review them; the approval sheet warns that Design Chamber can't check a query only reads and flags write
    words like DELETE.
-5. **XLSX files: import them?** Recommendation: yes, values only (no formulas run, no macros, no external links),
+5. **XLSX files: import them?** Moved to Phase 5 by the owner (D10). Recommendation: yes, values only (no formulas run, no macros, no external links),
    one sheet per dataset with a sheet picker, same 50 MB cap; if the architect finds no safe MIT-licensed reader, the
    fallback is the sentence "Save it as CSV first, then add it."
 

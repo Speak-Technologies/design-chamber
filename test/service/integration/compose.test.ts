@@ -100,14 +100,32 @@ const useFakeHost = async (t: TestContext): Promise<{ env: Record<string, string
   const marks: MarkCall[] = [];
   const bodyOf = async (request: IncomingMessage): Promise<string> => {
     let text = '';
-    for await (const chunk of request) text += String(chunk);
+    try {
+      for await (const chunk of request) text += String(chunk);
+    } catch {
+      // The caller hung up mid-body (a dispose or an abort under load): treat what arrived as the body.
+    }
     return text;
+  };
+  // A request that arrives with no body, a cut-off body or a non-JSON body (a probe, an aborted
+  // call) is answered 200 with no mark; nothing here throws, so no request is left hanging.
+  const callOf = (text: string): { method?: unknown; input?: unknown } => {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      return typeof parsed === 'object' && parsed !== null ? parsed : {};
+    } catch {
+      return {};
+    }
   };
   const server = createServer((request, response) => {
     void bodyOf(request).then((text) => {
-      const call = JSON.parse(text) as { method: string; input: MarkCall };
-      if (call.method === 'marks.set' && request.headers.authorization === `Bearer ${SERVICE_TOKEN}`) marks.push(call.input);
+      const call = callOf(text);
+      if (call.method === 'marks.set' && request.headers.authorization === `Bearer ${SERVICE_TOKEN}`) marks.push(call.input as MarkCall);
+      if (response.writableEnded || response.destroyed) return;
       response.writeHead(200, { 'content-type': 'application/json' }).end('{"result":{}}');
+    }).catch(() => {
+      if (!response.headersSent && !response.destroyed) response.writeHead(500).end();
+      else response.destroy();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -115,6 +133,22 @@ const useFakeHost = async (t: TestContext): Promise<{ env: Record<string, string
   const { port } = server.address() as AddressInfo;
   return { env: { OPENCHAMBER_HOST_CALLBACK_URL: `http://127.0.0.1:${port}`, OPENCHAMBER_SERVICE_TOKEN: SERVICE_TOKEN }, marks };
 };
+
+test('the fake host answers a request with no body, a cut-off body or junk with 200 and records no mark', async (t) => {
+  const host = await useFakeHost(t);
+  const url = host.env.OPENCHAMBER_HOST_CALLBACK_URL ?? '';
+  const headers = { authorization: `Bearer ${SERVICE_TOKEN}`, 'content-type': 'application/json' };
+  for (const body of [undefined, '', '{"method":"marks.se', 'not json', 'null', '[]']) {
+    const answer = await fetch(url, { method: 'POST', headers, ...(body === undefined ? {} : { body }) });
+    assert.equal(answer.status, 200, `status for body ${JSON.stringify(body)}`);
+  }
+  assert.deepEqual(host.marks, []);
+  const input = { target: { sessionId: 'ses_x' }, mark: null };
+  await fetch(url, { method: 'POST', headers: { ...headers, authorization: 'Bearer wrong' }, body: JSON.stringify({ method: 'marks.set', input }) });
+  assert.deepEqual(host.marks, [], 'a call without the service token is not recorded');
+  await fetch(url, { method: 'POST', headers, body: JSON.stringify({ method: 'marks.set', input }) });
+  assert.deepEqual(host.marks, [input], 'a call with the service token is recorded');
+});
 
 const until = async <T>(read: () => T | undefined, what: string, timeoutMs = 15_000): Promise<T> => {
   const deadline = Date.now() + timeoutMs;

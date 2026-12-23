@@ -1,0 +1,88 @@
+/* The built-in widgets' editor boxes (WP-W8). The widgets themselves are drawn on the canvas by the shared scene. */
+
+/* Where a box hangs from when no button opened it (a double-click or Enter on a widget): no size, never in the way. */
+.dc-wb-widget-anchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.dc-wb-widget-form {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dc-s2);
+}
+.dc-wb-widget-form .dc-wb-widget-input.oc-sdk-input {
+  width: 100%;
+  min-width: 0;
+}
+.dc-wb-widget-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-wb-widget-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-wb-widget-row > .dc-wb-widget-input {
+  flex: 1 1 auto;
+}
+/* The label is the checkbox's target. */
+.dc-wb-widget-tick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--dc-s5);
+  height: var(--dc-s6);
+  cursor: pointer;
+}
+.dc-wb-widget-tick > input {
+  width: var(--dc-s4);
+  height: var(--dc-s4);
+  margin: 0;
+  accent-color: var(--oc-primary);
+  cursor: pointer;
+}
+.dc-wb-widget-note {
+  margin: 0;
+  color: var(--oc-muted);
+}
+.dc-wb-widget-form > .oc-sdk-btn {
+  align-self: flex-start;
+}
+[data-dc-pointer='coarse'] .dc-wb-widget-form .dc-wb-widget-input.oc-sdk-input,
+[data-dc-pointer='coarse'] .dc-wb-widget-form > .oc-sdk-btn {
+  min-height: var(--dc-touch);
+}
+[data-dc-pointer='coarse'] .dc-wb-widget-tick,
+[data-dc-pointer='coarse'] .dc-wb-widget-row > .dc-iconbtn {
+  width: var(--dc-touch);
+  height: var(--dc-touch);
+}
+
+/* Present: a button over each drawn control, for the keyboard and screen readers. A finger or the mouse goes through to
+   the board, so a swipe that starts on a widget still turns the page. */
+.dc-wb-present-controls {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.dc-wb-present-control {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  pointer-events: none;
+}
+.dc-wb-present-control:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}

@@ -13,6 +13,10 @@ import { createExportService, type ExportService, type SystemExportFile } from '
 import { createRevealRegistry, createRevealService, type LaunchFn, type RevealService } from '../reveal.ts';
 import { TAILWIND_CONFIG } from '../systems/extract-rules.ts';
 import { ensureSystemStore } from '../systems/store.ts';
+import { ensureArtifactStore } from '../artifacts/store.ts';
+import { exportDataZip } from '../data/export-zip.ts';
+import { dataKeyFilePath } from '../data/key.ts';
+import { dataServiceOrNull } from '../data/service.ts';
 
 type ExportLane = { exports: ExportService; reveal: RevealService; issue: (absolutePath: string) => void };
 
@@ -36,7 +40,9 @@ const laneOf = (ctx: ServiceContext): ExportLane => {
     exports: createExportService({ store: ctx.store, settings: ctx.settings, log: ctx.log, issue: registry.issue }),
     reveal: (() => {
       const launch = launchers.get(ctx);
-      return createRevealService({ store: ctx.store, log: ctx.log, registry, systems: ensureSystemStore(ctx), ...(launch !== undefined ? { launch } : {}) });
+      // Phase 4 §A.5: an item of a new type, known or not, keeps Show in folder (the unknown card's ⋯ holds it).
+      const items = (): Promise<string[]> => ensureArtifactStore(ctx).itemDirs();
+      return createRevealService({ store: ctx.store, log: ctx.log, registry, systems: ensureSystemStore(ctx), items, ...(launch !== undefined ? { launch } : {}) });
     })(),
     issue: registry.issue,
   };
@@ -62,6 +68,19 @@ export function registerExportRoutes(router: Router, ctx: ServiceContext): void 
     const input = (body ?? {}) as Partial<ExportBody>;
     if (input.format !== 'zip' && input.format !== 'html') throw new ApiError('bad-request', 'The export format must be "zip" or "html".');
     if (input.screen !== undefined && typeof input.screen !== 'string') throw new ApiError('bad-request', 'That is not a screen id.');
+    // Phase 4 Data (AD-D19): a data page's ZIP is dispatched by its type; every other folder keeps the design path,
+    // which answers its own 404 or 409 (the classification here is only asked, never trusted to refuse).
+    if (input.format === 'zip') {
+      const item = await ensureArtifactStore(ctx)
+        .assertKnownType(params.slug)
+        .catch(() => null);
+      if (item !== null && item.as === 'artifact' && item.type === 'data') {
+        const data = dataServiceOrNull(ctx);
+        const written = await exportDataZip(ctx, { settings: ctx.settings, issue: lane.issue, keyFile: data?.keyFile ?? dataKeyFilePath(), ...(data === null ? {} : { kinds: data.kinds }) }, { slug: item.slug, dir: item.dir });
+        ctx.log.info('export.written', { slug: item.slug, format: 'zip', bytes: written.bytes });
+        return { ...written, format: 'zip' };
+      }
+    }
     return lane.exports.export(params.slug, { format: input.format, ...(typeof input.screen === 'string' ? { screen: input.screen } : {}) });
   });
 

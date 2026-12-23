@@ -130,6 +130,7 @@ const useInstall = async (t: TestContext) => {
     env: { PATH: '/usr/bin', HOME: home, OPENCODE_SERVER_PASSWORD: 'hunter2', ANTHROPIC_API_KEY: 'sk-x', XDG_CONFIG_HOME: tmp.at('xdg'), DC_SETTINGS_PATH: '/elsewhere' },
     homeDir: home,
     opencodeExecPath: opencode,
+    opencodeRunsOnNode: false,
     cliPath,
     readText: async (file, maxBytes) => {
       try {

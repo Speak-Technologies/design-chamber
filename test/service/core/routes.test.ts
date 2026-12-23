@@ -230,7 +230,7 @@ describe('designs CRUD over HTTP', () => {
     assert.equal(await readFile(path.join(created.path, 'index.html'), 'utf8'), '<!doctype html><h1>Hero</h1>');
 
     const renamed = await json<PatchDesignResponse>(await core.request('/designs/hero-page', { method: 'PATCH', body: { title: 'Hero v2' } }));
-    assert.equal(renamed.design.title, 'Hero v2');
+    assert.equal(renamed.design?.title, 'Hero v2');
 
     const deleted = await json<DeleteDesignResponse>(await core.request('/designs/hero-page', { method: 'DELETE' }));
     assert.match(path.basename(deleted.trashedTo), /^hero-page-\d{14}$/);
@@ -546,6 +546,10 @@ describe('uploads over HTTP', () => {
     const { uploadId } = await json<CreateUploadResponse>(await core.request('/uploads', { method: 'POST', body: { total: 100 } }));
     assert.equal((await core.request(`/uploads/${uploadId}/1`, { method: 'PUT', body: { data: 'x' } })).status, 409);
     assert.equal((await core.request(`/uploads/${uploadId}/x`, { method: 'PUT', body: { data: 'x' } })).status, 400);
+    // Only plain digits: `Number()` would read these as 0 and 1.
+    for (const index of ['0x0', '1e0', '0b0', '%200', '-0', '0.0']) {
+      assert.equal((await core.request(`/uploads/${uploadId}/${index}`, { method: 'PUT', body: { data: 'x' } })).status, 400, index);
+    }
     assert.equal((await core.request(`/uploads/${uploadId}/0`, { method: 'PUT', body: { data: 42 } })).status, 400);
     const huge = await core.request(`/uploads/${uploadId}/0`, { method: 'PUT', body: { data: 'x'.repeat(60_001) } });
     assert.equal(huge.status, 413);
@@ -591,6 +595,19 @@ describe('outbox over HTTP', () => {
     assert.deepEqual(taken.outbox, put.outbox);
     assert.deepEqual(await json<OutboxResponse>(await core.request('/outbox')), { outbox: null });
     assert.deepEqual(await json<OutboxResponse>(await core.request('/outbox', { method: 'DELETE' })), { outbox: null });
+  });
+
+  // KI-43: a board message names its system, so the rail marks the system's comments (not a design's) once it delivers them.
+  test('a delivery for a design system keeps the system id, and a made-up one is refused', async (t) => {
+    const core = await useServedCore(t);
+    const put = await json<OutboxResponse>(await core.request('/outbox', { method: 'PUT', body: { ...body, slug: 'harbor', system: 'harbor' } }));
+    assert.equal(put.outbox?.system, 'harbor');
+    const taken = await json<OutboxResponse>(await core.request('/outbox', { method: 'DELETE' }));
+    assert.equal(taken.outbox?.system, 'harbor');
+    assert.equal((await errorOf(await core.request('/outbox', { method: 'PUT', body: { ...body, system: '../x' } }))).error, 'bad-slug');
+    assert.equal((await core.request('/outbox', { method: 'PUT', body: { ...body, system: 4 } })).status, 400);
+    const plain = await json<OutboxResponse>(await core.request('/outbox', { method: 'PUT', body }));
+    assert.equal(Object.hasOwn(plain.outbox ?? {}, 'system'), false, 'a design delivery has no system');
   });
 
   test('validation: slug, text and ids', async (t) => {

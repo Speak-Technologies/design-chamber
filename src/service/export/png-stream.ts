@@ -5,7 +5,8 @@
 //
 // The output is always 8-bit RGB (colour type 2) with any alpha composited on white, which makes its
 // joined IDAT payload a valid PDF image stream as well (`/Predictor 15 /Colors 3`): `readEncodedRows`
-// hands that payload to the PDF writer straight from the file (contracts.ts `EncodedRows`).
+// hands that payload to the PDF writer straight from the file (contracts.ts `EncodedRows`). Only a picture asked for
+// with no background (a whiteboard's PNG, `alpha`) is written as RGBA (colour type 6), and never goes into a PDF.
 //
 // Every size is checked before anything is written; the writer counts the bytes it writes and stops
 // at `maxBytes`, so a picture that compresses badly cannot pass the export's file cap.
@@ -70,12 +71,12 @@ const chunkCrc = (type: string, data: Uint8Array): Buffer => {
 /** One complete chunk (length, type, data, CRC). */
 export const pngChunk = (type: string, data: Buffer): Buffer => Buffer.concat([chunkHeader(type, data.length), data, chunkCrc(type, data)]);
 
-const ihdr = (width: number, height: number): Buffer => {
+const ihdr = (width: number, height: number, alpha: boolean): Buffer => {
   const data = Buffer.alloc(13);
   data.writeUInt32BE(width, 0);
   data.writeUInt32BE(height, 4);
   data[8] = 8; // bit depth
-  data[9] = 2; // colour type: RGB
+  data[9] = alpha ? 6 : 2; // colour type: RGBA or RGB
   data[10] = 0; // deflate
   data[11] = 0; // adaptive filtering
   data[12] = 0; // no interlace
@@ -114,6 +115,22 @@ export const filterRow = (row: Uint8Array, channels: 3 | 4, width: number): Buff
   return out;
 };
 
+/** One row as RGBA, filtered with Sub, its transparency kept (RGB rows are opaque). */
+export const filterRowAlpha = (row: Uint8Array, channels: 3 | 4, width: number): Buffer => {
+  if (row.length < width * channels) throw new PngStreamError(`A row is ${row.length} bytes, expected ${width * channels}.`);
+  const out = Buffer.alloc(1 + width * 4);
+  out[0] = FILTER_SUB;
+  for (let x = 0; x < width; x += 1) {
+    const at = x * channels;
+    for (let c = 0; c < 4; c += 1) {
+      const value = c < channels ? (row[at + c] ?? 0) : 255;
+      const left = x === 0 ? 0 : c < channels ? (row[at - channels + c] ?? 0) : 255;
+      out[1 + x * 4 + c] = (value - left) & 0xff;
+    }
+  }
+  return out;
+};
+
 export type PngWriter = {
   readonly width: number;
   readonly height: number;
@@ -130,11 +147,13 @@ export type PngWriter = {
 
 /**
  * A PNG written into `handle` from position 0. Sizes are checked here (`PictureTooLarge` 'pixels');
- * bytes past `maxBytes` (default `EXPORT_FILE_BYTES_MAX`) throw `PictureTooLarge` 'bytes'.
+ * bytes past `maxBytes` (default `EXPORT_FILE_BYTES_MAX`) throw `PictureTooLarge` 'bytes'. `alpha` keeps transparency.
  */
-export const createPngWriter = async (handle: FileHandle, width: number, height: number, options: { maxBytes?: number } = {}): Promise<PngWriter> => {
+export const createPngWriter = async (handle: FileHandle, width: number, height: number, options: { maxBytes?: number; alpha?: boolean } = {}): Promise<PngWriter> => {
   if (!pictureFits(width, height)) throw new PictureTooLarge('pixels');
   const maxBytes = options.maxBytes ?? EXPORT_FILE_BYTES_MAX;
+  const alpha = options.alpha === true;
+  const filter = alpha ? filterRowAlpha : filterRow;
   let written = 0;
   let rows = 0;
   let finished = false;
@@ -170,7 +189,7 @@ export const createPngWriter = async (handle: FileHandle, width: number, height:
     await write(Buffer.concat([chunkHeader('IDAT', data.length), data, chunkCrc('IDAT', data)]));
   };
 
-  await write(Buffer.concat([SIGNATURE, pngChunk('IHDR', ihdr(width, height))]));
+  await write(Buffer.concat([SIGNATURE, pngChunk('IHDR', ihdr(width, height, alpha))]));
 
   return {
     width,
@@ -182,7 +201,7 @@ export const createPngWriter = async (handle: FileHandle, width: number, height:
       if (rows + batch.length > height) throw new PngStreamError(`The picture is ${height} rows tall; ${rows + batch.length} were written.`);
       for (const row of batch) {
         if (failure !== null) throw failure;
-        if (!deflater.write(filterRow(row, channels, width))) await once(deflater, 'drain');
+        if (!deflater.write(filter(row, channels, width))) await once(deflater, 'drain');
         rows += 1;
         if (pendingBytes >= IDAT_CHUNK_BYTES) await flushIdat();
       }

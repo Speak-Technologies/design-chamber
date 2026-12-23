@@ -6,13 +6,13 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import type { FSWatcher } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { test, type TestContext } from 'node:test';
 
 import { createChangeHub } from '../../../src/service/changes.ts';
 import type { Logger, SelfWrites, SettingsStore } from '../../../src/service/context.ts';
 import { createSelfWrites } from '../../../src/service/self-writes.ts';
-import { startWatcher, type Watcher } from '../../../src/service/watch.ts';
+import { startWatcher, type Watcher, type WatcherOptions } from '../../../src/service/watch.ts';
 import type { ChangeEvent } from '../../../src/shared/types.ts';
 import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 
@@ -37,9 +37,11 @@ type Rig = {
  * A watcher whose fs.watch only reports what the test fires (so a doubled event and a late poll
  * are deterministic) and whose poll timer never runs on its own (`pollNow` drives it).
  */
-const setup = async (t: TestContext): Promise<Rig> => {
+const setup = async (t: TestContext, settle?: (rig: () => Rig) => WatcherOptions['settle'], tellsHistory = false): Promise<Rig> => {
   const tmp = await useTmpRoot(t);
   await tmp.writeDesign('art', { 'index.html': '<h1>one</h1>', 'design.json': '{"version":1,"kind":"page","title":"A"}\n', 'DESIGN.md': '# notes' });
+  // A whole millisecond, so a test can set the time back exactly.
+  await utimes(tmp.at('art/index.html'), new Date(), new Date());
   const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
   const hub = createChangeHub(randomUUID());
   const events: ChangeEvent[] = [];
@@ -61,10 +63,10 @@ const setup = async (t: TestContext): Promise<Rig> => {
     return fake as unknown as FSWatcher;
   }) as unknown as typeof import('node:fs').watch;
   const selfWrites = createSelfWrites();
-  const watcher = startWatcher({ settings, hub, log, debounceMs: DEBOUNCE_MS, pollMs: 600_000, watchImpl, selfWrites });
+  const watcher = startWatcher({ settings, hub, log, debounceMs: DEBOUNCE_MS, pollMs: 600_000, watchImpl, selfWrites, settle: settle?.(() => rig), tellsHistory });
   t.after(() => watcher.stop());
   await watcher.ready;
-  return {
+  const rig: Rig = {
     tmp,
     events,
     watcher,
@@ -79,6 +81,7 @@ const setup = async (t: TestContext): Promise<Rig> => {
       await writeFile(tmp.at(`art/${rel}`), text);
     },
   };
+  return rig;
 };
 
 const seqOf = (rig: Rig): number => rig.events.at(-1)?.seq ?? 0;
@@ -205,4 +208,79 @@ test('a new folder with an agent file in it still shows, the folder and that fil
   await rig.watcher.pollNow({ all: true });
   const events = await rig.settle(mark);
   assert.deepEqual(events.map((event) => [event.kind, event.files]), [['files', ['img/', 'img/agent.png']]]);
+});
+
+test('one agent save told twice, the second time while the guard puts the user’s change back, is one event', async (t) => {
+  const settled: string[] = [];
+  const rig = await setup(t, (own) => async () => {
+    settled.push('begin');
+    await sleep(DEBOUNCE_MS * 3);
+    await own().userWrite('index.html', 'the agent’s, with the user’s change back');
+    settled.push('end');
+  });
+  const mark = seqOf(rig);
+  await writeFile(rig.tmp.at('art/index.html'), 'the agent’s');
+  rig.fire('art/index.html');
+  await sleep(DEBOUNCE_MS * 1.5);
+  assert.deepEqual(settled, ['begin'], 'the first is still waiting');
+  rig.fire('art/index.html');
+  await sleep(DEBOUNCE_MS * 6);
+  assert.deepEqual((await rig.settle(mark)).map((event) => [event.kind, event.files]), [['files', ['index.html']]]);
+  assert.deepEqual(settled, ['begin', 'end']);
+});
+
+test('a second save of the agent’s while the first waits is told after it', async (t) => {
+  const rig = await setup(t, () => () => sleep(DEBOUNCE_MS * 3));
+  const mark = seqOf(rig);
+  await writeFile(rig.tmp.at('art/index.html'), 'first');
+  rig.fire('art/index.html');
+  await sleep(DEBOUNCE_MS * 1.5);
+  await writeFile(rig.tmp.at('art/index.html'), 'the second');
+  rig.fire('art/index.html');
+  await sleep(DEBOUNCE_MS * 8);
+  assert.equal((await rig.settle(mark)).length, 2);
+});
+
+test('macOS tells of files written before the watch began: no event, and the guard hears of no save', async (t) => {
+  const saves: string[][] = [];
+  const rig = await setup(t, () => async (_slug, files) => void saves.push([...files]), true);
+  const mark = seqOf(rig);
+  for (const name of ['index.html', 'design.json', 'DESIGN.md']) rig.fire(`art/${name}`);
+  assert.deepEqual(await rig.settle(mark), []);
+  assert.deepEqual(saves, []);
+});
+
+test('macOS: a save after the watch began is told, also one that leaves the size and the time as they were', async (t) => {
+  const rig = await setup(t, undefined, true);
+  const file = rig.tmp.at('art/index.html');
+  const was = await stat(file);
+  /** At or after the end of the millisecond the watch began in. */
+  const live = Date.now() + 1;
+  let mark = seqOf(rig);
+  await writeFile(file, '<h1>two</h1>');
+  // Linux stamps change times from a clock that runs a few ms behind Date.now(), so a write right after the start can
+  // read as one from before it. Setting the time back moves the change time: again until it is past the start.
+  do await utimes(file, was.atime, was.mtime);
+  while ((await stat(file)).ctimeMs < live);
+  assert.equal((await stat(file)).mtimeMs, was.mtimeMs, 'size and time are as the baseline has them');
+  rig.fire('art/index.html');
+  assert.deepEqual((await rig.settle(mark)).map((event) => event.files), [['index.html']]);
+  mark = seqOf(rig);
+  await writeFile(file, '<h1>one</h1>');
+  rig.fire('art/index.html');
+  assert.deepEqual((await rig.settle(mark)).map((event) => event.files), [['index.html']], 'the first words again');
+});
+
+test('a new folder is the user’s only while it holds the service’s own bytes: an agent’s write before the first look shows', async (t) => {
+  const rig = await setup(t);
+  const made = async (slug: string, board: string): Promise<(string | undefined)[]> => {
+    await mkdir(rig.tmp.at(slug), { recursive: true });
+    rig.selfWrites.record(slug, 'board.json', sha256('blank'), Buffer.byteLength('blank'));
+    await writeFile(rig.tmp.at(`${slug}/board.json`), board);
+    rig.fire(`${slug}/board.json`);
+    await sleep(DEBOUNCE_MS * 4);
+    return rig.events.filter((event) => event.slug === slug && event.kind === 'added').map((event) => event.origin);
+  };
+  assert.deepEqual(await made('mine', 'blank'), ['user']);
+  assert.deepEqual(await made('theirs', 'the agent’s board'), [undefined]);
 });

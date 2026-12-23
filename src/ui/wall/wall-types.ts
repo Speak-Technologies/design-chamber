@@ -36,6 +36,13 @@ export type WallOptions = {
   /** Screen px of the wall's bottom edge something covers: the rail's Tweaks sheet, which leaves the wall live above it. */
   coveredBottom?: () => number;
   initialCamera: Camera | null;
+  /**
+   * Walls (Phase 4 AD-C4): the id of the wall that is open, read on every layout. The wall is fed only that wall's screens
+   * (`model/walls-model.ts` `scopeDetail`); this names the wall the arrangement and the notes are placed on. Absent: the first.
+   */
+  openWall?: () => string | null;
+  /** Walls: every screen of the canvas and the open wall's, for the "+ Screen" board (the wall is fed only the open wall). Null/absent: what it was fed. */
+  screenCounts?: () => { all: number; open: number } | null;
   onScale: (scale: number) => void;
   onCameraSettled: (camera: Camera) => void;
   createComment: (body: CreateCommentBody) => Promise<void>;
@@ -44,6 +51,8 @@ export type WallOptions = {
   /** Play mode asked to open an external URL; the page confirms with the user. */
   onExternal: (url: string) => void;
   onNotice: (message: string) => void;
+  /** A click on an embedded data part in Play or Present (AD-D18): the frame's `ref` alone, checked again by the opener. */
+  onOpenPart?: (ref: string) => void;
   /** A file drag is over a design frame (the bridge's `drag-files`): the viewer raises its drop layer (Phase 3 AD-15). */
   onDragFiles?: () => void;
   /** Anchor resolution finished or a frame changed state: detached pins and remote references may have changed. */
@@ -122,6 +131,8 @@ export type Board = {
   root: HTMLElement;
   placeholder: HTMLElement;
   overlay: HTMLElement;
+  /** Where the board's pins go: a box of its size over the drawings on a wall, else `overlay`. */
+  pinHost: HTMLElement;
   hover: HTMLElement;
   hoverTag: HTMLElement;
   selected: HTMLElement;
@@ -130,7 +141,7 @@ export type Board = {
   labelStatus: HTMLElement;
   /** The ⋯ button of the screen menu: shown on a canvas row's first label in Edit mode (board-set decides). */
   menu: HTMLButtonElement;
-  /** "Keep this one" on a direction row's board (the full-screen page; the rail has it in the ⋯ menu). Hidden on every other board. */
+  /** "Keep this one" on a direction row's board with room for it (else the ⋯ menu has it). Hidden on every other board. */
   keep: BtnHandle;
   main: FrameSlot;
   compare: FrameSlot | null;
@@ -143,6 +154,8 @@ export type Board = {
   /** Count badges standing in for pins that would overlap at this zoom. */
   clusters: HTMLButtonElement[];
   live: boolean;
+  /** Present stage: kept loaded out of sight, beside the screen on show. Its frame runs in Edit until it comes back. */
+  away: boolean;
 };
 
 /**
@@ -151,7 +164,7 @@ export type Board = {
  * member), `member` one member's label; absent is a screen row's or a direction row's menu.
  */
 /** `viewport`: the size of the board whose ⋯ was pressed (a board's label); absent for a row's header. */
-export type ScreenMenuPress = { screenId: string; anchor: HTMLElement; part?: 'flow' | 'step' | 'row' | 'member'; viewport?: string };
+export type ScreenMenuPress = { screenId: string; anchor: HTMLElement; part?: 'flow' | 'step' | 'row' | 'member' | 'size'; viewport?: string };
 
 /** A screen dropped into a new place by dragging its label: the whole new order, ids as the design lists them. */
 export type ScreenMove = { id: string; order: string[] };
@@ -164,4 +177,11 @@ export type BoardLookup = {
 };
 
 /** The one open card (a composer or a comment thread) and the artboard it floats over. */
-export type Popover = { card: CardHandle; board: Board; commentId: string | null; draftKey: string };
+export type Popover = {
+  card: CardHandle;
+  board: Board;
+  commentId: string | null;
+  draftKey: string;
+  /** A composer: the selection it is for, and how to move the box it is drawn against. */
+  composer?: { key: string; move: (rect: Rect) => void };
+};

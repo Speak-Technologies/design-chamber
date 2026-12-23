@@ -50,6 +50,13 @@ export class FakeElement implements AnchorElement {
     return this.nodes.map((node) => (typeof node === 'string' ? node : node.textContent)).join('');
   }
 
+  readonly nodeType = 1;
+
+  /** Text and elements in order, as the DOM's `childNodes` gives them (text nodes as `{ nodeType: 3 }`). */
+  get childNodes(): ({ nodeType: number; textContent: string } | FakeElement)[] {
+    return this.nodes.map((node) => (typeof node === 'string' ? { nodeType: 3, textContent: node } : node));
+  }
+
   getAttribute(name: string): string | null {
     return this.attrs.get(name) ?? null;
   }

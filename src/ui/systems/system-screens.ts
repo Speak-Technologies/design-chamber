@@ -5,8 +5,8 @@
 // itself (`createWall`) is not reused: it is bound to a design's detail, comments and edits.
 //
 // The frames take no pointer input (the wall's `.dc-frame` rule): a drag anywhere pans, a plain wheel pans, Ctrl or Cmd
-// with the wheel zooms. In the rail the view starts as a list of screens; a row shows that one screen at its sizes.
-// Nothing here writes a file.
+// with the wheel zooms. A computer or tablet has this wall in the rail too, with Screen list over it to jump to one screen.
+// On a phone the view starts as that list and a row shows one screen at its sizes. Nothing here writes a file.
 
 import { mountSpinner } from '@openchamber/sdk/ui';
 
@@ -16,8 +16,10 @@ import type { SystemDetail } from '../../shared/types.ts';
 import { DEFAULT_CAMERA, ZOOM_STEP, fitBox, panBy, wheelZoom, zoomAt, type Camera } from '../../guest/camera.ts';
 import { append, h } from '../components/dom.ts';
 import { icon } from '../components/icons.ts';
+import { currentDevice } from '../components/device.ts';
 import { btn, iconBtn } from '../components/kit.ts';
 import { client, host } from '../guest.ts';
+import { hasFullTools } from '../model/surface-model.ts';
 import { wallKeyAction } from '../model/wall-input.ts';
 import { liveBoards } from '../model/wall-model.ts';
 import {
@@ -49,6 +51,12 @@ export type ScreensHandle = {
   setVersion: (versionId: string | null) => void;
   /** The view is on screen (`true`) or the board is (`false`, every frame is let go). */
   setActive: (active: boolean) => void;
+  /**
+   * Show one screen (a click on its card on the board): the rail opens its one-screen view, the page fits the wall to it. Waits for
+   * the view to be on screen and measured, so it may be asked for in the same breath as `setActive(true)`. An id the system
+   * doesn't have is ignored.
+   */
+  open: (screen: string) => void;
   focus: () => void;
   dispose: () => void;
 };
@@ -83,16 +91,24 @@ const FIT_PADDING_PAGE = 48;
 /** Screen px under which a placeholder drops its sentences. */
 const TINY_WIDTH = 150;
 const FIT_PADDING_RAIL = 12;
+/** A whole wall in the rail: the first row's label is as tall on screen at any zoom, so it needs this much above. */
+const FIT_PADDING_RAIL_WALL = 32;
 
 const structureOf = (detail: SystemDetail | null): string =>
   detail === null ? '' : JSON.stringify([detail.screens.map((screen) => [screen.id, screen.title, screen.kind, screen.viewports, screen.problem]), detail.viewports]);
 
 export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
   const { id, compact } = options;
+  /** A phone's rail shows one screen at a time, picked from a list. A computer or tablet has the page's wall there too. */
+  const fullTools = hasFullTools(currentDevice().form);
+  const oneAtATime = compact && !fullTools;
+  /** That rail keeps the list, over the wall, as the way to jump. */
+  const jumpList = compact && !oneAtATime;
+  let listOpen = false;
   let detail: SystemDetail | null = null;
   let structure = '';
   let wall: ScreenWall = { cells: [], bounds: null };
-  /** The line width the page's wall flows at (`bestWrap` for the stage's shape); the rail shows one screen, so 0. */
+  /** The line width the wall flows at (`bestWrap` for the stage's shape); a phone shows one screen, so 0. */
   let wrap = 0;
   let cells: Cell[] = [];
   let camera: Camera = { ...DEFAULT_CAMERA };
@@ -101,10 +117,12 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
   let version: string | null = null;
   let scheme = boardScheme(host.snapshot()?.theme.mode);
   let active = false;
-  /** The rail shows one screen at a time; `null` is its list. The page always shows every screen. */
+  /** A phone shows one screen at a time; `null` is its list. Elsewhere every screen is on the wall. */
   let picked: string | null = null;
   let syncTimer: ReturnType<typeof setTimeout> | null = null;
   let drag: { pointer: number; x: number; y: number } | null = null;
+  /** A screen the board asked to show, held until the view is on screen and measured (`open`). */
+  let wanted: string | null = null;
   let disposed = false;
 
   const count = h('span', { class: 'dc-sysscr-count dc-muted' });
@@ -120,7 +138,10 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     compact ? iconBtn({ icon: 'fit', label: 'Fit the screen (Shift+1)', size: 'sm', onClick: () => fit() }) : btn({ label: 'Fit', variant: 'ghost', size: 'xs', icon: 'fit', title: 'Fit every screen (Shift+1)', onClick: () => fit() }).el,
   );
   const back = btn({ label: 'All screens', variant: 'ghost', size: 'xs', icon: 'back', onClick: () => pick(null) });
-  const bar = h('div', { class: 'dc-sysscr-bar' }, back.el, count, zoomGroup);
+  const listButton = jumpList ? btn({ label: 'Screen list', variant: 'ghost', size: 'xs', icon: 'list', onClick: () => setList(!listOpen) }) : null;
+  listButton?.el.classList.add('dc-sysscr-listbtn');
+  listButton?.el.setAttribute('aria-expanded', 'false');
+  const bar = h('div', { class: 'dc-sysscr-bar' }, back.el, count, listButton?.el ?? null, zoomGroup);
 
   const world = h('div', { class: 'dc-wall-world' });
   const labels = h('div', { class: 'dc-wall-labels' });
@@ -137,13 +158,13 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     labels,
   );
   const list = h('ul', { class: 'dc-sysscr-list', role: 'list', 'aria-label': 'Screens' });
-  const listWrap = h('div', { class: 'dc-sysscr-listwrap' }, list, h('p', { class: 'dc-muted dc-sysscr-hint' }, SCREENS_RAIL_HINT));
+  const listWrap = h('div', { class: 'dc-sysscr-listwrap' }, list, jumpList ? null : h('p', { class: 'dc-muted dc-sysscr-hint' }, SCREENS_RAIL_HINT));
   const message = h('div', { class: 'dc-sysscr-message' });
   const el = h('div', { class: 'dc-sysscr', 'data-surface': compact ? 'panel' : 'page', 'data-state': 'loading', hidden: true }, bar, surface, listWrap, message);
 
   // ------------------------------------------------------------ camera
   const centre = (): { x: number; y: number } => ({ x: size.w / 2, y: size.h / 2 });
-  const shown = (): ScreenCell[] => cellsOf(wall, compact ? picked : null);
+  const shown = (): ScreenCell[] => cellsOf(wall, oneAtATime ? picked : null);
   const boundsOf = (arts: readonly ScreenCell[]): { x: number; y: number; width: number; height: number } | null => {
     if (arts.length === 0) return null;
     const left = Math.min(...arts.map((art) => art.rect.x));
@@ -152,10 +173,11 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     const bottom = Math.max(...arts.map((art) => art.rect.y + art.rect.h));
     return { x: left, y: top, width: right - left, height: bottom - top };
   };
+  const fitPadding = (): number => (oneAtATime ? FIT_PADDING_RAIL : compact ? FIT_PADDING_RAIL_WALL : FIT_PADDING_PAGE);
   const fitView = (): Camera => {
     const bounds = boundsOf(shown());
     if (bounds === null || size.w === 0 || size.h === 0) return { ...DEFAULT_CAMERA };
-    return fitBox(bounds, { width: size.w, height: size.h }, { padding: compact ? FIT_PADDING_RAIL : FIT_PADDING_PAGE });
+    return fitBox(bounds, { width: size.w, height: size.h }, { padding: fitPadding() });
   };
 
   const placeLabels = (): void => {
@@ -201,7 +223,7 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
 
   // ------------------------------------------------------------ layout
   const layoutOptions = { gap: WALL_GAP, rowGap: ROW_GAP, labelHeight: ARTBOARD_LABEL_HEIGHT };
-  const wrapFor = (): number => (compact || detail === null ? 0 : bestWrap(detail.screens, detail.viewports, layoutOptions, size));
+  const wrapFor = (): number => (oneAtATime || detail === null ? 0 : bestWrap(detail.screens, detail.viewports, layoutOptions, size));
   const layOut = (): void => {
     wall = detail === null ? { cells: [], bounds: null } : screenWall(detail.screens, detail.viewports, { ...layoutOptions, wrap });
   };
@@ -268,10 +290,11 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
 
   const sync = (): void => {
     syncTimer = null;
-    if (disposed || !active || size.w === 0) return;
-    const visible = new Set(cellsOf(wall, compact ? picked : null).map((art) => art.id));
+    // A rail or page nobody can see loads nothing new and keeps what it has, as a design's wall does. A phone is as it was.
+    if (disposed || !active || size.w === 0 || (fullTools && document.visibilityState === 'hidden')) return;
+    const visible = new Set(cellsOf(wall, oneAtATime ? picked : null).map((art) => art.id));
     const candidates = cells.filter((cell) => visible.has(cell.art.id) && cell.art.problem === null).map((cell) => ({ cell, id: cell.art.id, rect: cell.art.rect }));
-    const live = new Set(liveBoards(candidates, camera, size, compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX, FRAME_UNLOAD_MARGIN).map((entry) => entry.id));
+    const live = new Set(liveBoards(candidates, camera, size, oneAtATime ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX, FRAME_UNLOAD_MARGIN).map((entry) => entry.id));
     for (const cell of cells) {
       const next = live.has(cell.art.id);
       if (next === cell.live) continue;
@@ -287,6 +310,10 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     if (syncTimer !== null) clearTimeout(syncTimer);
     syncTimer = setTimeout(sync, SYNC_MS);
   }
+  const onSeen = (): void => {
+    if (document.visibilityState === 'visible') queueSync();
+  };
+  document.addEventListener('visibilitychange', onSeen);
 
   const dropCells = (): void => {
     for (const cell of cells) {
@@ -330,7 +357,7 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
           null,
           h(
             'button',
-            { type: 'button', class: 'dc-sysscr-row', 'data-screen': screen.id, 'aria-label': screenRowLabel(screen, detail.viewports), onClick: () => pick(screen.id) },
+            { type: 'button', class: 'dc-sysscr-row', 'data-screen': screen.id, 'aria-label': screenRowLabel(screen, detail.viewports), onClick: () => (jumpList ? jump(screen.id) : pick(screen.id)) },
             h('span', { class: 'dc-sysscr-row-name' }, screen.title),
             h('span', { class: 'dc-sysscr-row-meta dc-muted' }, screen.problem === null ? screenRowMeta(screen, detail.viewports) : screen.problem),
             screen.problem === null ? null : h('span', { class: 'dc-sysscr-row-flag' }, icon('warning', 14)),
@@ -344,7 +371,8 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     const screens = detail?.screens ?? [];
     const state = detail === null ? 'loading' : screens.length === 0 ? (detail.unreadable !== null ? 'unreadable' : 'empty') : 'ready';
     el.dataset.state = state;
-    const listing = compact && picked === null && state === 'ready';
+    if (state !== 'ready') setList(false);
+    const listing = oneAtATime && picked === null && state === 'ready';
     el.dataset.view = listing ? 'list' : 'wall';
     message.replaceChildren();
     if (state === 'loading') mountSpinner(message, { label: 'Loading the screens…' });
@@ -353,10 +381,12 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
       message.append(h('p', { class: 'dc-sys-board-message' }, SCREENS_EMPTY), btn({ label: 'Back to the board', variant: 'outline', size: 'sm', onClick: () => options.onBoard() }).el);
     }
     const pickedScreen = picked === null ? null : screens.find((screen) => screen.id === picked);
-    back.el.hidden = !compact || picked === null;
+    back.el.hidden = !oneAtATime || picked === null;
     count.textContent = pickedScreen ? pickedScreen.title : screens.length === 1 ? '1 screen' : `${screens.length} screens`;
     bar.hidden = state !== 'ready' || listing;
-    for (const cell of cells) cell.root.hidden = compact && cell.art.screen !== picked;
+    // The stage's switch already counts them, and the rail's bar is one line without it.
+    count.hidden = jumpList;
+    for (const cell of cells) cell.root.hidden = oneAtATime && cell.art.screen !== picked;
   };
 
   function pick(screen: string | null): void {
@@ -382,6 +412,43 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
       (rows.find((row) => row.dataset.screen === opened) ?? rows[0])?.focus();
     }
   }
+
+  function setList(open: boolean): void {
+    if (open === listOpen) return;
+    listOpen = open;
+    el.toggleAttribute('data-list-open', open);
+    listButton?.el.setAttribute('aria-expanded', String(open));
+    if (open) {
+      el.style.setProperty('--dc-sysscr-bar', `${bar.offsetHeight}px`);
+      list.querySelector<HTMLElement>('.dc-sysscr-row')?.focus();
+    }
+  }
+  el.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !listOpen) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setList(false);
+    listButton?.el.focus();
+  });
+
+  /** Fit the wall to one screen's boards. */
+  const jump = (screen: string): void => {
+    setList(false);
+    const bounds = boundsOf(cellsOf(wall, screen));
+    if (bounds === null || size.w === 0 || size.h === 0) return;
+    setCamera(fitBox(bounds, { width: size.w, height: size.h }, { padding: fitPadding() }), true);
+    surface.focus();
+  };
+
+  /** Show the screen the board asked for, once the view is measured: a phone's one-screen view, or the wall fitted to it. */
+  const showWanted = (): void => {
+    if (wanted === null || disposed) return;
+    const screen = wanted;
+    wanted = null;
+    if (!(detail?.screens.some((candidate) => candidate.id === screen) ?? false)) return;
+    if (oneAtATime) return pick(screen);
+    jump(screen);
+  };
 
   // ------------------------------------------------------------ input
   surface.addEventListener('pointerdown', (event) => {
@@ -424,7 +491,7 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
     else if (action.type === 'zoom-reset') setCamera(zoomAt(camera, 1, centre()), true);
     else if (action.type === 'fit') fit();
     else if (action.type === 'pan') setCamera(panBy(camera, action.dx, action.dy), true);
-    else if (action.type === 'escape' && compact && picked !== null) pick(null);
+    else if (action.type === 'escape' && oneAtATime && picked !== null) pick(null);
     else return;
     event.preventDefault();
   });
@@ -506,19 +573,33 @@ export const mountSystemScreens = (options: ScreensOptions): ScreensHandle => {
             camera = fitView();
           }
           apply();
+          showWanted();
         });
         return;
       }
+      setList(false);
       for (const cell of cells) {
         cell.live = false;
         cell.slot?.unload();
         paintPlaceholder(cell);
       }
     },
+    open: (screen) => {
+      wanted = screen;
+      // Already on screen: measure again and show it next frame. Not yet: `setActive(true)` shows it once it has measured.
+      if (active) {
+        requestAnimationFrame(() => {
+          if (disposed) return;
+          measure();
+          showWanted();
+        });
+      }
+    },
     focus: () => (el.dataset.view === 'list' ? list.querySelector<HTMLElement>('.dc-sysscr-row') : surface)?.focus(),
     dispose: () => {
       disposed = true;
       if (syncTimer !== null) clearTimeout(syncTimer);
+      document.removeEventListener('visibilitychange', onSeen);
       observer.disconnect();
       stopReady();
       dropCells();

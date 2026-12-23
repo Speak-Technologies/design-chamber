@@ -2,7 +2,7 @@
 
 Status: requirement spec (product-specialist, 2026-12-19), on branch `feat/phase-3`, written while Phase 3 is being
 built. It is built in slices after Phase 3 ships (owner decision, 2026-12-19). Inputs: the owner's research notes
-(`documentation/specs/phase-4-claude-native-notes.md`, section 2, "Whiteboards"; collaboration there is Phase 5), the
+(`documentation/specs/phase-4-claude-native-notes.md`, section 2, "Whiteboards"; collaboration there is Phase 5.5), the
 roadmap block V5 in the review page (`/home/sam/Documents/Designs/design-chamber-review/index.html`, Phase 4), the
 owner's screenshot of Claude's whiteboard described in the dispatch, and Claude's help page "Get started with Claude
 Whiteboards" (fetched 19 Dec 2026, see "Parity and beyond"). The library, the New menu and the type tiles are
@@ -29,7 +29,7 @@ comments, checks, thumbnails, the linked chat and the ask bar.
 | F2 | Pictures and video play in place on the board, with size limits. |
 | F3 | The architect may recommend an MIT-licensed library for the drawing engine if it saves months. |
 | F4 | Phase 3 ships first; the whiteboard is built in slices after it. |
-| F5 | Local only. Live sharing, live cursors, follow, roles and a shared timer are Phase 5. |
+| F5 | Local only. Live sharing, live cursors, follow, roles and a shared timer are Phase 5.5. |
 | F6 | Standing bar: as close to Claude's native artifacts as possible, then above and beyond. |
 
 ## What exists today (verified in code and docs)
@@ -110,8 +110,8 @@ user moved or wrote, and to add things without placing every pixel by hand.
 | W-D4 | **Section** is the one container concept. Claude's "frame #" in the shape menu makes a section with a fixed size preset (16:9, 4:3, A4, Letter, Phone). Present and export step through sections. | One term per concept; a frame and a section do the same job. | 2026-12-19 |
 | W-D5 | The board follows the OpenChamber theme for its chrome and background; content colours come from a fixed palette with a light and a dark rendering, so the same board reads right in both. Exports use the light rendering unless the user picks dark. | Native fidelity rule; repeatable exports. | 2026-12-19 |
 | W-D6 | Undo covers the user's own actions. The agent's changes are undone with the existing version restore plus Undo, offered right in the notice that announces them. | The undo stack must not mix two authors; Versions already restores. | 2026-12-19 |
-| W-D7 | Share, live cursors, follow, roles, the shared timer and `/` chat bubbles are Phase 5 (F5). The top bar's Share slot becomes **Export**. | Local only. | 2026-12-19 |
-| W-D8 | The "Me" sticker (a sticker of your own face, used for voting) waits for Phase 5; v1 has a sticker set plus initials dots. | Voting with yourself alone is of little use locally; a face photo is personal data. | 2026-12-19 |
+| W-D7 | Share, live cursors, follow, roles, the shared timer and `/` chat bubbles are Phase 5.5 (F5). The top bar's Share slot becomes **Export**. | Local only. | 2026-12-19 |
+| W-D8 | v1 has the sticker set only. The "Me" sticker (a sticker of your own face) waits for Phase 5.5. Voting dots are removed, not postponed (owner, 2026-12-21). | A face photo is personal data, and voting with yourself alone is of little use locally. | 2026-12-21 |
 | W-D9 | Board export and present are computer-only for files (hidden on a phone, Phase 3 rule D3); Present works on the phone. | Same rule as Phase 3. | 2026-12-19 |
 
 ---
@@ -219,16 +219,17 @@ colours or connectors.
 - Sections are the present and export units (W-D4).
 
 ### Connectors (arrows and lines)
-- Draw from any item's edge handles (four dots on hover) or with the Connector tool. A connector that ends on an item
-  attaches to it and follows when either end moves (notes). An end dropped on empty board stays free.
+- Draw with the Connector tool. Quick create from an item's edge handles (four dots on hover) is Phase 5. A connector
+  that ends on an item attaches to it and follows when either end moves (notes). An end dropped on empty board stays free.
 - Attach to the item's nearest side (the end slides as the item moves) or to a fixed point (the side's middle).
 - Routes: straight, curved, right-angle (notes). Right-angle routes go around items in the way where they can.
 - Ends: none, arrowhead, filled arrowhead, circle, diamond, bar, at either end (notes: arrowheads or circles).
 - Style: line colour (ink palette), weight, solid, dashed or dotted.
 - Label: double-click the line to add text; the label sits on the line and can be dragged along it.
-- **Connect to…** in an item's menu (notes): then click the target, or type to search a list of items by text (so it
-  works by keyboard). The new connector uses the last connector style.
-- Quick create (beyond): dragging from an edge handle into empty space and letting go offers "Add the same shape",
+- **Connect to…** in an item's toolbar (one selected item): then click or tap the target. There is no text box and no
+  list to search (owner, 2026-12-21). The keyboard walks the items in reading order (Tab or the arrows, Enter chooses) and a
+  screen reader hears each name. The new connector uses the last connector style. Built in PR 6b.
+- Quick create (Phase 5): dragging from an edge handle into empty space and letting go offers "Add the same shape",
   "Add a sticky", "Add a mind-map branch"; the new item is created and connected.
 - Connectors count toward the element cap (the help page counts arrows).
 
@@ -252,10 +253,10 @@ colours or connectors.
 ### Draw (brushes and eraser)
 - Brushes: **pen** (fine, even), **marker** (broad, flat), **crayon** (textured), **brush** (pressure-shaped) (notes),
   plus **highlighter** (see-through, drawn under other ink; beyond).
-- Three widths per brush plus a slider; colours from the ink palette plus the block palette for the highlighter.
-- Each stroke is an item you can select, move, recolour and delete. Strokes drawn within about a second of each other
-  join into one drawing you can move as one (Ctrl/Cmd+Shift+G separates them).
-- **Shape recognition** (beyond, off by default, a toggle in the Draw options): a rough rectangle, circle, triangle or
+- Three widths per brush (the pen width slider is Phase 5); colours from the ink palette plus the block palette for the highlighter.
+- Each stroke is an item you can select, move, recolour and delete. Strokes that join into one drawing you can move as one
+  (Ctrl/Cmd+Shift+G separates them) are Phase 5.
+- **Shape recognition** (Phase 5, off by default, a toggle in the Draw options): a rough rectangle, circle, triangle or
   arrow turns into the clean shape when you lift the pen and hold for half a second.
 - **Eraser** (E): erases whole strokes it touches. Holding Alt (Option) switches to erasing part of a stroke (beyond).
   The eraser never erases anything but drawn strokes.
@@ -267,7 +268,7 @@ colours or connectors.
 - Pictures: PNG, JPEG, WebP, GIF (animated GIFs play), AVIF, SVG (always shown as a picture, never inline, so its
   scripts never run). Crop (double-click), alt text (notes), rotate, flip, round corners, a frame (none, thin line,
   shadow), lock aspect.
-- Video: MP4 (H.264 or AV1) and WebM **(architect verifies which codecs the host plays on Windows, macOS and Linux)**.
+- Video: MP4 (H.264, AV1 or VP9, the last what Chrome's own recorder writes for MP4) and WebM **(architect verifies which codecs the host plays on Windows, macOS and Linux)**.
   Shows its first frame (or a chosen frame) with a play button; plays in place on click; starts muted, with a sound
   button; loop on or off; a start and end trim (beyond); a progress bar. Videos scrolled off screen pause. At most 4
   videos play at once; starting a fifth pauses the oldest.
@@ -284,8 +285,6 @@ colours or connectors.
   arrows and labels like "Yes", "No", "Later"), offline. **(Licence of the set: the architect picks an MIT or CC0 set,
   or the set is drawn for the project.)**
 - **Emoji**: a picker with search, drawn with the system's emoji font; an emoji is placed as an item and can be resized.
-- **Dots** (beyond): coloured voting dots with initials the user types once per board (W-D8). A section shows its dot
-  count when dots are in it.
 
 ### Link cards
 - Insert → Link card, or paste a link to another design: a card with the design's thumbnail, title and type (page,
@@ -342,9 +341,9 @@ colours or connectors.
 ### Embeds (small working apps) (pending owner answer, question 2)
 Claude's boards can hold small working apps (calculators, polls, live vote counts) that read the board (notes).
 Recommended scope, in two parts:
-1. **Built-in widgets** (host code, no agent HTML): **Counter** (counts stickies, dots or stickers in a chosen section
-   or of a chosen colour, live as they move), **Poll** (a question with options; local votes by click), **Checklist**
-   (ticks saved in the board), **Timer** (counts down on this computer only; the shared timer is Phase 5).
+1. **Built-in widgets** (host code, no agent HTML): **Counter** (counts stickies and stickers only, in a chosen
+   section or of a chosen colour, live as they move), **Checklist** (ticks saved in the board), **Timer** (counts down
+   on this computer only; the shared timer is Phase 5.5). There is no click-to-vote widget (owner, 2026-12-21).
 2. **Agent embeds** (later slice): a small HTML app the agent writes into the board folder, shown on the board in the
    **same sandboxed frame as designs** (no same-origin, offline, the page-data stand-in, no network), started only
    when the user clicks **Run** on it, stopped when off screen, at most 3 running at once. It can **read** a summary of
@@ -462,7 +461,7 @@ On a computer with a non-US keyboard, keys follow the key's letter, not its posi
   - The agent can address one board page and one item without reading the rest
     **(architect: how, given that a 3,000-item board is large for an agent to read whole)**.
   - Unknown item types and unknown properties written by a newer Design Chamber or by the agent are kept untouched
-    when Design Chamber saves, never dropped. Unknown types show as a labelled placeholder ("Unknown item: poll-v2").
+    when Design Chamber saves, never dropped. Unknown types show as a labelled placeholder ("Unknown item: gauge-v2").
   - Pictures and video are files in `assets/` named by path; the agent may add them (for example a picture it was
     given in chat).
 - `design.json` keeps the usual fields (title, kind, linked chat, comments and so on); the board's content is not in
@@ -547,7 +546,7 @@ their work. Requirements:
 
 ## Templates
 - An empty board shows a template strip: **Blank**, **Brainstorm** (a question, three idea sections, a "parked" area),
-  **Retro** (went well, didn't go well, actions, with dot voting), **Flowchart** (start, steps, a decision, end, joined),
+  **Retro** (went well, didn't go well, actions), **Flowchart** (start, steps, a decision, end, joined),
   **Roadmap** (Now, Next, Later columns by quarter), **Timeline** (a dated line with milestones), and beyond:
   **Mind map**, **Kanban** (to do, doing, done), **2 × 2 matrix**, **User journey**, **SWOT**.
 - Insert → Template adds one onto the current board page at the centre of the view, as a section, any time.
@@ -576,9 +575,9 @@ their work. Requirements:
 - **PNG:** one file, or a ZIP of one per board page or section. **PDF:** one file; for a board page with sections, one
   PDF page per section in present order (each the section's size), else the board page fit on one PDF page; a bookmark
   per page. **SVG:** one file per board page or section; pictures inlined; video shows its poster frame; no scripts in
-  the file. **Board ZIP:** the board file, its `assets/` and `design.json` (without the linked chat id), which Design
-  Chamber can open again as a new board (Import → Board ZIP; beyond: Claude cannot import a board from a file, help
-  page).
+  the file. **Board ZIP:** one folder named after the board, holding `artifact.json`, `board.json` and the `assets/`
+  and `embeds/` it uses (never the linked chat or comments). Importing a Board ZIP is not built (owner, 2026-12-21): to
+  restore one, unzip it into the designs folder.
 - Embeds export as their last picture; collapsed mind-map branches and hidden sections export as they look.
 - Shared Phase 3 rules hold: destination folder, names and clash rules, the Export saved notice with Show in folder,
   progress and Cancel over about 1 s, one export per board at a time, nothing left behind on cancel or failure.
@@ -609,7 +608,7 @@ their work. Requirements:
     flowcharts and mind maps only." Labels are plain text.
   - **Markdown outline** (`-` or `#` nesting) pasted or dropped as `.md` becomes a mind map (headings and bullets as
     branches) or, with a choice in the paste menu, stickies in sections.
-  - **Board ZIP** (above).
+- **Board ZIP:** importing one is not built (see Export).
 
 ---
 
@@ -626,7 +625,7 @@ Product bounds; the architect sets exact numbers within them. (Caps pending owne
 | Points per stroke | about 5,000 (longer strokes are smoothed) | Proposed |
 | Illustration (agent drawing) | 30 layers, 200 KB of drawing each | Proposed |
 | Picture | 20 MB per file, 50 megapixels | Proposed |
-| Video | 100 MB per file, 10 minutes | Proposed |
+| Video | 100 MB per file, 10 minutes. A video whose length can't be read (a recording from Chrome's MediaRecorder writes none) is accepted up to 100 MB, because refusing it would refuse every screen recording made in Chrome. | Proposed; unknown length: owner decision |
 | Media per board (pictures and video together) | 250 MB | Proposed; needs versions to keep media without copying (Conflict 2) |
 | Videos playing at once | 4 | Smoothness |
 | Agent embeds running at once | 3 | If shipped |
@@ -724,7 +723,7 @@ item 7).
   is not in it.
 
 ## Security & Abuse
-- **The board file is untrusted input** (the agent wrote it, or a file was copied in, or a Board ZIP was imported).
+- **The board file is untrusted input** (the agent wrote it, or a file was copied in, or a Board ZIP was unzipped there).
   Every value is checked at the boundary: types, ids, references, numbers finite and in range, string lengths, caps,
   no cycles. A bad file never crashes the editor; it shows the rule-break state.
 - **Agent text in host code:** every string (sticky text, titles, labels, cell text, alt text, page names, link text,
@@ -750,8 +749,7 @@ item 7).
 - **Resource abuse:** caps checked before work; at most 4 videos and 3 embeds run; huge pictures shown at a lower
   resolution; a board over the caps is read-only.
 - **Sensitive data:** pictures and video on a board may be private (screenshots, photos of a whiteboard in an office);
-  they stay in the board folder and leave only in exports the user starts. Initials for dots are kept per board. No
-  board content is logged.
+  they stay in the board folder and leave only in exports the user starts. No board content is logged.
 
 ## Sandbox, Path & File Safety
 - **New writes**, all inside the board's folder and through the one containment function: the board file (atomic:
@@ -764,7 +762,7 @@ item 7).
 - Agent embeds (if shipped) use the existing design frame, sandbox and checked channel unchanged.
 
 ## Data Requirements
-- Per board: the board file (board pages, items, styles, the pinned drawing style, present order, initials for dots),
+- Per board: the board file (board pages, items, styles, the pinned drawing style, present order),
   `assets/` (pictures and video), `design.json` (the usual fields with the whiteboard kind), comments (anchored to item
   ids, points or areas), versions, a hand-changes log, and view state per surface (camera per board page, minimap on
   or off, last export choices).
@@ -797,10 +795,10 @@ Anything else about Claude is marked **unverified**.
 | Shapes | Rectangle, rounded, ellipse, diamond, pill, hexagon, parallelogram, database, queue, document, cloud, person [N]; also circle, cylinder, "rounded book", connector, frame, table [S] | All of these | Flowchart set, triangle, star, speech bubble, callout, block arrows, swap shape; "rounded book" unverified |
 | Shape style | Fill, outline or hollow, text alignment [N] | Same | Line style and weight, vertical alignment |
 | Sections | Titled containers [N] | Same, size presets as frames (W-D4) | Nesting, hide contents, section from selection |
-| Arrows | Follow shapes, labels, dashed, heads or circles, right-angle, Connect to [N] | Same | Curved, more heads, searchable Connect to, quick create from handles |
+| Arrows | Follow shapes, labels, dashed, heads or circles, right-angle, Connect to [N] | Same | Curved, more heads; quick create from an edge handle (Phase 5) |
 | Tables | Paste from spreadsheet, cell colours, heat map on row or column [N] | Same | CSV drop, whole-table heat map with legend, sort, safe copy |
-| Draw | Crayon, markers, brush, eraser [N] | Same, plus pen | Highlighter, pressure, shape recognition, partial erase |
-| Stickers | Stickers incl. "Me" sticker [N]; emoji button [S] | Stickers, emoji | Voting dots with initials; "Me" sticker waits for Phase 5 (W-D8) |
+| Draw | Crayon, markers, brush, eraser [N] | Same, plus pen | Highlighter, pressure, partial erase; shape recognition (Phase 5) |
+| Stickers | Stickers incl. "Me" sticker [N]; emoji button [S] | Stickers, emoji picker (built in PR 6b) | "Me" sticker waits for Phase 5.5 (W-D8) |
 | Media | Drop, paste, upload; crop, alt text [N]; add pictures and video [H] | Same, video plays in place (F2) | Trim, poster frame, smooth at 50 photos |
 | Embeds | Small working apps that read the board [N] | Built-in widgets, then sandboxed agent embeds (question 2) | Run-on-click, read-only, stopped when unresponsive |
 | Claude's drawings | Illustrations with layers, pinned style [N] | Same | Recolour a layer, style editable in words |
@@ -814,18 +812,19 @@ Anything else about Claude is marked **unverified**.
 | Agent role | Claude lays out a board, people rearrange [N][H]; reorganise, find the gaps [H] | Same through the file (F1) | Positions optional, auto placement, check with PNGs, told of hand changes, clash notice with Use mine |
 | History | History clock [S] (details unverified) | Versions with restore and Undo | Compare versions |
 | Export | PNG only, the whole open page [N][H] | PNG, PDF, SVG, Board ZIP | Sections, selection, scale, theme, copy to clipboard |
-| Import a board | Not possible [H] | Board ZIP | Mermaid and Markdown outline |
-| Present | Follow me, the nearest thing [N] (Phase 5) | Present a section at a time on page, rail and phone | Laser pointer, smooth moves |
+| Import a board | Not possible [H] | Not built; a Board ZIP unzips into the designs folder | Mermaid and Markdown outline |
+| Present | Follow me, the nearest thing [N] (Phase 5.5) | Present a section at a time on page, rail and phone | Laser pointer, smooth moves |
 | Turn into other things | Doc, deck; Send to Lucid, Miro, Zoho Vani [H] | Ask the agent ("Make a design from this section") | Connectors to other apps stay out (local) |
-| Collaboration | Live cursors, follow, `/` bubble, timer, share [N] | Phase 5 (F5) | Local timer widget |
+| Collaboration | Live cursors, follow, `/` bubble, timer, share [N] | Phase 5.5 (F5) | Local timer widget |
 | Dictation | Microphone in the chat beside the board [H] | Out of scope (the chat's own input) | none |
 
 ## Out of Scope
-- Live cursors, follow, roles, sharing, the shared timer, `/` chat bubbles, the "Me" sticker (Phase 5).
+- Live cursors, follow, roles, sharing, the shared timer, `/` chat bubbles, the "Me" sticker (Phase 5.5).
 - Send to Miro, Lucid or any other app (local only).
 - Dictation inside Design Chamber.
 - Formulas in tables; importing `.xlsx` files (paste covers it).
-- Importing Miro, FigJam, Excalidraw or other board files (Board ZIP only).
+- Importing Miro, FigJam, Excalidraw or other board files.
+- Importing a Board ZIP inside Design Chamber (unzip it into the designs folder).
 - Fetching web pages for link previews.
 - Video recording, screen recording or webcam on the board.
 - Editing an agent embed's code in Design Chamber.
@@ -866,8 +865,8 @@ Anything else about Claude is marked **unverified**.
 - [ ] Pen, marker, crayon, brush and highlighter draw by mouse, touch and stylus; pressure changes width where reported; a finger pans while a stylus draws.
 - [ ] The eraser erases whole strokes only, and with Alt part of a stroke; it never erases other items.
 - [ ] Every shape in the shape menu draws, takes fill, outline or hollow, line style and text alignment, and can be swapped keeping text, colours and connectors.
-- [ ] Connect to… finds a target by typing; curved routes and all end types work; quick create adds a connected item.
-- [ ] Stickers, emoji and voting dots place, resize and count inside a section.
+- [ ] Connect to… picks a target by clicking or tapping it, or with Tab, the arrows and Enter, with no typing; curved routes and all end types work. W3 ships the sticker set, the emoji picker and click-only Connect to; quick create from an edge handle, the pen width slider, joined strokes and shape recognition are Phase 5.
+- [ ] The sticker set and the emoji picker place, resize and count inside a section.
 ### Mind maps (W4)
 - [ ] M then a click makes a central topic; Tab, Enter, Shift+Enter, arrows, Alt+arrows, Delete, F2, Esc and Ctrl/Cmd+. behave as listed, without the mouse.
 - [ ] Every change re-lays out the map with no overlaps, in the chosen layout (right, both sides, down).
@@ -884,7 +883,7 @@ Anything else about Claude is marked **unverified**.
 - [ ] The minimap shows the board page and moves the view on click and drag.
 - [ ] The design system row appears when the board's project has a system.
 ### Ways out (W6)
-- [ ] PNG, PDF and SVG export a board page, every board page, a section or a selection with the chosen background, theme and scale; Board ZIP exports and re-imports as a new, identical board.
+- [ ] PNG, PDF and SVG export a board page, every board page, a section or a selection with the chosen background, theme and scale; Board ZIP exports, and unzipped into the designs folder it opens as the same board (no import is built).
 - [ ] An exported SVG contains no script, event attribute or external reference (test).
 - [ ] Export entries are hidden on a phone; the Phase 3 shared export rules hold (names, notice, cancel, one at a time).
 - [ ] Present steps through sections in present order on the page, rail and phone with the Phase 3 keys, swipe and bar; a board page with no sections presents as one step; Esc returns the camera.
@@ -893,7 +892,7 @@ Anything else about Claude is marked **unverified**.
 - [ ] The agent writes an illustration with layers; the user shows and hides layers and recolours one.
 - [ ] Pin this style saves the style; the agent instructions include it; unpinning removes it.
 ### Embeds (W8, if the owner says yes)
-- [ ] Built-in Counter counts stickies in a section live as they move; Poll and Checklist save; Timer counts down locally.
+- [ ] Built-in Counter counts stickies and stickers in a section live as they move; Checklist saves; Timer counts down locally.
 - [ ] An agent embed runs only after Run, in the design sandbox with no network, sees only the read-only summary, cannot write the board, and is stopped with the sentence when it hangs.
 ### Import (W9)
 - [ ] A Mermaid flowchart and a Mermaid mind map paste as native items; an unsupported Mermaid type is refused with the sentence.
@@ -918,13 +917,15 @@ Each slice is releasable on its own after Phase 3.
 |---|---|---|---|
 | W1 | **Infinite board and core objects.** The new kind and board file contract, the editor on the page, rail and phone (pan, zoom, fit), board pages (add, rename, delete, switch), select and hand, stickies, text (five sizes, basic marks), rectangle, rounded, ellipse, diamond, sections, straight and right-angle connectors that follow items with heads, dashes and labels, the palette in light and dark, selection model, move, resize, duplicate, delete, copy and paste inside the board, undo and redo, autosave with the clash rules (question 1), the agent's file rules, auto placement, the board-changes block, check with PNGs, thumbnails, versions, comments on items and areas, Ask the agent with the selection, empty board with Blank only | Phase 3 shipped; library type tile (library spec V1); architect's engine choice (F3) | L |
 | W2 | **Media and tables.** Pictures and video in place with caps, paste and drop, crop and alt text, tables with paste, CSV drop, cell colours, heat maps, safe copy | W1; versions of media (question 3) | M |
-| W3 | **Full toolbar.** Draw (all brushes, eraser, pressure, shape recognition), the full shape menu and styles, curved connectors, Connect to…, quick create, stickers, emoji, dots, full text formatting, `@` a board page | W1 | M |
+| W3 | **Full toolbar.** Draw (all brushes, eraser, pressure), the full shape menu and styles, curved connectors, click-only Connect to…, stickers, emoji picker, full text formatting, `@` a board page | W1 | M |
 | W4 | **Mind maps.** Everything under Mind maps, including the agent writing trees | W1 (W3 not needed) | M |
 | W5 | **Structure.** Group, lock, Tidy up, align, distribute, snapping, match size, copy properties, find and replace, copy link to an item, nested and linked board pages, link cards, minimap, design system row | W1 | M |
-| W6 | **Ways out.** Templates, export PNG, PDF, SVG and Board ZIP with re-import, copy to clipboard, Present a section at a time | W1; Phase 3 export rules and Present | M |
+| W6 | **Ways out.** Templates, export PNG, PDF, SVG and Board ZIP (no import), copy to clipboard, Present a section at a time | W1; Phase 3 export rules and Present | M |
 | W7 | **The agent's drawings.** Illustrations with layers, pinned style, rules text | W1 | S |
 | W8 | **Embeds.** Built-in widgets first, then sandboxed agent embeds with their threat model | W1, W5 (sections for counters); owner answer (question 2) | M (widgets S, agent embeds M) |
 | W9 | **Import beyond.** Mermaid flowcharts and mind maps, Markdown outline | W3 (shapes), W4 (mind maps) | S |
+
+Not in W3, moved to Phase 5 by the owner (2026-12-21): quick create from an edge handle, shape recognition, a pen width slider and strokes that join into one drawing. The emoji picker and click-only Connect to… are built (PR 6b).
 
 Order: W1; then W2, W3, W4 and W5 in parallel (they touch different objects; shared files are sequenced by the main
 agent); then W6 and W7; then W8 and W9. Recommended first release: W1 with W4 (question 5).
@@ -935,7 +936,7 @@ agent); then W6 and W7; then W8 and W9. Recommended first release: W1 with W4 (q
    the agent's later write (today's rule); every clash is listed with a one-click **Use mine**, and different items are
    always both kept.
 2. **Embeds (small working apps on the board): ship them, and how?** Recommendation: yes, in two steps. First built-in
-   widgets Design Chamber draws itself (counter, poll, checklist, local timer), with no agent code. Later, agent-written
+   widgets Design Chamber draws itself (counter, checklist, local timer), with no agent code. Later, agent-written
    apps in the same locked-down sandbox as designs, started only when you click Run, offline, able to read but never
    change the board, and stopped if they hang.
 3. **Size caps for a board:** 3,000 items (Claude's limit), a 5 MB board file, pictures up to 20 MB, video up to 100 MB

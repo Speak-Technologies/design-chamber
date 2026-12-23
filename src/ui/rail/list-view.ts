@@ -1,23 +1,30 @@
-// R1, the rail's designs list: header (Filters, Design systems, Settings, New), search, the Show select,
-// three kind tabs (All counts designs only, no system rows among them), rows (thumbnails with badges, a
-// system chip and a row menu, or one line per design in the Titles view), a pinned "Design systems"
-// entry under the list (and the header icon) that opens the systems list, an empty state that names every
-// active filter, a notice when an earlier folder still holds designs, and the offer to import loose HTML
-// files saved straight into the designs folder. The Filters button opens a compact area (hidden until
-// asked for) with the System filter, Sort and the View (Titles or List); a dot on the button says the
-// list is narrowed while it is closed. Those three are remembered (host.storage `list-system:panel`,
-// `list-sort:panel`, `rail-view:panel`) with the kind tab (`list-tab:panel`); search lives for the session.
+// R1, the rail's designs list: header (Design systems, Settings, New ▾ with every type), search with the
+// Filters button on the same line, rows (thumbnails with badges and the type mark before the title, a system chip and a row menu, or
+// one line per item in the Titles view; design systems are rows too, with the page's actions, except on a phone), a pinned "Design systems" entry under the list (and the
+// header icon) that opens the systems list, an empty state that names every active filter, a notice when an
+// earlier folder still holds designs, and the offer to import loose HTML files saved straight into the designs
+// folder; both of those notices take one line. The Filters button opens a compact area under the search (hidden
+// until asked for, two controls to a row where there is room) with Show (the scope), Type (Phase 4 V1: it
+// replaces the kind tabs), the System filter, Sort (with Opened) and the View (Titles or List); a dot on the
+// button says the list is narrowed while it is closed, and a chip under the search names what narrows it, with a
+// × that clears it. Those are remembered (host.storage `list-scope:panel`, `list-type:panel`,
+// `list-system:panel`, `list-sort:panel`, `rail-view:panel`); search lives for the session.
 // At 320 px the title keeps its 120 px budget and the selects truncate their values, never the title.
 // A **This chat** group leads the list when the chat the rail is open in has linked designs (native-extras §4.2):
 // a click on that chat's sidebar mark lands here, so the designs it marks come first. Up to three rows, then
 // "Show all" narrows the list to the chat (a "This chat" chip clears it; not remembered, and dropped when the chat changes).
 
-import { mountBanner, mountSearchField, mountSelect, mountTabs } from '@openchamber/sdk/ui';
+import { mountBanner, mountSearchField, mountSelect } from '@openchamber/sdk/ui';
 
 import type { DesignSummary, SystemSummary } from '../../shared/types.ts';
 import { sameDirectory } from '../../shared/path-compare.ts';
+import { folderName } from '../model/format.ts';
 import { type ActionContext } from '../components/actions.ts';
 import { mountDesignRow, type DesignRowView } from '../components/design-row.ts';
+import { currentDevice } from '../components/device.ts';
+import { loadOpened, openedTimes, subscribeOpened } from '../components/opened-store.ts';
+import { mountArtifactItem, mountUnknownItem } from '../components/unknown-card.ts';
+import { newEntries, newMenuEntries, type NewId } from '../model/new-model.ts';
 import { createScope, h } from '../components/dom.ts';
 import { deleteFolder, mountUndoNotice, openNewFolder, openRenameFolder, type DesignMenuView, type FolderRef } from '../components/folder-actions.ts';
 import { folders as foldersStore, type FoldersState } from '../components/folders-store.ts';
@@ -25,11 +32,11 @@ import { icon } from '../components/icons.ts';
 import { attachMenu, btn, iconBtn, nameSelect } from '../components/kit.ts';
 import { mountLibraryEmpty } from '../components/library-empty.ts';
 import { mountLooseBanner } from '../components/loose-banner.ts';
+import { noticeLine } from '../components/notice-line.ts';
 import { systems as systemsStore } from '../components/systems-store.ts';
 import { type ThumbHandle } from '../components/thumb.ts';
 import { guestHost, host, store } from '../guest.ts';
 import { dismissedTip, shouldShowTip, TIP_KEY } from '../model/findability-model.ts';
-import { middlePath } from '../model/format.ts';
 import {
   ALL_SCOPE,
   ALL_SYSTEMS,
@@ -37,11 +44,11 @@ import {
   DEFAULT_SORT,
   LIST_SORTS,
   RAIL_FILTER_DEFAULTS,
-  RAIL_TABS,
   RAIL_VIEWS,
-  railTabFromStored,
   emptyStateOf,
   libraryItems,
+  railListSurface,
+  heldItems,
   projectGroups,
   railFilterState,
   railSystemStorageKey,
@@ -61,15 +68,21 @@ import {
   sortFromStored,
   sortStorageKey,
   tabStorageKey,
+  typeFromStored,
+  typeLabel,
+  typeOptions,
+  typeStorageKey,
   systemFilterFromId,
   systemFilterToId,
   systemsEntryLabel,
   type ListScope,
   type ListSort,
   type ListTab,
+  type LibraryItem,
   type ManualProjects,
   type ProjectGroup,
   type ProjectInfo,
+  type RailScope,
   type RailView,
   type SystemFilter,
   chatChip,
@@ -80,11 +93,14 @@ import {
 import { designCountLabel } from '../model/settings-model.ts';
 import { swatchLookup } from '../model/systems-model.ts';
 import { openNewSystemSheet } from '../systems/new-system-sheet.ts';
+import { mountRailSystemRow, mountSystemTitleRow } from '../systems/system-row.ts';
 import { toast } from '../components/actions.ts';
+import { foldBlock } from '../components/motion.ts';
 
 export type ListViewOptions = {
   actions: ActionContext;
-  onNew: (kind: 'canvas' | 'page') => void;
+  /** Start a new item of a type, or Something else (`any`). */
+  onNew: (type: NewId) => void;
   onSettings: () => void;
   /** Opens the design systems list (Phase 2.5): from the header icon and from the entry under the list. */
   onSystems: () => void;
@@ -99,7 +115,7 @@ export type ListViewHandle = {
   focusSystems: () => void;
   /** Back from a system opened out of the list: focus the chip that opened it, else the entry that opened the systems list. */
   focusSystemEntry: (id: string) => void;
-  /** Show the list filtered to one system: scope All, tab All, no search (a used-by link or a chip lands here). */
+  /** Show the list filtered to one system: scope All, All types, no search (a used-by link or a chip lands here). */
   filterBySystem: (id: string) => void;
   dispose: () => void;
 };
@@ -115,13 +131,18 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const scope = createScope();
   let query = '';
   let tab: ListTab = 'all';
+  /** Set by the user (or a reset): the remembered Type no longer applies when it arrives. */
+  let typeTouched = false;
   let sort: ListSort = DEFAULT_SORT;
   let systemFilter: SystemFilter = ALL_SYSTEMS;
   /** Titles (one line) or List (thumbnails), remembered with the sort and the System filter (`host.storage`). */
   let railView: RailView = DEFAULT_RAIL_VIEW;
   let filtersOpen = false;
-  /** A system filter is on, so the chip under the header has something to say (shown only while Filters is closed). */
+  /** A type or system filter is on, or the scope is narrowed, so a chip has something to say (shown only while Filters is closed). */
   let chipShown = false;
+  let scopeChipShown = false;
+  /** The Show scope that narrows the list, worded as its select words it; null on All designs. */
+  let railScope: RailScope = null;
   /** The remembered view; the one shown is `resolveScope` of it (a project or folder that is gone reads as All designs). */
   let chosen: ListScope = ALL_SCOPE;
   let projects: ProjectInfo[] = [];
@@ -137,6 +158,10 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   let chatOnly: string | null = null;
   /** The last open came from a This chat row, so Back focuses that row rather than its twin below. */
   let openedFromGroup = false;
+  /** The last system opened from its own row, so Back focuses the row rather than a design's chip above it. */
+  let openedSystemRow = false;
+  /** A computer or a tablet lists what the page lists; a phone lists designs only. */
+  const surface = (): ReturnType<typeof railListSurface> => railListSurface(currentDevice().form);
   const currentSession = (): string | null => guestHost.session.get()?.id ?? null;
   const fromList = (slug: string): void => {
     openedFromGroup = false;
@@ -146,14 +171,19 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const el = h('div', { class: 'dc-list-view' });
 
   // header: the title keeps its room; the controls sit beside it (the approved canvas's order).
+  // Every type this build can make, then Something else; on a phone a type that can't be made there is listed off, with why.
+  const entriesNow = (): ReturnType<typeof newEntries> => newEntries({ phone: currentDevice().form === 'phone' });
   const newButton = btn({ label: 'New', variant: 'default', size: 'sm', icon: 'plus', chevron: true, onClick: () => undefined });
   attachMenu(
     newButton.el,
-    () => [
-      { id: 'canvas', label: 'Canvas…', hint: 'several screens' },
-      { id: 'page', label: 'Page…', hint: 'one HTML page' },
-    ],
-    (id) => options.onNew(id === 'page' ? 'page' : 'canvas'),
+    () => {
+      const rows = newMenuEntries(entriesNow());
+      return [...rows.filter((row) => row.id !== 'any'), { separator: true as const }, ...rows.filter((row) => row.id === 'any')];
+    },
+    (id) => {
+      const entry = entriesNow().find((candidate) => candidate.id === id);
+      if (entry && !entry.disabled) options.onNew(entry.id);
+    },
   );
   const settingsButton = iconBtn({ icon: 'gear', label: 'Settings', onClick: () => options.onSettings() });
   /** Which of the two entries opened the systems list, so Back returns focus to it. */
@@ -162,21 +192,33 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     systemsOpener = 'icon';
     options.onSystems();
   } });
-  // Filters: opens the compact area (System, Sort, View). The dot says the list is narrowed while it is closed.
+  // Filters: opens the compact area (Show, Type, System, Sort, View). The dot says the list is narrowed while it is closed.
   const filtersButton = iconBtn({ icon: 'tune', label: 'Filters', onClick: () => setFiltersOpen(!filtersOpen) });
   filtersButton.classList.add('dc-filters-btn');
   filtersButton.setAttribute('aria-expanded', 'false');
   filtersButton.setAttribute('aria-controls', 'dc-rail-filter-area');
   const filtersDot = h('span', { class: 'dc-filters-dot', 'aria-hidden': 'true', hidden: true });
   filtersButton.append(filtersDot);
-  // The chip under the header: while Filters is closed and a system filter is on, it names the system and clears the filter.
+  // The chips under the search: while Filters is closed, what narrows the list is named there, each with its × .
+  // The scope's chip is the Show select's answer: × goes back to All designs.
+  const scopeChipLabel = h('span', { class: 'dc-filter-chip-name' });
+  const scopeChipRemove = h('button', { type: 'button', class: 'dc-filter-chip-x' }, icon('close', 12));
+  scopeChipRemove.addEventListener('click', () => {
+    setScope(ALL_SCOPE);
+    filtersButton.focus();
+  });
+  const scopeChip = h('span', { class: 'dc-filter-chip dc-scope-chip', hidden: true }, icon('folder', 12), scopeChipLabel, scopeChipRemove);
   const chipLabel = h('span', { class: 'dc-filter-chip-name' });
   const chipRemove = h('button', { type: 'button', class: 'dc-filter-chip-x' }, icon('close', 12));
+  // The chip's × clears what it names: the type, the system, or both.
   chipRemove.addEventListener('click', () => {
+    tab = 'all';
+    typeTouched = true;
+    void host.storage.set(typeStorageKey('panel'), 'all');
     setSystemFilter(ALL_SYSTEMS);
     filtersButton.focus();
   });
-  const chip = h('span', { class: 'dc-filter-chip' }, icon('system', 12), chipLabel, chipRemove);
+  const chip = h('span', { class: 'dc-filter-chip' }, icon('tune', 12), chipLabel, chipRemove);
   // The chat chip: the list is narrowed to This chat; its × shows everything again.
   const chatChipLabel = h('span', { class: 'dc-filter-chip-name' }, THIS_CHAT_TITLE);
   const chatChipRemove = h('button', { type: 'button', class: 'dc-filter-chip-x', 'aria-label': chatChip(0).removeLabel, title: chatChip(0).removeLabel }, icon('close', 12));
@@ -186,19 +228,21 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   });
   const chatChipEl = h('span', { class: 'dc-filter-chip' }, icon('chat', 12), chatChipLabel, chatChipRemove);
   const chatChipRow = h('div', { class: 'dc-rail-chiprow dc-chat-chiprow', hidden: true }, chatChipEl);
-  const chipRow = h('div', { class: 'dc-rail-chiprow', hidden: true }, chip);
-  const head = h('header', { class: 'dc-rail-head' }, h('h1', { class: 'dc-rail-title' }, 'Designs'), h('span', { class: 'dc-spacer' }), filtersButton, systemsButton, settingsButton, newButton.el);
+  const chipRow = h('div', { class: 'dc-rail-chiprow', hidden: true }, scopeChip, chip);
+  const chips = h('div', { class: 'dc-rail-chips', hidden: true }, chipRow, chatChipRow);
+  const head = h('header', { class: 'dc-rail-head' }, h('h1', { class: 'dc-rail-title' }, 'Designs'), h('span', { class: 'dc-spacer' }), systemsButton, settingsButton, newButton.el);
 
-  // filters
+  // search, the Filters button beside it
   const searchHost = h('div', { class: 'dc-search' });
   const search = mountSearchField(searchHost, { value: '', placeholder: 'Search designs', label: 'Search designs', onChange: (value) => {
     query = value;
     search.update({ value });
     paintList();
   } });
-  const tabsHost = h('div', { class: 'dc-tabs' });
-  const tabsHandle = mountTabs(tabsHost, { items: RAIL_TABS.map(({ id, label }) => ({ id, label })), activeId: tab, trackBackground: true, onChange: (id) => {
-    setTab(railTabFromStored(id));
+  // Type fills its line in the Filters area, like System (Phase 4 V1: it replaces the kind tabs).
+  const typeHost = h('div', { class: 'dc-inline-select dc-rail-pair-select dc-type-select' });
+  const typeSelect = mountSelect(typeHost, { label: 'Type', value: 'all', options: [{ id: 'all', label: 'All types' }], onChange: (id) => {
+    setTab(typeFromStored(id, undefined, surface()));
   } });
   // Show: the same groups as the page's sidebar (all, each project, No project, each folder) in one select.
   const showHost = h('div', { class: 'dc-rail-show-select dc-inline-select' });
@@ -258,16 +302,10 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const viewToggle = h('div', { class: 'dc-view-toggle dc-rail-view-toggle', role: 'group', 'aria-label': 'View' }, ...viewButtons);
   const resetFilters = btn({ label: 'Reset filters', variant: 'ghost', size: 'xs', onClick: () => resetRailFilters() });
   const resetRow = h('div', { class: 'dc-rail-filter-reset', hidden: true }, resetFilters.el);
-  const filterArea = h(
-    'section',
-    { class: 'dc-rail-filter-area', id: 'dc-rail-filter-area', 'aria-label': 'Filters', hidden: true },
-    systemHost,
-    h('div', { class: 'dc-rail-pair' }, sortHost, viewToggle),
-    resetRow,
-  );
+  const filterArea = h('section', { class: 'dc-rail-filter-area', id: 'dc-rail-filter-area', 'aria-label': 'Filters', hidden: true }, showRow, typeHost, systemHost, sortHost, viewToggle, resetRow);
   // Folders that can't be read: projects still work, and the way out sits next to the select.
   const foldersNote = h('div', { class: 'dc-rail-folders-note', hidden: true }, h('p', { class: 'dc-form-error' }, 'Folders couldn’t load. Try again.'), btn({ label: 'Try again', variant: 'outline', size: 'xs', onClick: () => void folderStore.load() }).el);
-  const filters = h('div', { class: 'dc-rail-filters' }, filterArea, searchHost, showRow, foldersNote, tabsHost);
+  const filters = h('div', { class: 'dc-rail-filters' }, h('div', { class: 'dc-rail-searchrow' }, searchHost, filtersButton), filterArea, chips, foldersNote);
 
   // First-run tip (feat/findability): where the full-screen page is. The rail cannot open it
   // from code (an extension has no such API), so it points at the sidebar menu that does.
@@ -309,8 +347,11 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const syncNotices = (): void => {
     notices.hidden = ![...notices.children].some((child) => child instanceof HTMLElement && !child.hidden);
   };
-  const looseBanner = mountLooseBanner({ sheetHost: options.actions.host, onOpen: options.onOpen, onPaint: syncNotices });
+  const looseBanner = mountLooseBanner({ sheetHost: options.actions.host, onOpen: options.onOpen, onPaint: syncNotices, compact: true });
   notices.append(looseBanner.el);
+  /** The earlier folder's line, kept across repaints (opened stays opened, focus stays) until its words change. */
+  let earlier: { key: string; el: HTMLElement } | null = null;
+  let earlierOpen = false;
   const undo = mountUndoNotice();
   const list = h('ul', { class: 'dc-rows', role: 'list', 'aria-label': 'Designs' });
   // This chat: a heading, its rows and Show all, first in the scroller (a mark click came for these); the notices
@@ -321,7 +362,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const group = h('section', { class: 'dc-this-chat', 'aria-labelledby': groupHeadingId, hidden: true }, h('h2', { class: 'dc-rail-group-h', id: groupHeadingId }, THIS_CHAT_TITLE), groupRows, groupMore);
   const restHeading = h('h2', { class: 'dc-rail-group-h dc-rail-rest-h', hidden: true });
   const scroller = h('div', { class: 'dc-rail-scroll' }, h('div', { class: 'dc-rail-undo' }, undo.el), group, notices, restHeading, list);
-  // The pinned entry under the list: systems are not rows here, so this is where a rail user finds them (the approved canvas's rail-nav).
+  // The pinned entry under the list opens the Design systems view (the approved canvas's rail-nav); on a phone, where systems are not rows, it is the way to them.
   const footCount = h('span', { class: 'dc-rail-nav-count' });
   const foot = h(
     'button',
@@ -334,7 +375,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     footCount,
     icon('chevron-right', 16),
   );
-  el.append(head, chipRow, chatChipRow, tipHost, filters, scroller, foot);
+  el.append(head, filters, tipHost, scroller, foot);
 
   const switchBack = async (path: string): Promise<void> => {
     try {
@@ -367,16 +408,21 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const newSystem = (source?: 'existing'): void => openNewSystemSheet(options.actions.host, { ...(source ? { source } : {}), onMade: (result) => options.actions.onOpenSystem?.(result.id) });
 
   const setFiltersOpen = (open: boolean): void => {
+    const changes = filtersOpen !== open;
     filtersOpen = open;
-    filterArea.hidden = !open;
+    if (changes) foldBlock(filterArea, open);
+    else filterArea.hidden = !open;
     filtersButton.setAttribute('aria-expanded', String(open));
     syncChips();
   };
 
-  /** The system chip shows while Filters is closed; the chat chip whenever the list is narrowed to the chat. */
+  /** The scope and filter chips show while Filters is closed; the chat chip whenever the list is narrowed to the chat. */
   const syncChips = (): void => {
-    chipRow.hidden = filtersOpen || !chipShown;
+    chip.hidden = !chipShown;
+    scopeChip.hidden = !scopeChipShown;
+    chipRow.hidden = filtersOpen || (!chipShown && !scopeChipShown);
     chatChipRow.hidden = chatOnly === null;
+    chips.hidden = chipRow.hidden && chatChipRow.hidden;
   };
 
   /** Narrow the list to one chat's designs ("Show all"), from the top: scope, tab, search and system as they come. */
@@ -388,7 +434,6 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
       tab = 'all';
       systemFilter = ALL_SYSTEMS;
       search.update({ value: '' });
-      tabsHandle.update({ activeId: 'all' });
     }
     paintList();
   };
@@ -401,6 +446,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   const setSort = (next: ListSort): void => {
     sort = next;
     void host.storage.set(sortStorageKey('panel'), next);
+    if (next === 'opened') void loadOpened();
     paintList();
   };
   const setRailView = (next: RailView): void => {
@@ -409,14 +455,19 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     void host.storage.set(railViewStorageKey, next);
     paintList();
   };
-  /** The kind tab is remembered with the rest (`list-tab:panel`); the rail has no Systems tab. */
-  const setTab = (next: Exclude<ListTab, 'system'>): void => {
+  /** The Type is remembered with the rest (`list-type:panel`). */
+  const setTab = (next: ListTab): void => {
     tab = next;
-    tabsHandle.update({ activeId: next });
-    void host.storage.set(tabStorageKey('panel'), next);
+    typeTouched = true;
+    void host.storage.set(typeStorageKey('panel'), next);
     paintList();
   };
   const resetRailFilters = (): void => {
+    chosen = ALL_SCOPE;
+    void host.storage.set(scopeStorageKey('panel'), scopeToId(chosen));
+    tab = RAIL_FILTER_DEFAULTS.type;
+    typeTouched = true;
+    void host.storage.set(typeStorageKey('panel'), tab);
     systemFilter = RAIL_FILTER_DEFAULTS.system;
     sort = RAIL_FILTER_DEFAULTS.sort;
     railView = RAIL_FILTER_DEFAULTS.view;
@@ -425,12 +476,12 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     void host.storage.set(railViewStorageKey, railView);
     paintList();
     // The Reset row hides itself now that nothing differs, so focus moves to the first control in the area rather than to the page.
-    systemHost.querySelector('button')?.focus();
+    showHost.querySelector('button')?.focus();
   };
 
   /** The dot on the Filters button, the View toggle's pressed state and the Reset offer. */
   const paintFilterControls = (systemList: Parameters<typeof railFilterState>[0]['systems']): void => {
-    const state = railFilterState({ system: systemFilter, sort, view: railView, systems: systemList });
+    const state = railFilterState({ system: systemFilter, sort, view: railView, systems: systemList, type: tab, scope: railScope });
     filtersDot.hidden = !state.filtering;
     filtersButton.setAttribute('aria-label', state.buttonLabel);
     filtersButton.title = state.filtering ? state.summary : 'Filters';
@@ -438,13 +489,27 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === railView));
     resetRow.hidden = state.changed === 0;
     chipShown = state.chip !== null;
+    scopeChipShown = state.scopeChip !== null;
     syncChips();
+    chipLabel.textContent = state.chip?.label ?? '';
+    scopeChipLabel.textContent = state.scopeChip?.label ?? '';
     if (state.chip) {
-      chipLabel.textContent = state.chip.label;
       chip.title = state.summary;
       chipRemove.setAttribute('aria-label', state.chip.removeLabel);
       chipRemove.title = state.chip.removeLabel;
     }
+    if (state.scopeChip) {
+      scopeChip.title = state.scopeChip.label;
+      scopeChipRemove.setAttribute('aria-label', state.scopeChip.removeLabel);
+      scopeChipRemove.title = state.scopeChip.removeLabel;
+    }
+  };
+
+  /** The Type select's options with their counts ("…" while the list loads) and its trigger's name. */
+  const paintTypeSelect = (counts: Parameters<typeof typeOptions>[0]['counts'], systems: 'ready' | 'loading' | 'failed' = 'loading'): void => {
+    const entries = typeOptions({ counts, surface: surface(), current: tab, systems });
+    typeSelect.update({ value: tab, options: entries.map(({ id, label, hint }) => ({ id, label, hint })) });
+    nameSelect(typeHost, 'Type', typeLabel(tab));
   };
 
   /** A used-by link or a chip: every design that uses this system, nothing else in the way. */
@@ -452,36 +517,48 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     chosen = ALL_SCOPE;
     query = '';
     tab = 'all';
-    void host.storage.set(tabStorageKey('panel'), 'all');
+    typeTouched = true;
+    void host.storage.set(typeStorageKey('panel'), 'all');
     search.update({ value: '' });
-    tabsHandle.update({ activeId: 'all' });
     setSystemFilter({ kind: 'system', id });
   };
 
   const clearFilters = (): void => {
     query = '';
     tab = 'all';
-    void host.storage.set(tabStorageKey('panel'), 'all');
+    typeTouched = true;
+    void host.storage.set(typeStorageKey('panel'), 'all');
     search.update({ value: '' });
-    tabsHandle.update({ activeId: 'all' });
     setSystemFilter(ALL_SYSTEMS);
   };
 
   const paintNotices = (): void => {
-    for (const child of [...notices.children]) if (child !== looseBanner.el) child.remove();
     const state = store.getState();
+    const first = state.settings.data?.previousRoots.find((root) => root.exists && root.designCount > 0);
+    const key = first ? `${first.designCount}\n${first.path}` : '';
+    if (earlier && earlier.key !== key) {
+      earlier.el.remove();
+      earlier = null;
+    }
+    for (const child of [...notices.children]) if (child !== looseBanner.el && child !== earlier?.el) child.remove();
+    if (first && !earlier) {
+      const wrap = h('div', { class: 'dc-banner' });
+      wrap.append(noticeLine({
+        tone: 'info',
+        title: `${designCountLabel(first.designCount)} remain in your earlier folder`,
+        detail: [h('code', { class: 'dc-path' }, first.path)],
+        actions: [btn({ label: 'Switch back', variant: 'outline', size: 'xs', onClick: () => void switchBack(first.path) }).el],
+        open: earlierOpen,
+        onToggle: (open) => (earlierOpen = open),
+      }));
+      earlier = { key, el: wrap };
+      looseBanner.el.before(wrap);
+    }
     if (state.designs.status === 'error' && state.designs.data) {
       const wrap = h('div', { class: 'dc-banner' });
       mountBanner(wrap, { tone: 'warning', title: 'Couldn’t refresh the list', body: REFRESH_FAILED_BODY, action: { label: 'Try again', onClick: () => void store.refreshDesigns() } });
-      looseBanner.el.before(wrap);
-    }
-    const holders = state.settings.data?.previousRoots.filter((root) => root.exists && root.designCount > 0) ?? [];
-    const first = holders[0];
-    if (first) {
-      const wrap = h('div', { class: 'dc-banner' });
-      mountBanner(wrap, { tone: 'info', title: `${designCountLabel(first.designCount)} remain in your earlier folder`, body: middlePath(first.path), action: { label: 'Switch back', onClick: () => void switchBack(first.path) } });
-      wrap.title = first.path;
-      looseBanner.el.before(wrap);
+      // The failed refresh leads: it is about the whole list, and the earlier line under it keeps its place.
+      (earlier?.el ?? looseBanner.el).before(wrap);
     }
     looseBanner.update(state.designs.data?.loose ?? null);
     syncNotices();
@@ -493,6 +570,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     const systemEntries = showSystemOptions(systemList);
     showSelect.update({ value: scopeToId(scope), options: [...entries, ...systemEntries, { id: NEW_FOLDER_ID, label: 'New folder…', hint: '' }].map(({ id, label, hint }) => ({ id, label, ...(hint ? { hint } : {}) })) });
     const current = entries.find((entry) => entry.id === scopeToId(scope));
+    railScope = scope.kind === 'all' || !current ? null : { kind: scope.kind, label: current.label };
     nameSelect(showHost, 'Show', current?.label ?? 'All designs');
     folderMore.hidden = view.folder === null;
     showRow.dataset.folders = foldersState.status === 'error' ? 'error' : 'ok';
@@ -527,10 +605,12 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     paintTip();
     scroller.removeAttribute('aria-busy');
     if ((state.status === 'idle' || state.status === 'loading') && !state.data) {
+      paintTypeSelect(null);
       showLoading();
       return;
     }
     if (!state.data) {
+      paintTypeSelect(null);
       const wrap = h('div', { class: 'dc-banner dc-banner-block' });
       mountBanner(wrap, { tone: 'error', title: 'Your designs didn’t load', body: state.error?.message ? `${state.error.message} Your folders and filters are kept.` : LOAD_FAILED_BODY, action: { label: 'Try again', onClick: () => void store.refreshDesigns() } });
       list.append(h('li', { class: 'dc-list-message' }, wrap));
@@ -547,7 +627,8 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     const foldersState: FoldersState = folderStore.get();
     const folderList = foldersState.status === 'error' ? [] : foldersState.folders;
     const manualProjects: ManualProjects = foldersState.projects;
-    const groups = projectGroups(all, projects, root, state.data.projectFolders, manualProjects);
+    const held = heldItems(all, state.data.artifacts);
+    const groups = projectGroups(held, projects, root, state.data.projectFolders, manualProjects);
     const foldersPending = chosen.kind === 'folder' && (foldersState.status === 'idle' || foldersState.status === 'loading') && foldersState.folders.length === 0;
     const effective = foldersPending ? chosen : resolveScope(chosen, groups, folderList);
     const folder = effective.kind === 'folder' ? folderList.find((entry) => entry.id === effective.id) ?? null : null;
@@ -561,7 +642,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     // A remembered system waits for the list before it can read as gone; until then it stays as chosen.
     if (canResolve) systemFilter = resolveSystemFilter(systemFilter, systemList);
     swatches = swatchLookup(systemList);
-    paintShow(effective, groups, folderList, scopeCounts(all, folderList, root, manualProjects), foldersState, systemList);
+    paintShow(effective, groups, folderList, scopeCounts(held, folderList, root, manualProjects), foldersState, systemList);
     // A remembered system the list cannot name yet (not loaded, or failed) still gets an entry, so the select, its name and the Filters button agree.
     const systemEntries = systemSelectOptions(systemList, systemFilter);
     systemSelect.update({ value: systemFilterToId(systemFilter), options: systemEntries });
@@ -571,19 +652,22 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     paintFilterControls(systemList);
     list.dataset.view = railView;
 
-    if (foldersPending) {
+    const systemsStatus = systemsFailed ? 'failed' : systemsState.systems === null ? 'loading' : 'ready';
+    // Systems chosen and not read yet: the skeleton, as the page shows, not "none yet".
+    if (foldersPending || (tab === 'system' && surface() === 'rail' && systemsStatus === 'loading')) {
+      paintTypeSelect(null, systemsStatus);
       showLoading();
       return;
     }
     const label = scopeLabel(effective, groups, folderList);
+    // The rail lists what was made for a chat with the designs only while it is narrowed to that chat.
+    const artifacts = chatOnly === null ? state.data.artifacts ?? [] : [];
     const filters = { query, tab, system: systemFilter };
-    const { scoped, items, shownDesigns, counts } = libraryItems({ designs: all, systems: systemList, scope: effective, folders: folderList, designsRoot: root, filters, sort, manual: manualProjects, surface: 'rail' });
-    tabsHandle.update({ items: RAIL_TABS.map(({ id, label: tabLabel }) => ({ id, label: tabLabel, count: counts[id] })) });
-    // Below 380 px the counts leave the tabs (CSS); each tab keeps its count in its accessible name. They count designs only.
-    for (const tabButton of tabsHost.querySelectorAll<HTMLElement>('[role=tab]')) {
-      const entry = RAIL_TABS.find((item) => item.id === tabButton.dataset.id);
-      if (entry) tabButton.setAttribute('aria-label', `${entry.label}, ${counts[entry.id]}`);
-    }
+    const { scoped, items, lead, shownDesigns, shownSystems, shownArtifacts, scopedArtifacts, counts, tab: shownTab } = libraryItems({ designs: all, systems: systemList, artifacts, scope: effective, folders: folderList, designsRoot: root, filters, sort, opened: openedTimes(), manual: manualProjects, surface: surface() });
+    // A remembered type this build no longer lists (or the old Systems tab) reads as All types.
+    if (shownTab !== tab) tab = shownTab;
+    paintTypeSelect(counts, systemsStatus);
+    paintFilterControls(systemList);
     const rowView: DesignRowView = { scope: effective, groups, root, manual: manualProjects, menu: { folder: null, project: null } };
     // This chat leads whatever the list below shows, an empty filter result included.
     const chat = thisChatGroup(everything, session, { searching: query.trim() !== '', chatOnly: chatOnly !== null });
@@ -593,7 +677,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
         options.onOpen(slug);
       };
       groupRows.dataset.view = railView;
-      groupRows.append(...chat.designs.map((design) => mountDesignRow(design, { variant: railView === 'titles' ? 'titles' : 'rail', view: { ...rowView, menu: menuFor(design) }, actions: options.actions, onOpen: fromGroup, thumbs: groupThumbs, swatchOf: swatches })));
+      groupRows.append(...chat.designs.map((design) => mountDesignRow(design, { variant: railView === 'titles' ? 'titles' : 'rail', view: { ...rowView, menu: menuFor(design) }, actions: options.actions, onOpen: fromGroup, thumbs: groupThumbs, swatchOf: swatches, sort, opened: openedTimes() })));
       if (chat.showAll) {
         const showAll = btn({ label: chat.showAll.label, variant: 'ghost', size: 'xs', onClick: () => setChatOnly(session) });
         showAll.el.setAttribute('aria-label', chat.showAll.aria);
@@ -603,13 +687,15 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
       restHeading.textContent = label ?? 'All designs';
       restHeading.hidden = false;
     }
-    const empty = emptyStateOf({ all, scoped, shown: shownDesigns, scope: effective, scopeLabel: label, folderName: folder?.name ?? null, filters, systems: systemList, systemsFailed, draggable: false, surface: 'rail' });
+    const empty = emptyStateOf({ all, scoped, shown: shownDesigns, shownSystems, artifacts, scopedArtifacts, shownArtifacts, scope: effective, scopeLabel: label, folderName: folder?.name ?? null, filters: { ...filters, tab }, systems: systemList, systemsFailed, draggable: false, surface: surface() });
     if (empty) {
       const wrap = h('div');
       mountLibraryEmpty(wrap, empty, {
+        onNewBoard: () => options.onNew('whiteboard'),
         ...(systemsState.systems !== null && systemList.length === 0 && !systemsFailed ? { firstRun: { onNewSystem: () => newSystem(), onExistingSystem: () => newSystem('existing') } } : {}),
         onAction: () => {
           if (empty.action === 'new') options.onNew('canvas');
+          else if (empty.action === 'new-type') options.onNew(empty.type ?? 'canvas');
           else if (empty.action === 'show-all') setScope(ALL_SCOPE);
           else if (empty.action === 'new-system') newSystem();
           else if (empty.action === 'retry-systems') void systemStore.load();
@@ -629,8 +715,21 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
       });
       list.append(h('li', { class: 'dc-list-message' }, wrap));
     } else {
-      // The rail lists designs only: a system is reached through its chip on a row, the entry under the list or the header icon.
-      list.append(...items.flatMap((item) => (item.kind === 'design' ? [mountDesignRow(item.design, { variant: railView === 'titles' ? 'titles' : 'rail', view: { ...rowView, menu: menuFor(item.design) }, actions: options.actions, onOpen: fromList, thumbs, swatchOf: swatches })] : [])));
+      const variant = railView === 'titles' ? 'titles' : 'rail';
+      list.append(
+        ...items.flatMap((item) => {
+          switch (item.kind) {
+            case 'design':
+              return [mountDesignRow(item.design, { variant, view: { ...rowView, menu: menuFor(item.design) }, actions: options.actions, onOpen: fromList, thumbs, swatchOf: swatches, sort, opened: openedTimes() })];
+            case 'artifact':
+              return [mountArtifactItem(item.artifact, variant, fromList, options.actions)];
+            case 'unknown':
+              return [mountUnknownItem(item.artifact, variant)];
+            case 'system':
+              return [systemRowFor(item, item.system === lead)];
+          }
+        }),
+      );
     }
     const live = new Set(all.map((design) => design.slug));
     for (const [slug, handle] of thumbs) {
@@ -648,12 +747,27 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     }
   };
 
+  /** A system among the rows: the page's tile, as this view draws it. */
+  const systemRowFor = (item: Extract<LibraryItem, { kind: 'system' }>, lead: boolean): HTMLElement => {
+    const open = (id: string, target?: 'preview'): void => {
+      openedSystemRow = true;
+      options.actions.onOpenSystem?.(id, target);
+    };
+    const actions = {
+      label: (directory: string): string => projects.find((project) => sameDirectory(project.directory, directory))?.name ?? folderName(directory),
+      onOpen: (id: string) => open(id),
+      onPreview: (id: string) => open(id, 'preview'),
+      onShowDesigns: (id: string) => filterBySystem(id),
+    };
+    return railView === 'titles' ? mountSystemTitleRow(item.system, actions) : mountRailSystemRow(item.system, { ...actions, lead });
+  };
+
   // Settings and designs can change under us (a folder switch, an agent writing a file).
   let signature = '';
   scope.add(
     store.subscribe(() => {
       const state = store.getState();
-      const next = `${state.designs.status}:${state.designs.data?.root ?? ''}:${JSON.stringify(state.designs.data?.projectFolders ?? null)}:${JSON.stringify(state.designs.data?.designs ?? null)}:${JSON.stringify(state.designs.data?.loose ?? null)}:${state.designs.error?.message ?? ''}:${JSON.stringify(state.settings.data?.previousRoots ?? null)}`;
+      const next = `${state.designs.status}:${state.designs.data?.root ?? ''}:${JSON.stringify(state.designs.data?.projectFolders ?? null)}:${JSON.stringify(state.designs.data?.designs ?? null)}:${JSON.stringify(state.designs.data?.artifacts ?? null)}:${JSON.stringify(state.designs.data?.loose ?? null)}:${state.designs.error?.message ?? ''}:${JSON.stringify(state.settings.data?.previousRoots ?? null)}`;
       if (next === signature) return;
       signature = next;
       paintList();
@@ -663,6 +777,10 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   scope.add(() => clearInterval(minute));
   scope.add(folderStore.subscribe(paintList));
   scope.add(systemStore.subscribe(paintList));
+  // Opened times only change the order while the list is sorted by them.
+  scope.add(subscribeOpened(() => {
+    if (sort === 'opened') paintList();
+  }));
   // The chat the rail is open in: a mark click opens the rail in that chat, and the user can switch chats with it open.
   let sessionSeen = currentSession();
   scope.add(
@@ -683,18 +801,17 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
   void host.storage.get(sortStorageKey('panel')).then((stored) => {
     sort = sortFromStored(stored);
     sortSelect.update({ value: sort });
+    if (sort === 'opened') void loadOpened();
     paintList();
   });
   void host.storage.get(railViewStorageKey).then((stored) => {
     railView = railViewFromStored(stored);
     paintList();
   });
-  void host.storage.get(tabStorageKey('panel')).then((stored) => {
-    // Only an untouched tab takes the remembered one: a choice made while this was loading wins.
-    if (tab === 'all') {
-      tab = railTabFromStored(stored);
-      tabsHandle.update({ activeId: tab });
-    }
+  // The Type reads `list-type:panel`, else the old kind tab mapped (AD-L2); the old key is only read.
+  void Promise.all([host.storage.get(typeStorageKey('panel')), host.storage.get(tabStorageKey('panel'))]).then(([stored, legacy]) => {
+    // Only an untouched Type takes the remembered one: a choice made while this was loading wins.
+    if (!typeTouched) tab = typeFromStored(stored, legacy, surface());
     paintList();
   });
   void host.storage.get(railSystemStorageKey).then((stored) => {
@@ -725,7 +842,11 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     focusSystems: () => (systemsOpener === 'foot' ? foot : systemsButton).focus(),
     focusSystemEntry: (id) => {
       const escaped = CSS.escape(id);
-      (list.querySelector<HTMLElement>(`[data-id="${escaped}"] .dc-sys-main, .dc-design-system-chip[data-system-id="${escaped}"]`) ?? (systemsOpener === 'foot' ? foot : systemsButton)).focus();
+      const row = list.querySelector<HTMLElement>(`[data-id="${escaped}"] :is(.dc-sys-main, .dc-row-main)`);
+      const chip = list.querySelector<HTMLElement>(`.dc-design-system-chip[data-system-id="${escaped}"]`);
+      const fromRow = openedSystemRow;
+      openedSystemRow = false;
+      ((fromRow ? row ?? chip : chip ?? row) ?? (systemsOpener === 'foot' ? foot : systemsButton)).focus();
     },
     filterBySystem,
     dispose: () => {
@@ -736,7 +857,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
       for (const handle of groupThumbs.values()) handle.dispose();
       groupThumbs.clear();
       search.dispose();
-      tabsHandle.dispose();
+      typeSelect.dispose();
       showSelect.dispose();
       systemSelect.dispose();
       sortSelect.dispose();

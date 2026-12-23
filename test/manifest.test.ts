@@ -37,7 +37,7 @@ test('the manifest parses with the SDK host parser', () => {
   assert.equal(contributes.panel.entry, 'dist/panel/index.html');
   assert.equal(contributes.background?.entry, 'dist/background/index.html');
   assert.equal(contributes.service?.entry, 'dist/service/main.js');
-  assert.deepEqual(contributes.commands?.map((command) => command.name), ['design', 'page', 'design-system']);
+  assert.deepEqual(contributes.commands?.map((command) => command.name), ['design', 'page', 'board', 'data', 'design-system']);
   assert.deepEqual(contributes.actions?.map((action) => [action.id, action.label]), [
     ['open-as-page', 'Open as page'],
     ['open-file-as-page', 'Open as page in Design Chamber'],
@@ -57,13 +57,22 @@ test('the manifest carries every SDK 2.7 key, so users approve once', () => {
     requiresProject: false,
   });
   assert.deepEqual(contributes.sessionEvents, { events: ['turn-started', 'turn-finished', 'turn-failed'] });
+  // The refresh chat (phase-5-data-plan.md §5.3): start, send, status and stop. `content` would read the agent's answers and
+  // `answers` would answer its permissions; neither is ever asked for.
+  assert.deepEqual(contributes.sessionControl, {});
   assert.equal(contributes.instructions, true);
   assert.equal(contributes.skills, 'dist/skills');
   assert.equal(contributes.opencodePlugin, 'dist/plugin');
   assert.deepEqual(contributes.mentions, { label: 'Designs' });
-  assert.deepEqual(contributes.tools?.map((tool) => tool.match), ['design_check', 'design_list', 'design_read']);
-  assert.deepEqual(contributes.blocks?.map((block) => block.name), ['DesignCard', 'DirectionPick', 'SystemAsk']);
-  assert.deepEqual(contributes.blocks?.map((block) => block.entry), ['dist/blocks/index.html', 'dist/blocks/index.html', 'dist/blocks/index.html']);
+  assert.deepEqual(contributes.tools?.map((tool) => tool.match), ['design_check', 'design_look', 'design_list', 'design_read']);
+  assert.deepEqual(contributes.blocks?.map((block) => block.name), ['DesignCard', 'DirectionPick', 'SystemAsk', 'DataCard']);
+  assert.deepEqual(contributes.blocks?.map((block) => block.entry), ['dist/blocks/index.html', 'dist/blocks/index.html', 'dist/blocks/index.html', 'dist/blocks/index.html']);
+  // The fourth and last block slot (Phase 4 PR 7, T0-7): a data part, shown in the shared block frame.
+  assert.equal(contributes.blocks?.length, GUEST_BLOCKS_MAX);
+  const dataCard = contributes.blocks?.find((block) => block.name === 'DataCard');
+  assert.deepEqual(dataCard?.args, ['slug', 'part']);
+  assert.equal(dataCard?.answers, undefined);
+  assert.ok((dataCard?.description.length ?? 0) > 0 && (dataCard?.description.length ?? 0) <= GUEST_BLOCK_DESCRIPTION_MAX);
   assert.equal(contributes.blocks?.find((block) => block.name === 'DirectionPick')?.answers, true);
   assert.equal(contributes.blocks?.find((block) => block.name === 'DesignCard')?.answers, undefined);
 });

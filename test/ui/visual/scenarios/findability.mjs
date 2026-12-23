@@ -12,8 +12,8 @@ const tipAndHeader = async (h, width, theme) => {
   await h.listReady(p);
   await h.thumbsReady(p);
   await p.settle(300);
-  h.check(await p.guest('return !!doc.querySelector(".dc-rail-tip .oc-sdk-banner") && !doc.querySelector(".dc-rail-tip").hidden'), `${tag}: the first-run tip shows above the search`);
-  h.check(await p.guest('const tip = doc.querySelector(".dc-rail-tip"); const search = doc.querySelector(".dc-rail-filters"); return !!(tip.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING)'), `${tag}: the tip sits between the header and the filters`);
+  h.check(await p.guest('return !!doc.querySelector(".dc-rail-tip .oc-sdk-banner") && !doc.querySelector(".dc-rail-tip").hidden'), `${tag}: the first-run tip shows under the search`);
+  h.check(await p.guest('const tip = doc.querySelector(".dc-rail-tip"); const search = doc.querySelector(".dc-rail-filters"); return search.getBoundingClientRect().bottom <= tip.getBoundingClientRect().top && !!(search.compareDocumentPosition(tip) & Node.DOCUMENT_POSITION_FOLLOWING)'), `${tag}: the tip sits between the search and the list`);
   h.check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth'), `${tag}: no horizontal overflow with the tip`);
   await p.shot(`${tag}-1-tip`);
 
@@ -59,6 +59,9 @@ const tipAndHeader = async (h, width, theme) => {
   await p.settle(200);
   await p.shot(`${tag}-5-comments-sheet`);
   await p.key('Escape');
+  // The rail of a computer docks the drawer under the wall, where it closes by its button, as on the page.
+  if (await p.guest('return !!doc.querySelector(".dc-dock .dc-sheet")')) await p.click('.dc-dock .dc-sheet-head .dc-iconbtn');
+  await p.settle(500);
   h.check((await p.guest('return doc.querySelector(".dc-compact-actions .dc-comments-chip").getAttribute("aria-pressed")')) === 'false', `${tag}: the chip is not pressed once its sheet is closed`);
 
   await p.click('.dc-compact-actions .dc-versions-btn');
@@ -93,7 +96,9 @@ const restoreRail = async (h, width, theme) => {
   await p.settle(300);
   h.check(!(await p.guest('return !!doc.querySelector(".dc-sheet[data-variant=dialog]")')), `${tag}: restoring asks nothing first`);
   h.check(await p.guest('const n = doc.querySelector(".dc-notices .dc-restore-notice"); return n.closest("[aria-live=polite]") !== null && /Restored v\\d+/.test(n.textContent) && /Undo/.test(n.textContent)'), `${tag}: the notice sits in the live region with the title and an Undo`);
-  h.check(!(await p.guest('return !!doc.querySelector(".dc-sheet")')), `${tag}: the Versions sheet closed so the notice shows`);
+  h.check(await p.guest('const d = doc.querySelector(".dc-dock .dc-sheet-panel"); return d === null ? !doc.querySelector(".dc-sheet") : doc.querySelector(".dc-notices .dc-restore-notice").getBoundingClientRect().bottom <= d.getBoundingClientRect().top + 0.5'), `${tag}: Versions does not hide the notice`);
+  if (await p.guest('return !!doc.querySelector(".dc-dock .dc-sheet")')) await p.click('.dc-dock .dc-sheet-head .dc-iconbtn');
+  await p.settle(500);
   h.check(await p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth'), `${tag}: no horizontal overflow with the notice`);
   await p.shot(`${tag}-1-restored`);
 
@@ -109,10 +114,16 @@ const restoreRail = async (h, width, theme) => {
   const failNext = (message) => p.host(`${FAKE}.failNextRestore(${JSON.stringify(message)})`);
   const focused = () => p.guest('const a = doc.activeElement; return a ? { text: (a.textContent || "").trim().slice(0, 24), tag: a.tagName, inNotice: !!a.closest(".dc-restore-notice"), inWall: !!a.closest(".dc-wall"), inSheet: !!a.closest(".dc-sheet"), restore: a.dataset.restore ?? null } : null');
   const restoreRow = async (nth) => {
+    // The docked drawer stays open after a restore: close it so the list is read fresh.
+    if (await p.guest('return !!doc.querySelector(".dc-dock .dc-sheet")')) {
+      await p.click('.dc-dock .dc-sheet-head .dc-iconbtn');
+      await p.settle(600);
+    }
     await p.click('.dc-compact-actions .dc-versions-btn');
     await p.waitFor('return !!doc.querySelector(".dc-version")', 'versions');
     await p.click('.dc-version .oc-sdk-btn', { text: 'Restore', nth });
-    await p.waitFor('return /Undo/.test(doc.querySelector(".dc-notices")?.textContent ?? "")', 'the restore notice again');
+    // The notice eases in (the wall slides off it over 200 ms): wait until Undo is what a click would hit.
+    await p.waitFor('const undo = [...doc.querySelectorAll(".dc-restore-notice .oc-sdk-btn")].find((n) => n.textContent.trim() === "Undo"); if (!undo) return false; const r = undo.getBoundingClientRect(); return undo.contains(doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))', 'the restore notice again');
   };
   await restoreRow(1);
   await failNext('The local service stopped answering.');
@@ -143,6 +154,11 @@ const restoreRail = async (h, width, theme) => {
   h.check(await p.guest('return !/Try again/.test(doc.querySelector(".dc-notices").textContent)'), `${tag}: Try again undoes it and clears the error`);
 
   // A failed restore leaves the Versions list as it was and says so in a host toast.
+  // The docked drawer stays open after a restore: close it so the list is read fresh.
+  if (await p.guest('return !!doc.querySelector(".dc-dock .dc-sheet")')) {
+    await p.click('.dc-dock .dc-sheet-head .dc-iconbtn');
+    await p.settle(600);
+  }
   await p.click('.dc-compact-actions .dc-versions-btn');
   await p.waitFor('return !!doc.querySelector(".dc-version")', 'versions');
   await p.host(`${FAKE}.failNextRestore('The local service stopped answering.')`);

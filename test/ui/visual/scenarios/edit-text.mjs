@@ -22,7 +22,7 @@ const AREA = '.dc-editor textarea';
 const SAVED = { edit: { id: 'e_visual001', label: 'Text updated in Home', files: ['screens/home.html'], undoable: true }, version: null, coalesced: false, stamps: { file: 'x' } };
 
 export const run = async (helpers) => {
-  const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep } = helpers;
+  const { openPage, check, checkSoon, listReady, thumbsReady, wallReady, sleep, straight } = helpers;
   const only = process.env.DC_EDIT_ONLY ? new RegExp(process.env.DC_EDIT_ONLY) : null;
 
   for (const [kind, width, theme] of VARIANTS) {
@@ -91,7 +91,7 @@ export const run = async (helpers) => {
     await checkSoon(async () => (await attr(`${TOOLBAR} [data-action=edit]`, 'aria-disabled')) === null && !(await p.guest(`return doc.querySelector('${TOOLBAR} [data-action=edit]').disabled`)), `${tag}: Edit text becomes usable once the frame and the file answered`);
     check(await visible('.dc-composer'), `${tag}: the comment box opens as before`);
     check(await inside(TOOLBAR), `${tag}: the toolbar stays inside the viewer`);
-    check((await p.guest(`return [...doc.querySelectorAll('${TOOLBAR} .oc-sdk-btn')].map((b) => b.getAttribute('aria-label')).join('|')`)) === 'Edit text|Comment|Ask agent', `${tag}: Edit text, Comment and Ask agent`);
+    check((await p.guest(`return [...doc.querySelectorAll('${TOOLBAR} .oc-sdk-btn')].map((b) => b.getAttribute('aria-label')).join('|')`)) === 'Edit text|Properties|Code|Link to…|Comment|Ask agent', `${tag}: Edit text, Properties, Code, Link to…, Comment and Ask agent`);
     check(await noOverflow(), `${tag}: no horizontal overflow`);
     await p.shot(`${tag}-1-select`);
 
@@ -209,8 +209,8 @@ export const run = async (helpers) => {
     // keyboard: arrows move along the toolbar, Esc closes it and returns to the wall
     await p.guest(`doc.querySelector('${TOOLBAR} [data-action=edit]').focus()`);
     await p.key('ArrowRight', { focus: `${TOOLBAR} [data-action=edit]` });
-    check(await p.guest(`return doc.activeElement === doc.querySelector('${TOOLBAR} [data-action=comment]')`), `${tag}: the right arrow moves to the next action`);
-    await p.key('Escape', { focus: `${TOOLBAR} [data-action=comment]` });
+    check(await p.guest(`return doc.activeElement === doc.querySelector('${TOOLBAR} [data-action=properties]')`), `${tag}: the right arrow moves to the next action (Properties)`);
+    await p.key('Escape', { focus: `${TOOLBAR} [data-action=properties]` });
     await checkSoon(async () => !(await visible(TOOLBAR)), `${tag}: Esc closes the toolbar`);
     await checkSoon(() => p.guest('return doc.activeElement === doc.querySelector(".dc-wall")'), `${tag}: and returns the keyboard to the wall`);
 
@@ -248,7 +248,7 @@ export const run = async (helpers) => {
     await p.waitFor('return !!doc.querySelector(".dc-edit-notice")', 'the notice of the save that finished', 15000);
     const undoOff = () => p.guest('const b = [...doc.querySelectorAll(".dc-edit-notice .oc-sdk-btn")].find((n) => n.textContent.trim() === "Undo"); return !!b && b.disabled');
     check(await undoOff(), `${tag}: a notice made while an old version is on show starts with Undo off`);
-    check(((await text('.dc-edit-notice .oc-sdk-banner-body')) ?? '') === "You're viewing an old version.", `${tag}: and says why`);
+    check(straight((await text('.dc-edit-notice .oc-sdk-banner-body')) ?? '') === "You're viewing an old version.", `${tag}: and says why`);
     check(await visible('.dc-edit-notice .oc-sdk-banner-body'), `${tag}: the reason is visible`);
     await p.shot(`${tag}-9-undo-off`);
     // A forced click (past the disabled state) still sends nothing: the notice stays as it was.

@@ -158,6 +158,7 @@
       "**Sandbox & CSP**: every guest iframe has `sandbox` without `allow-same-origin` for agent HTML, a CSP, a srcdoc/blob feed, and `postMessage` source/origin checked both ways; the token and host bridge never reach a guest. Try a design that attempts to read `parent`, call the service, and navigate the top frame.",
       "**Loopback service**: bound to 127.0.0.1; bearer token required on every route, assets, thumbnails and export included; wrong and missing token rejected; path containment attacked with `..`, absolute paths, encoded and backslash variants, drive letters and symlinks.",
       "**Filesystem writes**: only inside the designs root; atomic; snapshot before overwrite; nothing deleted that the service did not create (Delete moves a design to `<root>/.trash`); changing the folder never moves existing designs; behaviour on a missing or unwritable folder.",
+      "**Older builds safe**: a folder with an `artifact.json` or an unshipped type is classified with `classifyFolder` first, shown inert and never changed (mutating routes answer 409).",
       "**Untrusted HTML**: renders only in a sandboxed iframe; single-file export inlines assets without executing anything; comment selectors and snippets are escaped wherever shown or sent to chat; thumbnails fall back to a live mini-iframe when headless Chrome is missing.",
       "**Theme fidelity**: host tokens only (grep UI sources for raw hex), live theme switch, light and dark, contrast at AA."
     ]
@@ -187,7 +188,7 @@
   "agents_md": {
     "gotchas": [
       "- **Sources of truth:** `docs/BRIEF.md` (owner decisions; anything not listed there is open, so ask, don't guess; edit it only on the user's instruction) and `docs/SPEC.md` (the technical spec, the authority for architecture and lanes; changes go through the architect).",
-      "- **OpenChamber SDK `apiVersion: 1`, target OpenChamber >= 2.7.0 (SDK 2.7.0, pinned in `package.json`).** Reference docs live in `~/Documents/GitHub/openchamber/packages/sdk/` (`DOCUMENTATION.md`, `API.md`, `GUEST_SERVICES.md`, `examples/`), read-only; verify an API there before using it.",
+      "- **OpenChamber SDK `apiVersion: 1`, target OpenChamber >= 2.8.0 (SDK 2.8.1, pinned in `package.json`).** Reference docs live in `~/Documents/GitHub/openchamber/packages/sdk/` (`DOCUMENTATION.md`, `API.md`, `GUEST_SERVICES.md`, `examples/`), read-only; verify an API there before using it.",
       "- **Never declare `provides: [\"browser\"]`.** It would fight Design Canvas.",
       "- **`openchamber-design-canvas` (v0.3.0, MIT, same owner) is a parts bin, not a base.** Reuse Chrome discovery, wall pan/zoom math, design-system precedence, prompt rules, presets and gates; do not inherit its external-Chrome-window + Vite-dev-server architecture. Read-only. Design Chamber is not that tool: rendering is in-app.",
       "- **Agent-written HTML is untrusted.** It renders only in a sandboxed srcdoc/blob iframe with a CSP; never combine `allow-scripts` with `allow-same-origin`; `postMessage` source and origin are checked both ways; guests never see the bearer token or host bridge; agent HTML never goes into the host DOM.",
@@ -197,7 +198,7 @@
       "- **No dev server, so a UI change is seen in the visual harness or a folder install.** The harness (`test/ui/visual/shoot.mjs`, Dev commands) runs the built UI on a fake service; folder-installing this extension into the user's running OpenChamber for smoke tests is allowed (`docs/BRIEF.md`; steps in `documentation/smoke/REPORT.md` and the browser-tester file).",
       "- **`rules/**` (design-rules content: bundled presets and agent instructions) is written by a separate rules author**, not by this roster: read it, don't edit it unless the task is about it.",
       "- **The WP0 interface files change only through the main agent**, who notifies every lane (`docs/SPEC.md` §14): `src/shared/{types,api,limits,bridge-protocol,design-json}.ts` and `src/service/{main,http,context}.ts`. Files two builders both touch (the panel/page entry `src/ui/main.ts`, shared types the UI imports) are sequenced by the main agent. The layout is `docs/SPEC.md` §12; if it and this file disagree, the spec wins.",
-      "- **Process:** GitHub repo `design-chamber` (public, MIT), default branch `master`, protected: no direct pushes. Work on a branch, open a PR (template in `.github/`); CI (Ubuntu, Windows, Fedora; `.github/workflows/ci.yml`) must pass and 1 approval is required; only the owner merges (bypass). Head branches auto-delete. macOS is not in CI: run `npm run check` on a Mac for macOS-affecting changes. Pushing a branch and opening a PR are still user-gated (protocol §6).",
+      "- **Process:** GitHub repo `design-chamber` (public, MIT), default branch `master`, protected: no direct pushes. Work on a branch, open a PR (template in `.github/`); CI (Ubuntu, Windows, macOS, Fedora; `.github/workflows/ci.yml`) must pass and 1 approval is required; only the owner merges (bypass). Head branches auto-delete. Pushing a branch and opening a PR are still user-gated (protocol §6).",
       "- **`.env` is not expected.** If one is ever created it may be read and updated; its values never reach a commit, a log or a report."
     ],
     "architecture": [
@@ -273,7 +274,7 @@
       "description": "Use ONLY when designing the implementation approach for a feature or solving a cross-cutting architectural problem. Produces a senior-level technical spec, threat model and edge cases included, that a developer can implement without questions. Do NOT use for writing code."
     },
     "backend-developer": {
-      "focus": "All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent",
+      "focus": "All non-presentation code: `src/shared/**`, `src/service/**`, `src/guest/**` (incl. `bridge/**` and `fakes/*.ts`), `src/cli/**`, `src/plugin/**`, `test/**` except `test/ui/**`; layout per `docs/SPEC.md` §12; the WP0 interface files only through the main agent",
       "hands_off_to": "main agent (then qa-tester)",
       "template": "backend-developer-design-chamber",
       "body_file": ".agents/roles/backend-developer.md",
@@ -285,7 +286,7 @@
       "description": "Use when building or modifying {{stack.data_layer_summary}}. Frontend UI and pages belong to ui-ux-developer."
     },
     "ui-ux-developer": {
-      "focus": "Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles.css`) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars",
+      "focus": "Presentation: `src/ui/**` (the rail, page, wall and other frames, `components/`, `model/`, `styles/<lane>.css`; `src/ui/styles.css` itself is the main agent's) and `test/ui/**` (view-model tests and the visual harness scenarios); layout per `docs/SPEC.md` §12; carries the Design and Usability bars",
       "hands_off_to": "main agent (then qa-tester)",
       "description": "Use when building or modifying UI in `src/ui/**` and `test/ui/**` (panel and page markup, styles, layouts, the visual harness, accessibility), native to the OpenChamber look. Service, shared types, guest logic, CLI, plugin and other tests belong to backend-developer.",
       "template": "ui-ux-developer-design-chamber",

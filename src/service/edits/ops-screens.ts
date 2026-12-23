@@ -68,18 +68,18 @@ const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes)
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
 
 /** A title as the notice and the ledger quote it: one line, clipped. */
-const quoted = (title: string): string => clip(oneLine(title), HAND_EDIT_QUOTE_MAX);
+export const quoted = (title: string): string => clip(oneLine(title), HAND_EDIT_QUOTE_MAX);
 
 // ---- reads (every one before any write) ----
 
 /** `screens` is the normalised list of this same read: flow and direction facts come from it, never from the older record. */
-type ScreenList = { raw: JsonValue[]; ids: string[]; screens: Screen[]; titleOf: (id: string) => string };
+export type ScreenList = { raw: JsonValue[]; ids: string[]; screens: Screen[]; titleOf: (id: string) => string };
 
 /**
  * design.json's raw screen list, refused unless the design is a canvas with a readable
  * design.json whose screen-list stamp is the one the wall acted on.
  */
-const readScreenList = async (record: DesignRecord, dir: string, stamp: string): Promise<ScreenList> => {
+export const readScreenList = async (record: DesignRecord, dir: string, stamp: string): Promise<ScreenList> => {
   if (record.design.kind !== 'canvas') throw new ApiError('invalid', PAGE_HAS_NO_SCREENS_MESSAGE);
   if (record.designJson === 'missing') throw new ApiError('invalid', NO_DESIGN_JSON_MESSAGE);
   if (record.designJson === 'invalid') throw new ApiError('invalid', DESIGN_JSON_UNREADABLE_MESSAGE);
@@ -124,7 +124,7 @@ const readScreenFile = async (dir: string, id: string, expected: FileStamp | nul
 };
 
 /** Every `screens/*.html` stem on disk, lower-cased (a case-insensitive disk must not collide). */
-const screenStemsOnDisk = async (dir: string): Promise<string[]> => {
+export const screenStemsOnDisk = async (dir: string): Promise<string[]> => {
   const names = await readdir(path.join(dir, 'screens')).catch((error: unknown) => {
     if (codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR') return [];
     throw error;

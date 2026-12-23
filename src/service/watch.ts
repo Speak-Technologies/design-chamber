@@ -16,6 +16,8 @@
 // bundle and is ignored like the dot folders (not fingerprinted either); `references/**` is the
 // design's input material and reaches the hub as one `references` event, never inside `files`,
 // so it is never agent writing, a thumbnail, a version or a check.
+// A data page's `incoming/**` is the agent's drop box (Phase 5 T17): it leaves the batch too and reaches only the
+// `onIncoming` listeners, because rows arriving are not agent writing. Any other item keeps its `incoming/` as files.
 //
 // Loose HTML files directly in the root (agent-guidance spec §3.5) are not designs, but the
 // panel offers to import them: a root-level `*.html`/`*.htm` event schedules a root rescan, and
@@ -53,15 +55,15 @@ import { watch as fsWatch, type FSWatcher } from 'node:fs';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { designFileClass } from '../shared/design-files.ts';
+import { designFileClass, INCOMING_DIR } from '../shared/design-files.ts';
 import { SYSTEM_ID_PATTERN, WATCH_DEBOUNCE_MS, WATCH_POLL_MS } from '../shared/limits.ts';
 import { SYSTEMS_DIR } from '../shared/system-json.ts';
 import type { SystemChangeKind } from '../shared/types.ts';
 import type { ChangeEmit, ChangeHub, Logger, SelfWrites, SettingsStore } from './context.ts';
 import { linuxRecursiveWatch } from './folder-watch.ts';
 import { isLooseHtmlName } from './loose.ts';
-import { foldsCase, isAtomicTempName, isSlug } from './paths.ts';
-import { isDirectory } from './root.ts';
+import { foldsCase, isAtomicTempName, isSlug, readChamberText } from './paths.ts';
+import { classifyDir, isDirectory } from './root.ts';
 import { parseImportedFrom } from './store.ts';
 
 /** Top-level files whose mtime/size the poll backstop fingerprints (SPEC §9.4). */
@@ -77,10 +79,8 @@ const IMPORTED_STATE_READ_MAX = 1024 * 1024;
  * folder is seen. Only a yes or no comes out of the file; anything unreadable is no.
  */
 export const isImportedFolder = async (dir: string): Promise<boolean> => {
-  const file = path.join(dir, '.chamber', 'state.json');
-  const info = await lstat(file).catch(() => null);
-  if (info === null || !info.isFile() || info.size > IMPORTED_STATE_READ_MAX) return false;
-  const text = await readFile(file, 'utf8').catch(() => null);
+  // Only a plain state.json in a real `.chamber`: one read through a link (another design's) says nothing about this one.
+  const text = await readChamberText(dir, 'state.json', IMPORTED_STATE_READ_MAX);
   if (text === null) return false;
   try {
     const raw: unknown = JSON.parse(text);
@@ -90,8 +90,17 @@ export const isImportedFolder = async (dir: string): Promise<boolean> => {
   }
 };
 
-/** The `added` event for a design folder seen for the first time; Design Chamber's own copies carry `origin: 'user'`. */
-const addedEvent = async (slug: string, dir: string): Promise<ChangeEmit> => ({ slug, kind: 'added', ...((await isImportedFolder(dir)) ? { origin: 'user' as const } : {}) });
+/** True when artifact-state.json says a person made this item by hand. Unreadable or anything else is no. */
+const isMadeByHand = async (dir: string): Promise<boolean> => {
+  const text = await readChamberText(dir, 'artifact-state.json', IMPORTED_STATE_READ_MAX);
+  if (text === null) return false;
+  try {
+    const raw: unknown = JSON.parse(text);
+    return typeof raw === 'object' && raw !== null && (raw as { byHand?: unknown }).byHand === true; // Safe cast: an object, just checked.
+  } catch {
+    return false;
+  }
+};
 
 /** `<design>/.chamber/check.json`, written by the check CLI or the service's own run: a `checks` event, not a `files` one. */
 const CHECK_REPORT = '.chamber/check.json';
@@ -153,7 +162,9 @@ export const takeFingerprint = async (dir: string, budget: number = FINGERPRINT_
     const info = await stat(path.join(dir, entry.name)).catch(() => null);
     if (info !== null) fingerprint.set(entry.name, fingerprintEntry(info) ?? '');
   }
-  const folders = top.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink()).sort((a, b) => (a.name === 'assets' ? -1 : b.name === 'assets' ? 1 : byName(a, b)));
+  // `incoming/` is walked last, so a drop box full of files can't use up the budget of the page's own folders.
+  const place = (name: string): number => (name === 'assets' ? 0 : name.toLowerCase() === INCOMING_DIR ? 2 : 1);
+  const folders = top.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink()).sort((a, b) => place(a.name) - place(b.name) || byName(a, b));
   // `assets/` already has its mtime key; the others get a presence key like a walked folder does.
   for (const entry of folders) if (entry.name !== 'assets') fingerprint.set(`${entry.name}/`, 'dir');
   if (!nested) return fingerprint;
@@ -244,6 +255,21 @@ export const takeReferences = (files: Set<string>, caseFolds: boolean = foldsCas
   return found;
 };
 
+/** Take a data page's drop box out of its batch: true when there was anything of it. */
+export const takeIncoming = (files: Set<string>, caseFolds: boolean = foldsCase()): boolean => {
+  const found = [...files].filter((key) => {
+    const first = key.split('/')[0] ?? '';
+    return (caseFolds ? first.toLowerCase() : first) === INCOMING_DIR;
+  });
+  for (const key of found) files.delete(key);
+  return found.length > 0;
+};
+
+const isDataPage = async (dir: string, slug: string): Promise<boolean> => {
+  const found = await classifyDir(dir, slug).catch(() => null);
+  return found?.as === 'artifact' && found.type === 'data';
+};
+
 const diffFingerprints = (previous: Fingerprint, next: Fingerprint): string[] => {
   const changed: string[] = [];
   for (const [key, value] of next) if (previous.get(key) !== value) changed.push(key);
@@ -270,6 +296,17 @@ export type WatcherOptions = {
    * left there is the echo of a hand edit and is not reported. Without it every change is reported.
    */
   selfWrites?: SelfWrites;
+  /**
+   * The platform also tells of files written shortly BEFORE the watch began (macOS: FSEvents delivers late). Such an event
+   * is not a save: the baseline holds the file as it is. Default: macOS only, so no other platform pays for the look.
+   */
+  tellsHistory?: boolean;
+  /**
+   * The guard (guard/guard.ts): the agent saved these files of an item. Undefined when it has nothing to do; else the
+   * `files` event waits for it, so no view sees the agent's save before the user's edits are back. It never rejects
+   * and ends within `GUARD_SETTLE_MS`.
+   */
+  settle?: (slug: string, files: readonly string[]) => Promise<void> | undefined;
 };
 
 export type Watcher = {
@@ -288,6 +325,8 @@ export type Watcher = {
   setPollMs(ms: number): void;
   /** Called each time the backstop timer fires, so quiet mode needs no timer of its own. Returns the unsubscribe. */
   onTick(listener: () => void): () => void;
+  /** Called with a data page's slug when something in its `incoming/` changed. Returns the unsubscribe. */
+  onIncoming(listener: (slug: string) => void): () => void;
 };
 
 /** Pending debounced batch per slug (`ROOT_KEY` = a whole-root rescan). */
@@ -331,8 +370,13 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
   // writes to files that were replaced by rename.
   const watchImpl = options.watchImpl ?? (process.platform === 'linux' ? linuxRecursiveWatch : fsWatch);
 
+  const tellsHistory = options.tellsHistory ?? process.platform === 'darwin';
+
   let stopped = false;
   let currentRoot = settings.root();
+  /** When the current root’s watch began (the end of that millisecond: change times are finer), and every fingerprint as it was read then. */
+  let began = Date.now() + 1;
+  let baseline: ReadonlyMap<string, Fingerprint> = new Map();
   let watcher: FSWatcher | null = null;
   let watchErrorLogged = false;
   /** Set by a permanent failure: poll-only until the root changes. */
@@ -346,10 +390,32 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
   /** Where the next rotating sweep slice starts in the sorted slug list. */
   let sweepCursor = 0;
   const pending = new Map<string, PendingEntry>();
+  /** The batch of each item or system that is on its way out, until it is told. */
+  const flushing = new Map<string, Promise<void>>();
   let pollTimer: ReturnType<typeof setInterval> | null = null;
   /** The backstop's interval now; `pollMs` is the active one. */
   let intervalMs = pollMs;
   const tickListeners = new Set<() => void>();
+  const incomingListeners = new Set<(slug: string) => void>();
+
+  /**
+   * One batch of an item at a time. Windows tells one save several times, also in separate batches: while the first
+   * waits for `settle`, the next would still read the agent's bytes and tell the same save again. After it, it reads
+   * what the guard left, which is our own write and is dropped.
+   */
+  const inTurn = (key: string, flush: () => Promise<void>): Promise<void> => {
+    const root = currentRoot;
+    const before = flushing.get(key);
+    // Another designs folder meanwhile: the batch was about the old one.
+    const next = async (): Promise<void> => (currentRoot === root ? flush() : undefined);
+    const run = before === undefined ? flush() : before.then(next, next);
+    flushing.set(key, run);
+    const release = (): void => {
+      if (flushing.get(key) === run) flushing.delete(key);
+    };
+    void run.then(release, release);
+    return run;
+  };
 
   const schedule = (key: string, files: string[]): void => {
     if (stopped) return;
@@ -364,7 +430,7 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
         pending.delete(key);
         const batch = new Set(entry.files);
         const systemId = systemIdOf(key);
-        const run = key === ROOT_KEY ? scanRoot() : systemId !== null ? flushSystem(systemId, batch) : flushSlug(key, batch);
+        const run = key === ROOT_KEY ? scanRoot() : inTurn(key, () => (systemId !== null ? flushSystem(systemId, batch) : flushSlug(key, batch)));
         run.catch((error) => log.warn('watch.flush-failed', { key, error: error instanceof Error ? error.message : String(error) }));
       }, debounceMs),
     };
@@ -372,6 +438,26 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     entry.timer.unref?.();
     pending.set(key, entry);
   };
+
+  /**
+   * A new folder holding nothing but the service's own bytes: an item the user just made in Design Chamber (a blank
+   * whiteboard). One file with other bytes is the agent's. A folder seen before its first file is judged by its state.
+   */
+  const isOwnFolder = async (slug: string, dir: string, print: Fingerprint): Promise<boolean> => {
+    const selfWrites = options.selfWrites;
+    if (selfWrites === undefined) return false;
+    const files = [...print.keys()].filter((key) => !key.endsWith('/'));
+    if (files.length === 0) return isMadeByHand(dir);
+    for (const rel of files) if (!(await selfWrites.isEcho(slug, rel, dir))) return false;
+    return true;
+  };
+
+  /** The `added` event for a folder seen for the first time; what Design Chamber made itself carries `origin: 'user'`. */
+  const addedEvent = async (slug: string, dir: string, print: Fingerprint): Promise<ChangeEmit> => ({
+    slug,
+    kind: 'added',
+    ...((await isImportedFolder(dir)) || (await isOwnFolder(slug, dir, print)) ? { origin: 'user' as const } : {}),
+  });
 
   /** Fill knownSlugs/knownLoose/fingerprints WITHOUT emitting — used at startup and after a root switch. */
   const seedScan = async (): Promise<void> => {
@@ -382,6 +468,7 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     knownSystems = listing.systems;
     for (const slug of knownSlugs) fingerprints.set(slug, await fingerprint(path.join(root, slug), { nested: true }));
     for (const id of knownSystems) fingerprints.set(systemKey(id), await fingerprint(systemDirOf(root, id), { nested: true }));
+    if (root === currentRoot) baseline = new Map(fingerprints);
   };
 
   const systemDirOf = (root: string, id: string): string => path.join(root, SYSTEMS_DIR, id); // id passed SYSTEM_ID_PATTERN
@@ -427,8 +514,9 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     }
     for (const slug of current) {
       if (knownSlugs.has(slug)) continue;
-      fingerprints.set(slug, await fingerprint(path.join(root, slug), { nested: true }));
-      hub.emit(await addedEvent(slug, path.join(root, slug)));
+      const print = await fingerprint(path.join(root, slug), { nested: true });
+      fingerprints.set(slug, print);
+      hub.emit(await addedEvent(slug, path.join(root, slug), print));
     }
     knownSlugs = current;
     for (const id of knownSystems) {
@@ -477,6 +565,21 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     }
   };
 
+  /**
+   * Take out what only tells of a write from before the watch began: the file is as the baseline has it, and nothing was
+   * done to it since. The change time says so, which no tool can set back as it can the modification time. One in whole
+   * seconds comes from a coarse clock and proves nothing, so that file is told.
+   */
+  const dropHistory = async (key: string, dir: string, files: Set<string>, now: Fingerprint): Promise<void> => {
+    if (!tellsHistory) return;
+    for (const rel of [...files]) {
+      const value = now.get(rel);
+      if (value === undefined || rel.endsWith('/') || baseline.get(key)?.get(rel) !== value) continue;
+      const changed = await stat(path.join(dir, rel)).then((info) => info.ctimeMs, () => Infinity);
+      if (changed < began && changed % 1000 !== 0) files.delete(rel);
+    }
+  };
+
   const flushSlug = async (slug: string, files: Set<string>): Promise<void> => {
     if (stopped) return;
     const dir = path.join(currentRoot, slug); // slug passed isSlug at schedule time or came from readSlugs
@@ -487,8 +590,9 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     }
     if (!knownSlugs.has(slug)) {
       knownSlugs.add(slug);
-      fingerprints.set(slug, await fingerprint(dir, { nested: true }));
-      hub.emit(await addedEvent(slug, dir));
+      const print = await fingerprint(dir, { nested: true });
+      fingerprints.set(slug, print);
+      hub.emit(await addedEvent(slug, dir, print));
       return;
     }
     const previous = fingerprints.get(slug);
@@ -498,13 +602,24 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     // name is reported with it, because the fingerprint just moved past it and the poll backstop
     // would never see it again (a design.json left unreconciled, a design stuck provisional).
     if (previous !== undefined) for (const key of diffFingerprints(previous, next)) files.add(key);
+    await dropHistory(slug, dir, files, next);
     const hasReferences = takeReferences(files);
+    if (takeIncoming(new Set(files)) && (await isDataPage(dir, slug))) {
+      takeIncoming(files);
+      for (const listener of [...incomingListeners]) listener(slug);
+    }
     await dropEchoes(slug, dir, files);
     const hasDesignJson = files.delete('design.json');
     const hasChecks = files.delete(CHECK_REPORT);
     const rest = [...files].sort();
     if (hasDesignJson) hub.emit({ slug, kind: 'design' });
-    if (rest.length > 0) hub.emit({ slug, kind: 'files', files: rest });
+    if (rest.length > 0) {
+      const settled = options.settle?.(slug, rest);
+      if (settled !== undefined) await settled;
+      // Stopped, or another designs folder, while it waited.
+      if (stopped || path.join(currentRoot, slug) !== dir) return;
+      hub.emit({ slug, kind: 'files', files: rest });
+    }
     if (hasReferences) hub.emit({ slug, kind: 'references' });
     if (hasChecks) hub.emit({ slug, kind: 'checks' });
   };
@@ -529,6 +644,7 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     const next = await fingerprint(dir, { nested: true });
     fingerprints.set(key, next);
     if (previous !== undefined) for (const changed of diffFingerprints(previous, next)) files.add(changed);
+    await dropHistory(key, dir, files, next);
     await dropEchoes(systemSelfWritesKey(id), dir, files);
     const hasChecks = files.delete(CHECK_REPORT);
     const rest = [...files].sort();
@@ -678,6 +794,8 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     knownSystems = new Set();
     knownLoose = '';
     fingerprints.clear();
+    baseline = new Map();
+    began = Date.now() + 1;
     sweepCursor = 0;
     hub.emit({ slug: null, kind: 'root' });
     startFsWatch();
@@ -723,6 +841,10 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     onTick(listener) {
       tickListeners.add(listener);
       return () => void tickListeners.delete(listener);
+    },
+    onIncoming(listener) {
+      incomingListeners.add(listener);
+      return () => void incomingListeners.delete(listener);
     },
     stop() {
       if (stopped) return;

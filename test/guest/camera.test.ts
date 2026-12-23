@@ -6,6 +6,7 @@ import {
   clampCamera,
   FIT_MIN_WIDTH,
   fitAll,
+  CAMERA_FIT_SCALE_MIN,
   fitArea,
   focusArtboard,
   isBoxVisible,
@@ -138,7 +139,8 @@ test('fitArea: a drawer over the wall leaves the uncovered part to fit into, nev
   const boxes = layout.artboards.map(artboardBox);
   // The smoke layout: a ~580 px page with the 360 px drawer squeezing the wall used to fit to ~6 %.
   const squeezed = fitAll(boxes, { width: 100, height: 700 }, { padding: 56 });
-  assert.equal(squeezed.scale, CAMERA_SCALE_MIN);
+  // Only a Fit goes under the 5 % zoom floor, to its own floor.
+  assert.equal(squeezed.scale, CAMERA_FIT_SCALE_MIN);
   // Now the drawer lies over the right half (50 %): fit aims at the 290 px left uncovered.
   const area = fitArea({ width: 580, height: 700 }, 290);
   assert.deepEqual(area, { width: 290, height: 700, padding: 24 });

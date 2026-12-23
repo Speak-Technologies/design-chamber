@@ -9,10 +9,11 @@ import type { HitElement } from '../../shared/bridge-protocol.ts';
 import { PAGE_FILL_VIEWPORT_ID } from '../../shared/limits.ts';
 import type { Comment } from '../../shared/types.ts';
 import { h } from '../components/dom.ts';
-import { fitsHeight, placeCardAndToolbar, type Box } from '../model/card-place-model.ts';
+import { cardGoesTight, placeCardAndToolbar, type Box } from '../model/card-place-model.ts';
 import { composerDraftKey, createDraftStore, threadDraftKey } from '../model/comment-drafts.ts';
 import { viewportOf } from '../model/comments-model.ts';
 import { frameToScreen, pinFramePoint, type Point } from '../model/wall-model.ts';
+import { boxOf, enterMotion, leaveMotion } from '../components/motion.ts';
 import { createComposer, createThread, type CardHandle } from './comment-ui.ts';
 import type { CameraController } from './camera-controller.ts';
 import type { WallContext } from './wall-context.ts';
@@ -38,6 +39,8 @@ export type PopoverLayer = {
   setCompanion: (toolbar: HTMLElement | null) => void;
   /** The open card, if any. */
   current: () => Popover | null;
+  /** The element of the open composer for this selection moved: its ring, pin and card go to the new box. */
+  moveAnchor: (key: string, rect: Rect) => void;
   /** Seam S4: forget the selected element (the ask bar's chip was removed): closes an open composer, unless it holds text the user typed. */
   clearSelection: () => void;
   /** The comments changed: an open thread card follows its comment's status. */
@@ -86,16 +89,16 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     const card = popover.card.el;
     const covered = camera.coveredInsets();
     const stage = { w: ctx.surfaceSize.w - covered.right, h: ctx.surfaceSize.h - covered.bottom };
-    // A wall too short for the whole card (a phone's keyboard is up): the quote and heading go, the text box shrinks
-    // (styles.css `[data-tight]`), so the box and its buttons stay. Measured whole first, so it comes back with the room.
+    // A wall too short for the whole card (a phone's keyboard is up), or for the card with the toolbar on it (a narrow
+    // wall under a finger): the quote and heading go, the text box shrinks (`[data-tight]`), so the box, its buttons and
+    // the toolbar's stay. Measured whole and then compact, from the real boxes, so it comes back with the room.
     delete card.dataset.tight;
-    if (!fitsHeight(card.offsetHeight, stage.h)) card.dataset.tight = 'true';
-    const place = placeCardAndToolbar({
-      box: anchorBox(),
-      card: { w: card.offsetWidth, h: card.offsetHeight },
-      toolbar: companion ? { w: companion.offsetWidth, h: companion.offsetHeight } : null,
-      stage,
-    });
+    const whole = card.offsetHeight;
+    const toolbar = companion ? { w: companion.offsetWidth, h: companion.offsetHeight } : null;
+    card.dataset.tight = 'true';
+    const tight = card.offsetHeight;
+    if (!cardGoesTight({ card: whole, tight, toolbar: toolbar?.h ?? null, stage: stage.h })) delete card.dataset.tight;
+    const place = placeCardAndToolbar({ box: anchorBox(), card: { w: card.offsetWidth, h: card.offsetHeight }, toolbar, stage });
     card.style.left = `${Math.round(place.card.left)}px`;
     card.style.top = `${Math.round(place.card.top)}px`;
     if (!companion) return;
@@ -114,14 +117,17 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     follow();
   };
 
-  const close = (): void => {
+  /** `moving`: the wall is about to move, so the card goes at once instead of shrinking over a moving wall. */
+  const dismiss = (moving: boolean): void => {
     if (!popover) return;
+    const pin = boxOf(opener());
     const current = popover;
     popover = null;
     anchorBox = null;
     resized.unobserve(current.card.el);
     drafts.keep(current.draftKey, current.card.draft());
-    current.card.el.remove();
+    if (moving) current.card.el.remove();
+    else leaveMotion(current.card.el, 'card', { trigger: pin });
     current.board.selected.hidden = true;
     for (const pin of current.board.pins.values()) pin.removeAttribute('aria-expanded');
     document.querySelector('.dc-temp-pin')?.remove();
@@ -129,8 +135,10 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     if (current.commentId === null) deps.emitSelection({ type: 'cleared' });
   };
 
+  const close = (): void => dismiss(false);
+
   const closeForMove = (): void => {
-    if (popover && popover.card.draft() === null) close();
+    if (popover && popover.card.draft() === null) dismiss(true);
   };
 
   /** The card's text was saved or thrown away: forget it, and close the card if it is still the open one. */
@@ -155,6 +163,13 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     ctx.overlay.append(card.el);
     resized.observe(card.el);
     follow();
+    enterMotion(card.el, 'card', boxOf(opener()));
+  };
+
+  /** The pin the open card belongs to: it grows out of it and shrinks back into it. */
+  const opener = (): Element | null => {
+    if (!popover) return null;
+    return popover.commentId === null ? document.querySelector('.dc-temp-pin') : (popover.board.pins.get(popover.commentId) ?? null);
   };
 
   const openThread = (board: Board, commentId: string): void => {
@@ -218,7 +233,7 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     board.selected.hidden = false;
     board.hover.hidden = true;
     const temp = h('span', { class: 'dc-pin dc-temp-pin', 'aria-hidden': 'true' }, '+');
-    board.overlay.append(temp);
+    board.pinHost.append(temp);
     const draftKey = composerDraftKey({ slug: options.slug, screen: target.screen, artboard: board.art.id, selector: anchor.selector, pageMode: onPage(board) });
     const card: CardHandle = createComposer({
       tag: element.tag,
@@ -232,16 +247,19 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
         settle(card, draftKey);
       },
     });
+    // The element's box: it moves when the part does (a swap the Properties panel made), see `moveAnchor`.
+    let box = element.rect;
     open(board, card, null, draftKey, () => {
       // The outline and the "+" pin follow the design's scroll with the card; the wall's own moves carry them already.
-      rectToBox(board, board.selected, element.rect);
-      const pinAt = pinFramePoint(element.rect, point, board.scroll);
+      rectToBox(board, board.selected, box);
+      const pinAt = pinFramePoint(box, point, board.scroll);
       temp.style.left = `${pinAt.x}px`;
       temp.style.top = `${pinAt.y}px`;
       const view = camera.get();
-      const at = frameToScreen(view, board.art.rect, { x: element.rect.x - board.scroll.x, y: element.rect.y - board.scroll.y });
-      return { x: at.x, y: at.y, w: element.rect.w * view.scale, h: element.rect.h * view.scale };
+      const at = frameToScreen(view, board.art.rect, { x: box.x - board.scroll.x, y: box.y - board.scroll.y });
+      return { x: at.x, y: at.y, w: box.w * view.scale, h: box.h * view.scale };
     });
+    if (popover !== null) popover = { ...popover, composer: { key: selection.key, move: (rect) => (box = rect) } };
     deps.emitSelection({ type: 'selected', selection });
     card.focus();
     return selection;
@@ -259,5 +277,11 @@ export const createPopoverLayer = (ctx: WallContext, camera: CameraController, d
     if (comment) popover.card.setStatus?.(comment.status);
   };
 
-  return { openThread, openComposer, selectionFor, close, closeForMove, follow, setCompanion, current: () => popover, clearSelection, refresh };
+  const moveAnchor = (key: string, rect: Rect): void => {
+    if (popover?.composer?.key !== key) return;
+    popover.composer.move(rect);
+    follow();
+  };
+
+  return { openThread, openComposer, selectionFor, close, closeForMove, follow, setCompanion, current: () => popover, clearSelection, refresh, moveAnchor };
 };

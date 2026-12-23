@@ -10,6 +10,7 @@ import type {
   CreateCommentBody,
   DesignDetailResponse,
   DesignListResponse,
+  KnownArtifactSummary,
   DesignsQuery,
   EditRequest,
   EditResponse,
@@ -28,9 +29,11 @@ import type {
   VersionDiffResponse,
   VersionListResponse,
 } from '../shared/api.ts';
+import type { TypedComment } from '../shared/artifact-types.ts';
+import { DRAWINGS_FILE } from '../shared/limits.ts';
 import type { Comment, DesignJson, VersionSummary } from '../shared/types.ts';
 import type { ChangeBatch, ChangeFeed } from './changes.ts';
-import { toServiceError, type RenderDoc, type ServiceClient, type ServiceError } from './service-client.ts';
+import { ServiceError, toServiceError, type RenderDoc, type ServiceClient } from './service-client.ts';
 
 export type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -74,13 +77,16 @@ export const initialState = (): AppState => ({
 
 /**
  * Which render sources a `files` event touches (§13.2 live refresh): `screens/<id>.html` → that
- * screen; `design.json` → none (layout comes from the detail refresh); anything else
+ * screen; `design.json` → none (layout comes from the detail refresh); a canvas's `drawings.json` → none (it is drawn over the
+ * screens and never part of one, and every pencil stroke saves it); anything else
  * (`tokens.css`, `assets/**`, `DESIGN.md`, `index.html`, unknown) → every source of the design.
  */
 export const affectedSources = (design: Pick<DesignJson, 'kind' | 'screens'>, files: readonly string[]): 'all' | (string | null)[] => {
   const screens = new Set<string | null>();
   for (const file of files) {
     if (file === 'design.json') continue;
+    // In any letter case: on Windows and macOS `Drawings.json` is the same file, and an event may name it so.
+    if (design.kind === 'canvas' && file.toLowerCase() === DRAWINGS_FILE) continue;
     if (design.kind === 'canvas') {
       const screen = design.screens.find((entry) => entry.file === file);
       if (screen) {
@@ -108,6 +114,8 @@ export type Store = {
   closeDesign(): void;
   refreshOpenDesign(): Promise<void>;
   renameDesign(slug: string, title: string): Promise<DesignJson>;
+  /** Rename an item of a newer type (a whiteboard, a data page); its library entry follows at once. */
+  renameArtifact(slug: string, title: string): Promise<KnownArtifactSummary>;
   patchDesign(slug: string, body: PatchDesignBody): Promise<DesignJson>;
   deleteDesign(slug: string): Promise<string>;
 
@@ -196,6 +204,12 @@ export const createStore = ({ client }: StoreDeps): Store => {
   const sourcesOf = (design: DesignJson): (string | null)[] =>
     design.kind === 'page' ? [null] : design.screens.map((screen) => screen.id);
 
+  /** A design's comment answers its screen and viewport; a typed one (a whiteboard's) is never a design's. */
+  const designComment = (comment: Comment | TypedComment): Comment => {
+    if ('viewport' in comment) return comment;
+    throw new ServiceError('bad-response', 'The Design Chamber service sent an answer that could not be read. Try again.');
+  };
+
   const replaceComment = (slug: string, comment: Comment): void => {
     const open = state.open;
     if (!open || open.slug !== slug || !open.data) return;
@@ -280,6 +294,8 @@ export const createStore = ({ client }: StoreDeps): Store => {
     patchDesign: (slug, body) =>
       mutate(async () => {
         const { design } = await client.call('PATCH /designs/:slug', { params: { slug }, body });
+        // A new type's item answers `design: null` and its library entry; this store only patches pages and canvases.
+        if (design === null) throw new Error('That item is not a page or a canvas.');
         const open = state.open;
         if (open?.slug === slug && open.data) set({ open: { ...open, data: { ...open.data, design } } });
         const list = state.designs.data;
@@ -292,25 +308,35 @@ export const createStore = ({ client }: StoreDeps): Store => {
         return design;
       }),
 
+    renameArtifact: (slug, title) =>
+      mutate(async () => {
+        const answer = await client.call('PATCH /designs/:slug', { params: { slug }, body: { title } });
+        if (answer.design !== null) throw new Error('That item is a page or a canvas.');
+        const { artifact } = answer;
+        const list = state.designs.data;
+        if (list) set({ designs: { ...state.designs, data: { ...list, artifacts: (list.artifacts ?? []).map((entry) => (entry.slug === slug ? artifact : entry)) } } });
+        return artifact;
+      }),
+
     deleteDesign: (slug) =>
       mutate(async () => {
         const { trashedTo } = await client.call('DELETE /designs/:slug', { params: { slug } });
         const list = state.designs.data;
-        if (list) set({ designs: { ...state.designs, data: { ...list, designs: list.designs.filter((entry) => entry.slug !== slug) } } });
+        if (list) set({ designs: { ...state.designs, data: { ...list, designs: list.designs.filter((entry) => entry.slug !== slug), ...(list.artifacts ? { artifacts: list.artifacts.filter((entry) => entry.slug !== slug) } : {}) } } });
         if (state.open?.slug === slug) set({ open: null, versions: null });
         return trashedTo;
       }),
 
     addComment: (slug, body) =>
       mutate(async () => {
-        const { comment } = await client.call('POST /designs/:slug/comments', { params: { slug }, body });
+        const comment = designComment((await client.call('POST /designs/:slug/comments', { params: { slug }, body })).comment);
         replaceComment(slug, comment);
         return comment;
       }),
 
     updateComment: (slug, id, patch) =>
       mutate(async () => {
-        const { comment } = await client.call('PATCH /designs/:slug/comments/:id', { params: { slug, id }, body: patch });
+        const comment = designComment((await client.call('PATCH /designs/:slug/comments/:id', { params: { slug, id }, body: patch })).comment);
         replaceComment(slug, comment);
         return comment;
       }),
@@ -457,16 +483,31 @@ export const createStore = ({ client }: StoreDeps): Store => {
             }
             break;
           case 'thumb':
-            if (event.slug) thumbs.add(event.slug);
+            if (!event.slug) break;
+            // Another type's card takes its picture from the list's own summary, so the list is read again.
+            if (state.designs.data?.artifacts?.some((artifact) => artifact.slug === event.slug)) list = true;
+            else thumbs.add(event.slug);
             break;
           case 'versions':
             if (event.slug && state.versions?.slug === event.slug) versions = true;
             break;
           case 'open':
           case 'activity':
+          case 'kept':
             // No design data changed: the rail takes open requests itself (flows.watchOpenRequests),
-            // and agent activity is read by the frames that show it.
+            // and agent activity and the kept edits are read by the frames that show them.
             break;
+          case 'checks':
+          case 'page-state':
+          case 'system':
+          case 'folders':
+          case 'references':
+          case 'data':
+            // Nothing this store holds: each has its own reader.
+            break;
+          default:
+            // A new ChangeKind fails typecheck here until it is placed above.
+            event.kind satisfies never;
         }
       }
 

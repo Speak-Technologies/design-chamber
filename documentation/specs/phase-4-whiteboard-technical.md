@@ -2,7 +2,7 @@
 
 Status: technical design (architect, 2026-12-19), branch `feat/phase-3`. Requirement spec:
 `documentation/specs/phase-4-whiteboard.md` (decisions F1 to F6 and W-D1 to W-D9, slices W1 to W9). Owner answers in
-`docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4 and Phase 5)": on a clash the user's positions and sizes win and
+`docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)": on a clash the user's positions and sizes win and
 text, colour and deletions take the agent's later write, each clash listed with **Use mine**, different items always
 both kept; embeds in two steps (built-in widgets, then agent apps in the design sandbox, run on click, offline, read
 only, stopped if they hang); caps 3,000 items, 5 MB board file, pictures 20 MB, video 100 MB and 10 minutes, 250 MB of
@@ -31,9 +31,9 @@ work packages. No production code: shapes and pseudocode only. Amendments to the
 | W1 | Whiteboard type, `board.json` contract, own canvas engine, page/rail/phone editor, core objects, patch saves with rebase, undo, notices, check with PNGs, thumbnails, comments on items, Ask the agent | `src/shared/board/**`, `src/service/whiteboard/**`, `src/guest/board/**`, `src/ui/whiteboard/**` | host code drawing agent data, writes under Documents |
 | W4 | Mind maps: tree model, tidy layout, keys, a11y tree | `src/shared/board/mindmap/**`, `src/ui/whiteboard/tools/mindmap.ts` | as W1 |
 | W2 | Pictures and video in place, disk-backed media uploads, previews, posters, versions that link media, tables | `src/service/whiteboard/media/**`, `versions.ts` media path, `src/shared/board/table/**` | uploads, file parsing, writes, versions |
-| W3 | Draw (brushes, pen, pressure, eraser), full shape menu, curved connectors, Connect to, stickers, emoji, dots, full text | `src/shared/board/ink/**`, `src/ui/whiteboard/tools/draw.ts` | input only |
+| W3 | Draw (brushes, pen, pressure, eraser), full shape menu, curved connectors, click-only Connect to, stickers, emoji picker, full text | `src/shared/board/ink/**`, `src/ui/whiteboard/tools/draw.ts` | input only |
 | W5 | Group, lock, tidy, align, snapping, find and replace, item links, nested pages, link cards, minimap, design system row | `src/ui/model/board/**`, `src/shared/board/find.ts` | none new |
-| W6 | Templates, export PNG/PDF/SVG/Board ZIP, Board ZIP import, copy, Present | Phase 3 job kinds, `src/service/whiteboard/export/**`, ZIP reader | writes, ZIP parsing |
+| W6 | Templates, export PNG/PDF/SVG/Board ZIP (no import), copy, Present | Phase 3 job kinds, `src/service/whiteboard/export/**` | writes |
 | W7 | Illustrations with layers, pinned style | `src/shared/board/vector.ts` (path grammar) | parsing agent vectors |
 | W8 | Built-in widgets; agent embeds only once OpenChamber isolates embedded frames (owner decision) | `src/ui/whiteboard/widgets/**`, embed render route | sandbox, bridge |
 | W9 | Mermaid flowchart and mind map, Markdown outline import | `src/shared/board/import/**` | parsing |
@@ -45,7 +45,7 @@ become item-level operations sent to `POST /whiteboards/:slug/board/patch` (vers
 recorded, hand changes logged) → the next ask, comment send or fix carries the board-changes block to the linked chat.
 
 New routes: **24** (owner `P4W`; W1 needs 3, W2 adds 10, W6 adds 7, W8 adds 4), registered last of the Phase 4 lanes:
-**148 → 172** (contract §V.1). Release: the whiteboard is **Phase 4 release 3** (W1, W4 and playbook PB-4a), after
+**125 → 149**, all 24 stubbed in W-T0, which lands before T0-D (build plan C14; T0-D then takes it 149 → 172). Release: the whiteboard is **Phase 4 release 3** (W1, W4 and playbook PB-4a), after
 Release 1 (foundation) and beside Release 2 (free canvas) in build, shipped after it (contract §V.4). New dependencies: **none**. New
 manifest key: the `/board` slash command when W1 ships (owner accepted the playbook's name) (main agent, contract A.6). `design.json`: untouched.
 
@@ -73,12 +73,12 @@ manifest key: the `/board` slash command when W1 ships (owner accepted the playb
 | Guest frames are `sandbox="allow-scripts"`, the CSP loads media only from the package, `data:` or `blob:`, `connect-src` is the package alone | SDK `DOCUMENTATION.md:165` | Pictures and video reach the editor as bytes over `serviceRequest`, shown from `blob:` URLs (contract A.7 rule 3) |
 | "The iframe has no clipboard": host `writeClipboard` is text, 1 to 32,000 chars | SDK `DOCUMENTATION.md:169`, `:105`; `API.md:159` | Copy uses the frame's own `copy` event; Copy as PNG is feature-detected (AD-18) |
 | `ready.device` gives `formFactor`, `pointer`, `insets`, `keyboard` | SDK `DOCUMENTATION.md:103` | The phone layout and the formatting row above the keyboard |
-| Relay frames do not intercept runtime-created relative URLs: "bundle those assets into the IIFE" | SDK `DOCUMENTATION.md:147` | The engine ships inside `dist/panel/main.js`; fonts are referenced from CSS (statically, which relay inlines) |
+| Relay frames do not intercept runtime-created relative URLs: "bundle those assets into the IIFE" | SDK `DOCUMENTATION.md:147` | The engine ships inside `dist/panel/main.js`; fonts are in the panel CSS itself as `data:` URLs, written by the build (the host serves no font file out of a package, see **Fonts** in AD-2) |
 | Panel bundle is 1,326,791 bytes, unminified IIFE | `dist/panel/main.js` (built this session); `scripts/build.mjs:31` | Size budget AD-1: board engine adds ≤ 450 KB of source |
 | Hand edits ride in a capped block before each message; ledger ≤ 30 entries, block ≤ 1,500 chars | `src/service/routes/chat.ts:592-608`; `src/shared/agent/hand-edits.ts:132`; `limits.ts:357-363` | Board changes are one rolling ledger entry per board page (AD-20) |
 | Reference names are cleaned and sniffed by pure helpers `cleanReferenceName`, `uniqueReferenceName`, `nameKey`, `matchesType` | `src/service/references/types.ts:125`, `:163`, `:160`, `:92` | Media names reuse them |
 | Display strings lose control, invisible and bidi characters through `stripDisplayControls` | `src/shared/display-text.ts:15` | Every board string drawn or announced passes it |
-| `zip.ts` writes ZIPs only (`writeZipFile`, `crc32`); no reader exists | `src/service/zip.ts:16-160`; grep for `inflateRaw` in `src/` (none) | Board ZIP import needs a bounded reader (AD-22) |
+| `zip.ts` writes ZIPs only (`writeZipFile`, `crc32`); no reader exists | `src/service/zip.ts:16-160`; grep for `inflateRaw` in `src/` (none) | A Board ZIP import would need a bounded reader; import is not built (AD-22) |
 | Phase 3 export jobs are T0 stubs answering "Not built yet." | `src/service/routes/export-jobs.ts:1-30` | Board export kinds plug into WP-A2's engine when it lands |
 | Thumbnails are one-shot CLI screenshots, network blocked, of a file in `.chamber/`; no browser → `unavailable` | `src/service/thumbnails.ts:1-15` | `render-trusted` HTML for boards (contract A.4 Thumbnails) |
 | The check engine plans artboards from `design.kind` (page, canvas) | `src/service/check/engine.ts:57`, `:195`, `:213` | Boards check through the contract's `CheckAdapter` (AD-26) |
@@ -128,9 +128,13 @@ ordered list of primitives: `rect`, `path` (our path commands), `text` (lines al
 - **Accessibility** (`src/ui/whiteboard/a11y-tree.ts`): reads the board model, not the scene (AD-19).
 
 **Text layout without a browser.** Line breaking uses advance widths from the bundled fonts, read at build time:
-`scripts/board-fonts.mjs` (new, main agent's build lane) parses each font's `cmap` (formats 4 and 12), `hmtx`, `hhea`
-and `OS/2` tables and writes `src/shared/board/fonts/metrics.generated.ts` (`{ unitsPerEm, ascender, descender,
-lineGap, advances: [codepoint ranges → widths] }` per face), checked in, with a drift test that regenerates and compares.
+`scripts/gen-board-metrics.mjs` reads each WOFF2 itself (no font library) and parses its `head`, `hhea`, `maxp`,
+`OS/2`, `cmap` and `hmtx` tables, and writes `src/shared/board/fonts/metrics.generated.ts` (`{ unitsPerEm, ascender,
+descender, lineGap, advances: [codepoint ranges → widths] }` per face), checked in. The drift test
+(`test/shared/board/font-metrics.test.ts`) regenerates it in memory and fails until the committed file matches the
+font files. (`scripts/board-fonts.mjs` only copies the font files and their licences into `dist/panel/fonts/`.)
+Kerning is not read: every renderer must turn kerning and ligatures off (`font-kerning: none`,
+`font-variant-ligatures: none`, Canvas 2D `fontKerning = 'none'`; `src/shared/board/fonts/faces.ts`).
 The same widths are used in the panel, the service, the `dc` CLI and exports, so a sticky that clips in the editor
 clips in the check and the PNG. Codepoints a face does not cover (emoji, CJK, scripts outside its tables) use a fixed
 width per Unicode block (emoji and CJK 1 em, others 0.6 em); shaped scripts (Arabic, Devanagari) may wrap slightly
@@ -138,11 +142,19 @@ differently from what the system draws (Risk R-5). Line breaking follows UAX 14 
 and hyphens, before CJK ideographs, never inside a word unless the word alone is wider than the box, then by
 character).
 
-**Fonts** (bundled, offline, `@font-face` in `src/ui/styles.css` pointing at `dist/panel/fonts/*.woff2`, which relay
-inlines because the reference is static CSS): a sans (default), a serif, a mono and a hand-drawn face, regular, bold
+**Fonts** (bundled, offline, `@font-face` in `src/ui/styles/whiteboard-fonts.css`; the build writes each
+`url("fonts/….woff2")` into `dist/panel/styles.css` as a `data:` URL, `inlineBoardFonts` in `scripts/board-fonts.mjs`.
+OpenChamber serves only `.html`, `.js`, `.css`, `.svg`, `.json` and `.png` out of a package, so a font named by path
+is a 404: a desktop frame silently falls back to a system font, and the relay loader the phone uses refuses the whole
+panel. `scripts/host-files.mjs` fails the build when any frame names a file the host does not serve. The copies in
+`dist/panel/fonts/` are for the service and the CLI): a sans (default), a serif, a mono and a hand-drawn face, regular, bold
 and italic where the design calls for them. Each must be SIL OFL 1.1, its licence fetched and recorded in
 `THIRD-PARTY.md` (new file at the repo root; none exists today) in WP-W1-A, and each font's `OFL.txt` copied beside it
-into `dist/panel/fonts/` (candidates: Inter, Source Serif 4, JetBrains Mono, Shantell Sans). The service reads the same
+into `dist/panel/fonts/`. As built: Inter, Source Serif 4, JetBrains Mono and Shantell Sans, four styles each, under the
+CSS families `'DC Board Sans'`, `'DC Board Serif'`, `'DC Board Mono'` and `'DC Board Hand'` (our own names, so an
+installed font never stands in). Inter, JetBrains Mono and Shantell Sans are subsets (kern, liga and calt dropped);
+Source Serif 4 ships unmodified, because its licence reserves the font name "Source" and an OFL subset would have to
+be renamed. Sources, versions and the subset command: `THIRD-PARTY.md`. The service reads the same
 files from its own extension folder to embed them in SVG. Fonts are not drawing-engine libraries, so F3 does not apply;
 protocol rule 7 does (no installed font serves offline exports).
 
@@ -176,7 +188,6 @@ type BoardFile = {
   pages: BoardPage[];                    // 1..BOARD_PAGES_MAX, array order = menu order among siblings
   style?: PinnedStyle | null;            // W7
   settings?: { agentMarks?: boolean; grid?: 'none' | 'dots' | 'lines' };
-  dots?: { initials: string };           // W3, ≤ 3 letters
   // unknown keys kept in order
 };
 type BoardPage = {
@@ -206,7 +217,7 @@ Item types by slice (each a discriminated `type` with its own keys; full key lis
 | `shape` | `shape` (W1: rect, rounded, ellipse, diamond; W3 the full menu), `fill` ('fill'\|'outline'\|'hollow'), `color`, `line` {color, weight 1\|2\|4, style 'solid'\|'dashed'\|'dotted'}, `text`, `align`, `valign`, `textSize` | W1, W3 |
 | `section` | `title`, `color`, `preset` ('free','16:9','4:3','1:1','4:5','9:16','a4','letter','phone'), `arrange` ('grid'\|'row'\|'column'\|'flow-down'\|'flow-right', AD-6), `hidden` (W5) | W1 |
 | `group` | none of its own (bounds computed from members) | W5 |
-| `connector` | `from`, `to`: `{ item, side?: 'auto'\|'top'\|'right'\|'bottom'\|'left', at?: number }` or `{ x, y }`; `route` ('straight'\|'elbow'\|'curved'); `heads` {start,end: 'none'\|'arrow'\|'filled'\|'circle'\|'diamond'\|'bar'}; `line`; `label`; `labelAt` 0..1 | W1 (straight, elbow), W3 (curved, all heads) |
+| `connector` | `from`, `to`: `{ item, side?: 'auto'\|'top'\|'right'\|'bottom'\|'left', at?: number }` or `{ x, y }`; `route` ('straight'\|'elbow'\|'curved'); `heads` {start,end: 'none'\|'arrow'\|'filled'\|'circle'\|'diamond'\|'bar'}; `line`; `label`; `labelAt` 0..1; `lane` 0..7 (elbow only, AD-17) | W1 (straight, elbow), W3 (curved, all heads) |
 | `mindmap` | `layout` ('right'\|'both'\|'down'), `free` (bool), `branchStyle`, `topicShape`, `root`: `Topic` | W4 |
 | `image` | `src` ("assets/<name>"), `alt`, `crop` {x,y,w,h in 0..1}, `radius`, `frame`, `flipX`, `flipY` | W2 |
 | `video` | `src`, `alt`, `poster` (seconds), `loop`, `trim` {start,end} | W2 |
@@ -215,14 +226,17 @@ Item types by slice (each a discriminated `type` with its own keys; full key lis
 | `sticker`, `emoji`, `dot` | `name` / `char` / `color`, `initials` | W3 |
 | `linkcard` | `design` (slug) or `url` | W5 |
 | `illustration` | `layers`: `{ name, visible, recolor?, paths: VectorPath[] }[]` | W7 |
-| `widget` | `widget` ('counter'\|'poll'\|'checklist'\|'timer') and its keys | W8 |
+| `widget` | `widget` ('counter'\|'checklist'\|'timer') and its keys | W8 |
 | `embed` | `src` ("embeds/<id>/index.html"), `snapshot` (asset rel) | W8 |
 
 `Topic = { id, text, color?, collapsed?, shape?, x?, y?, children?: Topic[] }` (x, y only in free mode, relative to the
 root). `Text = string | { blocks: Block[] }` where `Block = { type: 'p'|'li'|'oli'|'check', checked?, indent? (0..4),
 runs: { t: string, b?, i?, u?, s?, code?, link?: string, mention?: { page?: BoardId, item?: BoardId } }[] }`. A plain
-string is plain text with `\n` line breaks; markup in it is never interpreted. Colours are palette names, `"#rrggbb"`
-(custom), or `"token:<--name>"` (W5 design system row).
+string is plain text with `\n` line breaks; markup in it is never interpreted. Colours are a colour slug
+(`/^[a-z][a-z0-9-]{0,31}$/`), `"#rrggbb"` (custom), or `"token:<--name>"` (W5 design system row). The schema
+(`BoardColor = string`, the pattern in `parse.ts`) has no closed list of names: the named palette lives in
+`scene/look.ts` (`BOARD_COLOURS`, block and ink), and a slug it does not know, or one from the wrong palette for the
+role, draws in that role's default colour.
 
 **Containers.** Membership is written on the child (`in`), never as a member list on the container. Requirement-spec
 deviation (§23 A1): one direction means membership cannot disagree with itself, and two writers adding to one section
@@ -315,7 +329,7 @@ type BoardOp =
   | { op: 'page-set'; id: BoardId; props: Record<string, JsonValue | null> }
   | { op: 'page-remove'; id: BoardId }
   | { op: 'page-move'; id: BoardId; parent: BoardId | null; index: number }
-  | { op: 'board-set'; props: Record<string, JsonValue | null> };          // style, settings, dots
+  | { op: 'board-set'; props: Record<string, JsonValue | null> };          // style, settings
 type OpMeta = { system?: true };    // AD-6 placement; never in undo or the ledger
 ```
 
@@ -330,7 +344,9 @@ string }` (ops over `BOARD_PATCH_INLINE_CHARS_MAX` go through a text upload):
 2. Idempotency: `(slug, writer, seq)` seen in the last `BOARD_PATCH_MEMO_MS` (10 min, memory only) → the recorded
    answer.
 3. Inside `versions.userEdit(slug, 'user-edit', …)`: **precheck** reads `board.json` bounded, sha256 must equal `base`
-   (else `409 stale` with `{ sha: current }`), parses (a file that breaks the rules refuses `409 stale` too: the user's
+   (else `409 stale`: the plain `ApiErrorBody` `{ error, message }`, no sha; the guest reads the board again, since it
+   needs the file text to rebase anyway, rebases (AD-8) and sends again with the **same `seq`**; the service never
+   rebases), parses (a file that breaks the rules refuses `409 stale` too: the user's
    view must fetch it and show the broken state), validates the op list shape (`parseOps`, strict keys, caps), applies,
    re-parses the result with `parseBoard` and refuses on any fatal problem ("Design Chamber couldn't save that change.
    Nothing was saved."); **version first** (coalesced, AD-4 of Phase 2); **apply**: canonical bytes,
@@ -384,8 +400,8 @@ changes are never dropped.
 sha already equals our base). With `origin: 'user'` and another writer it is the user's other surface: merged quietly,
 and only a clash shows "1 item also changed in your other Design Chamber view. Showing that version. · Use mine". With
 no origin it is the agent (or a program): the notice "The agent changed 14 items on Ideas · Show · Undo", plus the
-clash line when there are clashes ("The agent changed 2 items you were editing. Showing the agent's version. · Use
-mine"). Counts come from `diffBoards(base, theirs)` (pure). **Show** switches to the board page with the most changes
+clash line when there are clashes ("You were editing 2 of them. Showing the agent's version. · Use mine"; "it" or
+"them" when it was every changed item, so "The agent changed" is said once). Counts come from `diffBoards(base, theirs)` (pure). **Show** switches to the board page with the most changes
 and outlines the changed items for 3 s (a soft fade, none under reduced motion). On the rail and phone the notice is
 one line at the bottom, above the toolbar.
 
@@ -488,8 +504,8 @@ Insert sheet says "For big videos it's quicker to ask the agent to copy the file
 header dimensions (≤ 50 MP; animated GIF, APNG or animated WebP ≤ 8 MP per frame); SVG by text sniff, ≤ 5 MB, shown only
 as a picture; MP4 by an `ftyp`/`moov` box walk reading box headers only (≤ 2,000 boxes, `moov` found by seeking, never a
 whole read) for `mvhd` duration and the `stsd` codec (`avc1`, `av01` accepted; `hvc1`/`hev1` refused); WebM by EBML
-header, `DocType` `webm`, Segment Info duration and `CodecID` (`V_VP8`, `V_VP9`, `V_AV1`). Duration unknown or over 600 s
-is refused with the limit named. HEIC is refused with the spec sentence (Chromium does not decode it, §23 A6).
+header, `DocType` `webm`, Segment Info duration and `CodecID` (`V_VP8`, `V_VP9`, `V_AV1`). Duration over 600 s is refused
+with the limit named; unknown is accepted up to 100 MB. HEIC is refused with the spec sentence (Chromium does not decode it, §23 A6).
 
 **Reads.** `GET /whiteboards/:slug/media?rel&offset&length` answers `{ data: base64, total, sha }`, ≤
 `MEDIA_READ_CHUNK_BYTES` (4 MiB) per call, `rel` validated by `isSafeRel`, first segment `assets` (or `embeds` for an
@@ -601,6 +617,8 @@ side with `at` keeps a point) or sit free at a point. Routes (`src/shared/board/
 - **elbow**: candidate exit and entry sides, then A* on a sparse orthogonal grid made of the obstacle edges (items
   within the ends' box grown by 200 units, at most 40 nearest, each grown by 16) with a bend penalty; at most 2,000
   expansions, else the plain 3-segment elbow. Obstacles exclude the end items and containers of either end.
+  A connector's optional `lane` (1 to 7, written by the diagram import) grows each obstacle by 24 more units a step, so
+  long links round the same shapes run beside each other. Without it the route is the same as before the key existed.
 
 Labels sit at `labelAt` along the path length. A connector whose end item is missing draws that end where the item
 was last seen in this session (else at the other end + 80 units), dashed, and the check lists it. Connectors count
@@ -702,23 +720,14 @@ queue, Cancel, destination, names, notice, nothing left on failure):
 | `board-png` | `what` (page, all pages, section, selection ids), `background` ('board','white','none'), `theme` ('light','dark'), `scale` 1\|2\|4 | SVG scene in trusted HTML, offline browser, strip capture and the streaming PNG encoder (Phase 3 AD-2); one file, or a ZIP of one per page or section; side ≤ 16,384 output px, scaled down with the scale named in the notice |
 | `board-pdf` | `what`, `theme`, `includeComments` | Phase 3 picture-page writer (AD-5 there): one PDF page per section in present order, else the page fit; bookmark per page; comments as numbered markers and list pages when ticked; text not selectable (§23 A10) |
 | `board-svg` | `what`, `background`, `theme` | the SVG backend directly (no browser needed): pictures inlined as `data:` (originals), video as poster, fonts embedded, no script, no event attribute, no external reference; one file per page or section (ZIP when several) |
-| `board-zip` | none | `zip.ts`: `artifact.json`, `board.json`, the referenced `assets/**` and `embeds/**`; never `.chamber/**`, `.versions/**`, comments or the linked chat (they live in `artifact-state.json`) |
-| `board-import` | `{ importId }` | AD-22 import below |
+| `board-zip` | none | `zip.ts`: one top folder `<slug>/` (as the design and data ZIPs have) holding `artifact.json`, `board.json`, the referenced `assets/**` and `embeds/**`; never `.chamber/**`, `.versions/**`, comments or the linked chat (they live in `artifact-state.json`) |
+| `board-import` | `{ importId }` | not built (see below); the kind stays a stub |
 
 Phone: export entries hidden (W-D9). Copy to clipboard: AD-18.
 
-**Board ZIP import** (`src/service/whiteboard/zip-read.ts`, new, pure parsing over a file handle): the ZIP arrives through
-a disk-backed upload (`/whiteboard-imports`, the media upload mechanics, ≤ `BOARD_ZIP_IMPORT_BYTES_MAX` 300 MB). The
-reader reads the end-of-central-directory record and the central directory only (no zip64, ≤ 1,000 entries, ≤ 64 KB of
-names), refuses encrypted entries, symlinks (Unix mode `0o120000` in external attributes), names with `\`, `..`, a
-drive letter, a leading `/`, control characters or Windows reserved names, duplicate names after case folding, and
-anything outside `artifact.json`, `board.json`, `assets/<name>` and `embeds/<id>/<name>`; each entry is stored or
-deflate only, inflated with `zlib.inflateRaw` and `maxOutputLength` = its declared size (≤ the type cap for that file),
-its CRC checked, written to a staging folder `<root>/.chamber/import-<rand>/`; the declared total uncompressed size is
-summed before any inflate (≤ 5 MB + 250 MB + 1 MB). `artifact.json` and `board.json` pass their parsers and every media
-file its sniffer. A new slug is minted from the title (`uniqueSlug`) and the staging folder moves in with
-`moveNoReplace`; a fresh `artifact-state.json` (no linked chat, no comments) is written. Any failure deletes the
-staging folder and names the reason.
+**Board ZIP import is not built** (owner, 2026-12-21). Routes 18 to 21 (`/whiteboard-imports`) and the `board-import`
+job kind stay stubs, and there is no ZIP reader. To restore a Board ZIP, unzip it into the designs folder: it holds one
+folder, which is read like any folder the agent wrote.
 
 **Present** (spec "Present"): the board view in present mode, reusing Phase 3's bar (`src/ui/present/present-bar.ts`)
 and key model (`present-keys.ts`) once WP-C2 lands; the stage is the board camera animated to each step
@@ -733,8 +742,8 @@ included: pictures become placeholders with their alt text, said in the sheet).
 
 ### AD-23 Embeds (W8)
 
-**Built-in widgets** are host code: `counter` (counts stickies, dots or stickers in a chosen section or of a chosen
-colour, from the model, live), `poll` (options and local vote counts saved in the item), `checklist` (ticks in the
+**Built-in widgets** are host code: `counter` (counts stickies and stickers only, in a chosen section or of a chosen
+colour, from the model, live), `checklist` (ticks in the
 item), `timer` (a countdown kept in view state, never in the file). Drawn on the canvas with their controls as hit
 regions; their changes are ordinary user ops.
 
@@ -761,9 +770,13 @@ placeholder.
 `src/shared/board/import/mermaid.ts` (pure, own parser, no `mermaid` package): accepts `flowchart`/`graph` with
 directions TD, TB, BT, LR, RL, node shapes `[ ]`, `( )`, `([ ])`, `{ }`, `[( )]`, `(( ))`, `>]`, edges `-->`, `---`,
 `-.->`, `==>`, with `|label|` or `-- label -->`, `subgraph … end` (→ sections), comments `%%`; and `mindmap` with
-indentation and the shape markers. Everything else (`click`, `style`, `classDef`, `:::`, `%%{init}`, HTML in labels,
+indentation and the shape markers. `classDef`, `class`, `style`, `linkStyle` and `click` lines and `:::name` suffixes are
+stepped over, with one note in the command's output that counts them; nothing in them is kept or run (this replaces the
+refusal this section first asked for; to be confirmed by the owner). Everything else (`%%{init}`, HTML tags in labels,
 other diagram types) is refused with "Design Chamber can import Mermaid flowcharts and mind maps only." or the line
-named. Labels are plain text (entities like `#quot;` decoded to characters, nothing else). Caps: 100,000 characters, 500
+named. Labels are plain text: `<br>` and `\n` are a new line, entities like `#quot;` are decoded, and `a<b` or
+`List<String>` stay as written. Links that share no end never run along one line for long: each tries other sides,
+places along a side and lanes, up to 900 routes an import and 250 links. Caps: 100,000 characters, 500
 nodes, 1,000 edges. The flowchart is laid out by the layered (Sugiyama-lite) pass in `layered.ts` (W1, AD-6; cycles broken first by
 reversing the back edges a depth-first walk in file order finds, then longest-path ranks, barycentre ordering in 4
 sweeps, fixed gaps; deterministic for the same file), then becomes shapes and elbow connectors in one transaction.
@@ -1010,7 +1023,6 @@ when W1 with W4 ships.
 | Board facts | `.chamber/board-facts.json` | service | no | no |
 | Previews and posters | `.chamber/media-previews/*.webp` | service (posters from the guest through a route) | no | used in pictures |
 | Upload staging | `.chamber/media-staging/*.part` | service, swept | no | no |
-| Import staging | `<root>/.chamber/import-<rand>/` | service, deleted after | n/a | n/a |
 | User templates | `<root>/.chamber/board-templates/<id>.json` | service | no | no |
 | View state | host storage `board-view:<surface>:<slug>` (camera per page, minimap, last tool), `board-draft:<slug>` (pending ops), `export:<slug>`, `present:<surface>:<slug>`, `embed-read:<slug>:<id>` | guest | n/a | n/a |
 | Version objects for media | `.versions/objects/<aa>/<sha>` as clone, hard link or copy; index format unchanged | service | n/a | n/a |
@@ -1033,7 +1045,7 @@ upload's chunk count; `rel` passes `isSafeRel` and the first-segment rule.
 |---|---|---|---|---|---|
 | 1 | `GET /whiteboards/:slug/board` | `{ fallback?: 'last-good' }` | `BoardReadResponse` | W1 | inline text ≤ 1 MB, else chunk key |
 | 2 | `GET /whiteboards/:slug/board/chunk` | `RenderChunkQuery` | `RenderChunkResponse` | W1 | 409 `stale` when the key was evicted |
-| 3 | `POST /whiteboards/:slug/board/patch` | `BoardPatchBody` | `BoardPatchResponse` | W1 | 409 `stale` `{ sha }`, 409 `unsupported` (newer schema), 422 invalid |
+| 3 | `POST /whiteboards/:slug/board/patch` | `BoardPatchBody` | `BoardPatchResponse` | W1 | 409 `stale` (plain error body, no sha: the guest re-reads, rebases, retries with the same `seq`), 409 `unsupported` (newer schema), 422 invalid |
 | 4 | `POST /whiteboards/:slug/media-uploads` | `MediaUploadStartBody` | `MediaUploadStartResponse` | W2 | refusal with the limit named, before any byte |
 | 5 | `PUT /whiteboards/:slug/media-uploads/:uploadId/:index` | `{ data }` | `{ received: number }` | W2 | positional write |
 | 6 | `POST /whiteboards/:slug/media-uploads/:uploadId/finish` | none | `MediaAddResponse` | W2 | sniff, cap, move no-replace |
@@ -1048,10 +1060,10 @@ upload's chunk count; `rel` passes `isSafeRel` and the first-segment rule.
 | 15 | `GET /board-templates` | none | `BoardTemplatesResponse` | W6 | |
 | 16 | `POST /board-templates` | `{ title, uploadId }` | `BoardTemplateView` | W6 | fragment validated |
 | 17 | `DELETE /board-templates/:templateId` | none | `OkResponse` | W6 | |
-| 18 | `POST /whiteboard-imports` | `{ name, bytes }` | `MediaUploadStartResponse` | W6 | ZIP upload start |
-| 19 | `PUT /whiteboard-imports/:uploadId/:index` | `{ data }` | `{ received }` | W6 | |
-| 20 | `POST /whiteboard-imports/:uploadId/finish` | none | `ExportJobResponse` | W6 | starts job `board-import` |
-| 21 | `DELETE /whiteboard-imports/:uploadId` | none | `OkResponse` | W6 | |
+| 18 | `POST /whiteboard-imports` | `{ name, bytes }` | `MediaUploadStartResponse` | none | stub: import not built |
+| 19 | `PUT /whiteboard-imports/:uploadId/:index` | `{ data }` | `{ received }` | none | stub: import not built |
+| 20 | `POST /whiteboard-imports/:uploadId/finish` | none | `ExportJobResponse` | none | stub: import not built |
+| 21 | `DELETE /whiteboard-imports/:uploadId` | none | `OkResponse` | none | stub: import not built |
 | 22 | `GET /whiteboards/:slug/embed` | `{ id }` | `RenderMeta` | W8 | existing render bundler |
 | 23 | `GET /whiteboards/:slug/embed/chunk` | `RenderChunkQuery` | `RenderChunkResponse` | W8 | |
 | 24 | `POST /whiteboards/:slug/embed/snapshot` | `{ id, uploadId }` | `OkResponse` | W8 | PNG of a running embed for exports |
@@ -1059,8 +1071,8 @@ upload's chunk count; `rel` passes `isSafeRel` and the first-segment rule.
 Generic routes the whiteboard uses through contract dispatch (no change to their keys): detail, rename, trash,
 versions (list, create, diff, restore), comments (create, update, delete, mark-sent), checks (get, run), thumbnail,
 prompt (`purpose: 'ask' | 'revision' | 'checks' | 'continue'`), hand-edits clear, reveal, memberships, export jobs
-(new kinds, §6). Route count (contract §V.1): 118 today, 125 after the contract's T0, 148 after T0-D, **172 after
-W-T0**; W-T0 bumps the asserted total by 24 from whatever the file holds; `test/shared/api.test.ts` gains a `P4W` block (24 routes,
+(new kinds, §6). Route count (build plan C14, which orders the two T0s): 118 before Phase 4, 125 after the contract's T0, **149 after
+W-T0** (it lands first), 172 after T0-D; W-T0 bumps the asserted total by 24 from whatever the file holds; `test/shared/api.test.ts` gains a `P4W` block (24 routes,
 params `:slug`, `:uploadId`, `:index`, `:templateId`). T0 registers all 24 as stubs answering `ApiError('internal', 'Not
 built yet.')` and slices replace them.
 
@@ -1102,7 +1114,7 @@ type BoardExportOptions = { what: BoardExportWhat; background: 'board' | 'white'
 ```
 Changed existing types (T0): `ExportKind` gains `'board-png' | 'board-pdf' | 'board-svg' | 'board-zip' | 'board-import'`;
 `ExportJobBody` gains `{ kind: 'board-png' | 'board-pdf' | 'board-svg'; slug; version?; options: BoardExportOptions }`,
-`{ kind: 'board-zip'; slug }`, `{ kind: 'board-import'; importId }`; `ChangeEvent` gains `writer?: string`
+`{ kind: 'board-zip'; slug }` (`board-import` has a kind and no body: import is not built); `ChangeEvent` gains `writer?: string`
 (`/^w_[A-Za-z0-9]{8,24}$/`) and `sha?: string`; `HandEdit` gains the `board` kind (AD-20); `PromptBody` gains `board?: {
 page; ids; area? }`; `ChangeKind` unchanged. Every body is validated in its route with strict keys and lengths from
 `limits.ts`, never trusted from the guest's types. Not W-T0's (the contract's T0 widens them, §V.1): `ChipBody.kind`
@@ -1157,7 +1169,7 @@ BOARD_TINY_TEXT_UNITS = 10                        BOARD_OVERLAP_SHARE = 0.3     
 BOARD_LIVE_THUMB_BYTES_MAX = 1_000_000
 BOARD_OUTLINE_LINES_MAX = 2_000                   BOARD_SHOW_BYTES_MAX = 200 * 1024
 BOARD_ZIP_IMPORT_BYTES_MAX = 300 * 1024 * 1024    BOARD_ZIP_ENTRIES_MAX = 1_000
-BOARD_ZIP_NAMES_BYTES_MAX = 64 * 1024
+BOARD_ZIP_NAMES_BYTES_MAX = 64 * 1024        (the three BOARD_ZIP_* limits are unused: import is not built)
 BOARD_TEMPLATES_MAX = 50                          BOARD_TEMPLATE_BYTES_MAX = 512 * 1024
 BOARD_MERMAID_CHARS_MAX = 100_000                 BOARD_MERMAID_NODES_MAX = 500     BOARD_MERMAID_EDGES_MAX = 1_000
 BOARD_ASK_IDS_MAX = 200                           BOARD_ANCHOR_IDS_MAX = 50
@@ -1174,7 +1186,7 @@ Tests assert `MEDIA_UPLOAD_CHUNK_BYTES` encodes under `UPLOAD_CHUNK_MAX_CHARS` a
 
 | File | Purpose | Key exports |
 |---|---|---|
-| `schema.ts` | types of AD-4, palette names, entity keys | `BoardFile`, `BoardItem`, `Topic`, `RichText`, `entityKeyOf` |
+| `schema.ts` | types of AD-4 (colours as open slugs; the named palette is `scene/look.ts` `BOARD_COLOURS`), entity keys | `BoardFile`, `BoardItem`, `Topic`, `RichText`, `entityKeyOf` |
 | `parse.ts` | AD-4 parse and validate, problems with lines | `parseBoard(text)`, `parseFragment(json)`, `parseOps(json)` |
 | `serialize.ts` | AD-4 canonical form | `serializeBoard(board)` |
 | `ops.ts` | AD-7 | `applyOps`, `invertOps`, `freeId` |
@@ -1216,8 +1228,7 @@ Tests assert `MEDIA_UPLOAD_CHUNK_BYTES` encodes under `UPLOAD_CHUNK_MAX_CHARS` a
 | `media/previews.ts` | preview queue on the offline browser, poster intake |
 | `check.ts` | `CheckAdapter`, check `lookParts` and `renderTrusted(part)` (AD-26) |
 | `render.ts` | trusted HTML around the SVG scene for thumbnails, checks and exports |
-| `export/*.ts` | job bodies for `board-png`, `board-pdf`, `board-svg`, `board-zip`, `board-import` (W6) |
-| `zip-read.ts` | AD-22 bounded ZIP reader |
+| `export/*.ts` | job bodies for `board-png`, `board-pdf`, `board-svg`, `board-zip` (W6) |
 | `templates.ts` | user templates (W6) |
 | `embeds.ts` | W8 embed bundling through the existing render bundler |
 | `../routes/whiteboards.ts`, `../routes/whiteboard-media.ts`, `../routes/board-templates.ts`, `../routes/whiteboard-imports.ts` | route registration |
@@ -1268,6 +1279,9 @@ bar `--oc-elevated`, `--oc-elevated-foreground`, `--oc-border`, active tool `--o
 colours come from `scene/look.ts` (W-D5: a fixed palette with light and dark renderings), which is content, not chrome.
 Rail at 320 px: Select, Hand, Sticky, Text, Draw, More tools, Ask the agent; at 480 px Shapes and Connector join; below
 360 px Select, Sticky, Draw, More tools, Ask the agent. Minimap off on the rail. No raw hex in chrome.
+Tool keys follow the requirement spec's shortcut table, as `src/ui/whiteboard/chrome/toolbar-model.ts` (`TOOLS`)
+names them: V Select, H Hand, T Text, S Sticky note, F Section, R Shapes (Shift+R rounded, O ellipse, D diamond),
+Shift+L Connector (L line), C Comment, A Ask the agent; P Draw, E Eraser, M Mind map, Shift+T Table in later slices.
 
 ---
 
@@ -1312,7 +1326,6 @@ agent markup and no script (`TRUSTED_DOCUMENT_CSP`, `render.ts:75-84`).
 | Snapshot with media | clone and link fail, copy cap passed | version saved by reference; drawer note | none needed |
 | Restore | media object missing | "2 pictures in this version were deleted since, so they couldn't be brought back." | none |
 | Export jobs | Phase 3 rules | Phase 3 notices | Phase 3 |
-| Board ZIP import | invalid ZIP, cap, unsafe entry | "This file isn't a board Design Chamber can import: <reason>." | none; nothing written |
 | Embed | hang | "This embed was stopped because it stopped responding." | Run again |
 | Template save | cap | "You have 50 templates, the most Design Chamber keeps. Delete one first." | delete one |
 
@@ -1356,8 +1369,9 @@ agent-written that became markup or script there is a full compromise. Mitigatio
 10. **Exports**: the SVG writer emits a fixed element and attribute set (`svg g rect path text tspan image defs
     clipPath pattern style`, no `script`, `foreignObject`, `use` with external refs, `on*`, `href` other than `data:`);
     PDF metadata holds the title and producer only; Board ZIP holds no `.chamber/`, comments or chat id.
-11. **Board ZIP import**: the bounded reader of AD-22 (zip bombs by declared sizes, `maxOutputLength`, total caps; path
-    traversal by name rules and `resolveInside`; symlink entries refused; case-fold duplicates refused).
+11. **Board ZIP import**: not built, so there is no ZIP reader to attack and the routes answer "Not built yet." A folder
+    the user unzips into the root is untrusted like any agent-written folder. An import built later needs a bounded reader
+    first.
 12. **Uploads**: positional writes bounded by the announced size and chunk count; staging inside the board's `.chamber/`;
     free-space check; at most 4 open; TTL sweep.
 13. **Prompt injection**: board text reaches the chat only as quoted data in asks, sent comments and the board-changes
@@ -1383,12 +1397,12 @@ agent-written that became markup or script there is a full compromise. Mitigatio
 - **Containment**: every path above resolves through `resolveInside` (`src/service/paths.ts:97`) and reads and writes
   of single files through `resolvePlainTarget` (`:160`); comparisons by `src/shared/path-compare.ts`. New pure
   validators: `isBoardMediaRel(rel)` (first segment `assets` or `embeds`, `isSafeRel`, a cleaned name),
-  `isZipEntryName(name)` (AD-22 rules), `mediaUploadPath(dir, uploadId)` (id pattern before join). Their tests cover
+  `mediaUploadPath(dir, uploadId)` (id pattern before join). Their tests cover
   `..`, `%2e%2e` (already decoded by the router), backslashes, drive letters (`C:`), a leading `/`, NUL, Windows reserved
   names and trailing dots, case-only clashes on case-folding platforms, a symlink at `assets/x.png` and at `assets/`,
   NFD names from macOS, 255-byte names.
 - **Writes**: `board.json` by hash CAS after version first; media by `moveNoReplace` from staging; previews and facts by
-  `writeFileAtomic`; staging and import folders swept; never outside the root except the export folder (Phase 3).
+  `writeFileAtomic`; staging folders swept; never outside the root except the export folder (Phase 3).
 - **Read-only media** (AD-11): set only on files inside `assets/` of a whiteboard, after a hard link; cleared only by
   restore and clean-up before they move or replace that file.
 - **Sandbox**: no new iframe kind; embeds use `ARTBOARD_SANDBOX` without `allow-same-origin`; trusted renders have no
@@ -1687,7 +1701,7 @@ the host passes them; no middle-click paste.
 - A text layer in PDF exports (Phase 3 Q-N4 stands).
 - Reading `text/html` from the clipboard (pasted spreadsheet colours are not kept).
 - Workers for parsing (main-thread cost measured acceptable; revisit if the 2 s open budget fails).
-- Sharing, cursors, follow, roles, the shared timer, `/` bubbles, the "Me" sticker (Phase 5).
+- Sharing, cursors, follow, roles, the shared timer, `/` bubbles, the "Me" sticker (Phase 5.5).
 - Importing other board formats (Excalidraw, Miro, FigJam).
 - Close-up flags on `dc check`: `dc look` (playbook C.3) is the one command for close-ups across every type; this
   design adds only whiteboard targets to it.
@@ -1747,13 +1761,12 @@ All service and CLI tests run on a scratch root (`test/helpers/tmp-root.ts`); br
 
 | Test file | Asserts | Mutation |
 |---|---|---|
-| `test/service/whiteboard/patch.test.ts` | version first then CAS; stale base answers 409 with the sha; the `(writer, seq)` memo returns the first answer; a result that breaks the rules is refused and nothing written; own write recorded (no agent notice event); ledger entry merges into the newest `board` entry | skip `versions.userEdit`; skip the re-parse of the result; record the own write after the replace |
+| `test/service/whiteboard/patch.test.ts` | version first then CAS; stale base answers 409 `stale` with the plain error body (no sha), writes nothing and takes no version; the `(writer, seq)` memo returns the first answer; a result that breaks the rules is refused and nothing written; own write recorded (no agent notice event); ledger entry merges into the newest `board` entry | skip `versions.userEdit`; skip the re-parse of the result; record the own write after the replace |
 | `test/service/whiteboard/routes.test.ts` | every `P4W` route refuses a slug of another type (409), a link at `board.json` (LINK_SENTENCE), bad ids and rels; 24 routes registered | drop the type check |
 | `test/shared/api.test.ts` (changed) | route count and the `P4W` block | add a route without an owner |
 | `test/service/whiteboard/media-upload.test.ts` | caps refuse before any byte; free-space check; positional writes reject an index ≥ count; finish sniffs and moves no-replace; TTL sweep; a second finish answers the first result | accept any index; finish without sniff |
 | `test/service/whiteboard/sniff.test.ts` | PNG, JPEG, WebP, GIF, AVIF headers and pixel caps; MP4 box walk stops at 2,000 boxes on a crafted file of 8-byte boxes; HEVC refused; WebM duration; truncated files refused | remove the box cap; read the whole file |
 | `test/service/versions-media.test.ts` | with injected fs operations: clone, then link (asset made read-only), then copy within the 100 MB cap, then by-reference; a 150 MB board is snapshotted (media outside `SNAPSHOT_BYTES_MAX`); restore clears read-only and reports missing objects; GC of a linked object keeps the asset | count linked media in `SNAPSHOT_BYTES_MAX`; skip the read-only mark |
-| `test/service/whiteboard/zip-read.test.ts` | refuses: a declared size smaller than the inflated data (bomb), a total over the cap, `..`, `\`, `C:`, a leading `/`, a symlink entry, an encrypted entry, case-fold duplicates, 1,001 entries; accepts a Board ZIP written by `board-zip` | drop `maxOutputLength`; compare names case-sensitively |
 | `test/service/whiteboard/check.test.ts` | the adapter's static pass equals `boardFindings` on the placed model; `check.json` holds `render.board.pictures` and `board` on findings; finding ids validated on read back | write findings without `board` |
 | `test/cli/dc-board-check.test.ts` (W1-C, Chrome or skip) | with no service running: `dc check <board>` writes one PNG per page of the planned size; a large fixture adds section and area pictures; `--json` lists them with scales; `--screen` on a board exits 2 with its sentence; no browser: static findings and the `unavailable` sentence | write pictures outside `.chamber/check/`; skip the large-page rule |
 | `test/cli/dc-look-whiteboard.test.ts` (PB-4a, Chrome or skip) | `dc look <board> section:<id>`, `item:`, `items:`, `region:`, `--scheme dark` write pictures under `.chamber/look/` at scale ≥ 0.5 and ≤ 1,600 a side; no `check.json` change; no watcher event | draw the target at the overview scale |
@@ -1795,14 +1808,14 @@ contract T0 → PB-0 → T0-D → W-T0 in `limits.ts`, `api.ts`, `types.ts`, `ar
 `render.board`), `src/shared/limits.ts` (section "Phase 4: whiteboard", §7), `src/shared/artifact-types.ts` (whiteboard
 entry, `shipped: false`), `src/shared/board/schema.ts`, `src/service/routes/whiteboards.ts`, `whiteboard-media.ts`,
 `board-templates.ts`, `whiteboard-imports.ts` (stubs "Not built yet."), `src/guest/fake-services.ts`,
-`test/shared/api.test.ts` (a `P4W` block; the asserted total 148 → **172**). **Acceptance:** the stubs answer through the
+`test/shared/api.test.ts` (a `P4W` block; the asserted total 125 → **149**, build plan C14). **Acceptance:** the stubs answer through the
 real router with the bearer check; the type entry exists with `shipped: false`. **Docs:** none (no user-facing change).
 
 ### WP-W1-A Board core (High | L, split by files below)
 **Agent:** backend-developer (Opus high: the parser, merge and text layout decide data safety and what every surface
 shows), `scene/look.ts` by ui-ux-developer (Sonnet high: palette values). **Depends on:** T0. **Files:**
 `src/shared/board/{parse,serialize,ops,rebase,diff,placement,layered,spatial,rich-text,route}.ts`,
-`fonts/{metrics.generated,layout}.ts`, `scene/{build,shapes,svg-backend,look}.ts`, `scripts/board-fonts.mjs` (main
+`fonts/{metrics.generated,layout}.ts`, `scene/{build,shapes,svg-backend,look}.ts`, `scripts/gen-board-metrics.mjs` (main
 agent's build lane, assigned to this WP), the font files and `THIRD-PARTY.md`. **Acceptance:** §19.1 rows for these
 files green. **Docs:** `THIRD-PARTY.md`.
 
@@ -1885,7 +1898,7 @@ check are high-stakes), then browser-tester (Sonnet high).
 | W2 Media and tables (release 6) | backend Opus high (uploads, sniffing, versions on disk); ui Sonnet high (media layer, tables) | `src/service/whiteboard/media/**`, `src/service/versions.ts` (the `mediaRule` implementation, after WP-L1's `VersionTarget`), routes 4 to 14, `src/guest/board/media-cache.ts`, `src/shared/board/table/**`, `src/ui/whiteboard/{media-layer,tools/table,tools/insert}.ts` | W1 shipped, WP-L1 |
 | W3 Draw and full toolbar (release 6; its shapes unblock the canvas's WP-C7) | backend Sonnet high (ink outline and recognition, pure); ui Sonnet high | `src/shared/board/ink/**`, `scene/shapes.ts` (all shapes), `src/shared/board/stickers.ts`, `src/ui/whiteboard/tools/{draw,eraser}.ts`, toolbar files | W1 |
 | W5 Organise (release 6) | backend Sonnet high (`find.ts`, links); ui Sonnet high | `src/shared/board/find.ts`, `src/ui/model/board/{align,tidy}.ts`, `src/ui/whiteboard/{minimap,find-bar}.ts` | W1 |
-| W6 Templates, exports, import, Present (release 7) | backend Opus high (ZIP reader, export jobs); ui Sonnet high | `src/service/whiteboard/{export/**,zip-read,templates}.ts`, routes 15 to 21, `src/shared/board/{present,templates/**}.ts`, `src/ui/whiteboard/{export-sheet,present,templates-strip}.ts` | W1, W2, Phase 3 WP-A2 and WP-C2 |
+| W6 Templates, exports, Present (release 7) | backend Opus high (export jobs); ui Sonnet high | `src/service/whiteboard/{export/**,templates}.ts`, routes 15 to 17 (18 to 21 stay stubs), `src/shared/board/{present,templates/**}.ts`, `src/ui/whiteboard/{export-sheet,present,templates-strip}.ts` | W1, W2, Phase 3 WP-A2 and WP-C2 |
 | W7 Illustrations (release 7) | backend Sonnet high (`vector.ts`); ui Sonnet high (layers panel); rules author (guide paragraph) | `src/shared/board/vector.ts`, `src/ui/whiteboard/tools/illustration.ts` | W1 |
 | W8 Widgets (release 7); agent embeds only once OpenChamber isolates embedded frames (owner decision) | ui Sonnet high (widgets); backend Opus high (embed bundling, bridge messages), not started before the §15 check passes | `src/ui/whiteboard/widgets/**`; later `src/service/whiteboard/embeds.ts`, routes 22 to 24 (stubs until then), `src/shared/bridge-protocol.ts` (after T0-D's `open-part`, contract §V.2) | W1; agent embeds: the §15 check |
 | W9 Imports (release 7) | backend Sonnet high (parsers) | `src/shared/board/import/**` | W1, W4 |

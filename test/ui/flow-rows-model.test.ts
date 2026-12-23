@@ -70,9 +70,9 @@ test('one step or none has no gap and no chevron', () => {
 
 // ---- the cap ----
 
-test('Duplicate is off with the cap sentence when the step’s flow already has 12 steps', () => {
+test('Duplicate is off with the cap sentence when the step’s flow already has 20 steps', () => {
   const full = Array.from({ length: FLOW_STEPS_MAX }, (_, n) => step(`s${n + 1}`, 'Checkout'));
-  assert.equal(flowCapReason(full, 's3'), 'A flow holds up to 12 steps.');
+  assert.equal(flowCapReason(full, 's3'), 'A flow holds up to 20 steps.');
   assert.equal(flowCapReason(full.slice(1), 's3'), null, 'eleven steps leave room for one more');
 });
 

@@ -1,9 +1,9 @@
 # Brutalist
-**id:** brutalist · **best for:** studios, portfolios, zines, manifestos — anything raw and unapologetic
+**id:** brutalist · **best for:** studios, portfolios, zines, manifestos, anything raw and unapologetic
 
 **Mood:** raw, loud, structural. Visible grid, hard edges, oversized type; no polish for polish's sake.
 
-**Type:** display — heavy grotesque or condensed (Archivo Black, fallback "Arial Black", Impact); body — mono or plain grotesque (IBM Plex Mono, "Courier New"). Extreme sizes: display `clamp(3rem, 12vw, 10rem)`, leading 0.9; body 16px.
+**Type:** display: heavy grotesque or condensed (Archivo Black, fallback "Arial Black", Impact); body: mono or plain grotesque (IBM Plex Mono, "Courier New"). Extreme sizes: display `clamp(3rem, 12vw, 10rem)`, leading 0.9; body 16px.
 
 ```css
 :root {
@@ -23,4 +23,4 @@
 **Motifs:** 2–4px black borders, hard offset shadows, exposed grid lines, rotated stamps, giant numerals, repeated-word marquees, underlined links, raw table layouts.
 
 **Do:** accent as a flat FILL with black text (never thin accent text on the bg); asymmetry; overlap; blunt, real copy.
-**Don't:** rounded corners, soft shadows, gradients, glass, pastel; low contrast — raw must still be readable.
+**Don't:** rounded corners, soft shadows, gradients, glass, pastel; low contrast (raw must still be readable).

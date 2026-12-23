@@ -7,6 +7,7 @@ import {
   commentsChip,
   dismissedTip,
   restoreFailedMessage,
+  missingMediaWords,
   restoreNotice,
   shouldShowTip,
   undoFailedNotice,
@@ -85,3 +86,12 @@ test('a failed Undo says where the earlier state is', () => {
 test('a failed restore says nothing was changed', () => {
   assert.equal(restoreFailedMessage(3, 'The service is not running.'), 'Couldn’t restore v3. The service is not running. Nothing was changed.');
 });
+
+test('a whiteboard restore says which pictures or videos did not come back, before where the old state is', () => {
+  const notice = restoreNotice(answer({ missingMedia: { count: 2, message: "2 pictures weren't brought back: sunset.png, clip.mp4" } }), { n: 3 });
+  assert.equal(notice.body, "2 pictures weren't brought back: sunset.png, clip.mp4. Your previous state is saved as v8.");
+  assert.equal(missingMediaWords({ missingMedia: { count: 1, message: '' } }), "1 picture or video in this version is gone from the board’s files, so it shows as missing. ");
+  assert.equal(missingMediaWords({}), '');
+  assert.equal(missingMediaWords({ missingMedia: { count: 0, message: 'x' } }), '');
+});
+

@@ -36,6 +36,47 @@ describe('reference names', () => {
     assert.ok(long.endsWith('.pdf'));
   });
 
+  test('a Windows device name never survives, with spaces or dots after it or superscript digits', () => {
+    const devices = ['CON', 'PRN', 'AUX', 'NUL', ...Array.from({ length: 9 }, (_, i) => `COM${i + 1}`), ...Array.from({ length: 9 }, (_, i) => `LPT${i + 1}`), 'COM¹', 'COM²', 'COM³', 'LPT¹', 'LPT²', 'LPT³'];
+    // Windows reads the part before the first dot, minus its trailing spaces, as the device.
+    const isDevice = (name: string): boolean => /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])$/i.test((name.split('.')[0] ?? name).replace(/ +$/, ''));
+    const shapes = (device: string): string[] => [
+      device,
+      `${device}.png`,
+      `${device} .png`,
+      `${device}  .png`,
+      `${device}. .png`,
+      `${device} . .png`,
+      `${device} .tar.png`,
+      `${device}.tar.png`,
+      `${device} . x.png`,
+      `${device} `,
+      `${device}.`,
+      `${device} . `,
+      `${device}   ...  .txt`,
+    ];
+    for (const device of devices) {
+      for (const hostile of [...shapes(device), ...shapes(device.toLowerCase())]) {
+        const clean = cleanReferenceName(hostile);
+        assert.equal(isDevice(clean), false, `${JSON.stringify(hostile)} gave the device name ${JSON.stringify(clean)}`);
+        assert.equal(clean, cleanReferenceName(clean), `${JSON.stringify(hostile)} gave ${JSON.stringify(clean)}, which is not stable`);
+      }
+    }
+    assert.equal(cleanReferenceName('CON .png'), 'CON-file.png');
+    assert.equal(cleanReferenceName('nul . x.png'), 'nul-file. x.png');
+    assert.equal(cleanReferenceName('CON .tar.png'), 'CON-file.tar.png');
+    assert.equal(cleanReferenceName('com1 .x.png'), 'com1-file.x.png');
+    assert.equal(cleanReferenceName('LPT9 . .png'), 'LPT9-file.png');
+    assert.equal(cleanReferenceName('COM¹ .png'), 'COM¹-file.png');
+    assert.equal(cleanReferenceName('lpt³'), 'lpt³-file');
+  });
+
+  test('a name that only starts with a device name stays as it is', () => {
+    for (const ok of ['console.png', 'nullable.txt', 'com10.png', 'aux-notes.png', 'lpt10.md', 'com¹x.png', 'con tent.png', 'a con.png', 'prn1.png']) {
+      assert.equal(cleanReferenceName(ok), ok);
+    }
+  });
+
   test('a clash takes -2, -3 (case folded), never the taken name', () => {
     assert.equal(nameWithSuffix('logo.png', 2), 'logo-2.png');
     assert.equal(uniqueReferenceName('logo.png', []), 'logo.png');

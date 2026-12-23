@@ -30,8 +30,9 @@ brief names no sections or you are stuck.
    empty, error and loading, partial writes by the agent while the watcher fires, a missing or changed designs folder, a theme switch mid-render, a malformed or huge `design.json`, headless Chrome missing (thumbnail fallback), service restart, Windows path quirks (backslashes, drive letters, case-insensitive filesystem).
 4. **OpenChamber SDK `apiVersion: 1` only, APIs as documented in `node_modules/@openchamber/sdk/` (`API.md`, `GUEST_SERVICES.md`). Never `provides: ["browser"]`; guests are IIFE bundles built by esbuild; no dev server and no external-Chrome-window architecture.**
 5. **Untrusted HTML is rendered only inside a sandboxed iframe, and path resolution is one pure, tested function (`resolveInside` in `src/service/paths.ts`). Every design that touches either names the sandbox flags, the CSP, the feed, the messages that cross the boundary, and which function resolves paths under the designs root and what its tests must cover.**
-6. **Outbound requests need their own design.** Any new outbound network request needs its own
-   approval design (capture is the only one today).
+6. **Older builds stay safe.** A new item type is an `artifact.json` folder classified by
+   `classifyFolder`; `design.json` `kind` never widens past `page | canvas`. Any new outbound
+   network request needs its own approval design (capture is the only one today).
 7. **Files on disk are the source of truth, one folder per item; the service holds no state beyond caches; writes are atomic (temp + rename) and snapshot first; existing designs are never moved silently.** Risk-surface logic is designed as pure functions you name for
    unit tests. Multi-step mutations go through service routes; guests never get the token, the
    host bridge or a route.

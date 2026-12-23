@@ -3,7 +3,7 @@
 Status: technical design (architect, 2026-12-19), branch `feat/phase-3`. Requirement specs:
 `documentation/specs/phase-4-library-and-canvas.md` (V1 library types, V2 free canvas, V3 design systems; slices
 L-1, S-A to S-F, C-1 to C-7) and `documentation/specs/phase-4-design-systems-audit.md` (items A1 to A8). Owner
-answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4 and Phase 5)": full hand styling (C-5a and C-5b)
+answers: `docs/BRIEF.md`, "Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)": full hand styling (C-5a and C-5b)
 ships; Claude's pages are **walls**; 40 screens per wall and 120 per canvas; no extra theme modes (notice only);
 system limits 1,000 files, 256 MB per system, 32 MB per file for video and PDF.
 
@@ -233,6 +233,15 @@ type CheckAdapter = {
    * boundaries). Absent = the engine takes one capture of the part at its width and height.
    */
   inspect?: (part: LookPart, page: InspectPage, signal: AbortSignal) => Promise<InspectResult>;
+  /** Optional (added by the whiteboard check): how many parts one run draws. Absent = CHECK_ARTBOARDS_MAX. */
+  partsMax?: number;
+  /**
+   * Optional (added by the whiteboard check): what the report records of the drawn parts, in plan order, instead of
+   * one artboard each (a whiteboard keeps `artboards` empty and lists `render.board.pictures`). Absent = the
+   * artboards as drawn.
+   */
+  record?: (drawn: readonly { part: LookPart; artboard: ArtboardCheck }[]) =>
+    Pick<NonNullable<CheckReport['render']>, 'artboards' | 'board'>;
 };
 /** The envelope is the playbook PB-0's; every type's part carries at least these. */
 type LookPart = { type: ArtifactTypeId; label: string } & JsonObject;
@@ -420,6 +429,12 @@ Both designs were read against this contract (Data `phase-4-data-technical.md` a
    `only` (Data's `--screen dashboard|story|step:<n>`; the whiteboard answers `refused`) and an optional `inspect`
    on today's `InspectPage` (Data's measured layout findings and section cuts). The engine dispatch is generic and
    built once by WP-L1; Data's WP-D1g and Whiteboard's W1-C add adapters and their report text only.
+   As built, the whiteboard check (W1-C) added two optional hooks (`src/service/artifacts/registry.ts`, read in
+   `src/service/check/engine.ts`): **`partsMax`**, how many parts one run draws (the engine slices the plan to it and
+   names it as `max` in `render-skipped`; a whiteboard passes `BOARD_CHECK_PNGS_MAX`), and **`record`**, which turns
+   the drawn parts into the report's `artboards` and `board` fields (a whiteboard keeps `artboards` empty and lists
+   `render.board.pictures`). Both are generic, not whiteboard-specific; unset, the engine uses `CHECK_ARTBOARDS_MAX`
+   and records one artboard per drawn part, exactly as before.
 4. **One report field.** Whiteboard widens `CheckReport.kind`; Data adds `CheckReport.type?: 'data'`. Settled on
    **`kind`** (`types.ts:673` already discriminates by it; one field, no state where the two disagree). Data's
    `type` becomes `kind: 'data'`; `ArtboardCheck.scheme`, `CheckParams.part` (Data) and `render.board`,
@@ -1412,7 +1427,8 @@ of 20 in `row-marks.md`, the flow rows spec and `features/screens-and-directions
 ## U. Amendments to the requirement spec
 
 1. Design video per file is **32 MB** (owner's system answer applied to designs too), not the proposed 50 MB; per
-   design 200 MB stands.
+   design 200 MB stands. (PR 6a: until linked media (PR 6b, `mediaRule: 'link'`) reaches designs, a design holds at
+   most 100 MB in all, the most it can keep versions of; a Replace past it is refused. KI-205.)
 2. New-type folders are invisible to builds before Phase 4 (they cannot show an unknown-type card they don't know
    about); the card applies from Phase 4 on.
 3. The agent does not write screen positions in Phase 4 (it may position its notes); the spec's open question on
@@ -1469,10 +1485,10 @@ lands second adds its value), `ChangeEvent` (W-T0), `ChangeKind` (T0-D), `HandEd
 | `src/service/check/report-text.ts`, `src/cli/dc.ts` | WP-K → WP-L1 (`dc` dispatch) → PB-3 → W1-C and WP-D1g, one at a time |
 | `src/service/versions.ts` | WP-L1 (`VersionTarget`) → Whiteboard W2 (`mediaRule` implementation) |
 | `src/service/uploads.ts` | WP-D1d (disk staging) → WP-C5b (`media` purpose) |
-| `src/service/routes/chat.ts`, `src/shared/agent/rules-doc.ts` | WP-K → W1-B / W1-G (`/board`) and WP-D1f (`/data`), never at once → WP-D3 → WP-D5 |
+| `src/service/routes/chat.ts`, `src/shared/agent/rules-doc.ts` | WP-K → W1-B / W1-G (`/board`) and WP-D1f (`/data`), never at once → WP-D3 → WP-D5 (WP-D3 and WP-D5 are Phase 5) |
 | `src/ui/main.ts`, `src/ui/types/registry.ts` | WP-L2 (registry, library) → W1-E and WP-D1e (register their `TypeView`) |
 | `src/ui/styles.css`, `src/ui/components/icons.ts` | WP-L2 → WP-C1b → W1-E and WP-D1e → later UI WPs in turn |
-| `package.json`, `scripts/build.mjs` | main agent: `/board` with the whiteboard release, `/data` with Data D1, fonts copy (W1-A), snapshot entry (D8), `blocks` (D7), `sessionControl` (D5, after Q-D1) |
+| `package.json`, `scripts/build.mjs` | main agent: `/board` with the whiteboard release, `/data` with Data D1, fonts copy (W1-A), snapshot entry (D8), `blocks` (D7), `sessionControl` (D5, Phase 5, after Q-D1) |
 | `rules/**` | the rules author only: PB-1 → W1-G and WP-D1f texts → PB-5 |
 
 ### V.3 One dependency graph
@@ -1492,7 +1508,7 @@ Phase 4 T0 (P4L, contract) ─┬─ PB-0 ─┬─ PB-2 (with PB-1 text)
                             ├─ WP-S-A, S-B, S-C, S-D; WP-S-E ── WP-S-F
                             ├─ T0-D ─┬─ D1a ── D1b ─┐
                             │        └─ D1c ────────┴─ D1d (after WP-L1) ─┬─ D1e, D1f, D1g ── Data release 1
-                            │                                             ├─ D2, D3, D6 (D6 after Phase 3 WP-C2), D7, D8 (Phase 3 WP-A2), D10
+                            │                                             ├─ D6 (D6 after Phase 3 WP-C2), D7, D8 (Phase 3 WP-A2); D2, D3, D10 are Phase 5 (6c)
                             │                                             └─ D4 (Phase 3 WP-H) ── D5 (Q-D1) ── D9
                             └─ W-T0 ── W1-A ─┬─ W1-B ── W1-D ── W1-E (after WP-L2 registry) ── W4-B ─┐
                                              ├─ W1-C ── PB-4a                                       ├─ Whiteboard release 1
@@ -1516,8 +1532,10 @@ WP-C7; **WP-C3** before PB-3's `--wall`.
 | 3. Whiteboard | W1, W4, PB-4a (`shipped: true`, `/board`) | no Phase 3 dependency in its first release; reuses Release 1 whole |
 | 4. Data | D1a to D1g, PB-4b (`shipped: true`, `/data`) | its first release has no Phase 3 dependency either; after the whiteboard because it brings the disk-staged uploads Release 5 reuses, and its own QA is longer (parsers, evaluator) |
 | 5. Canvas depth | C-3 walls, C-4 sizes, C-5a hand styling, S-E, S-F | C-3 and C-4 wait for Phase 3 WP-A2, WP-B, WP-C2; C-5a is the highest-risk hand edit and ships alone with Fable QA |
-| 6. Second wave | C-5b, C-6; Whiteboard W2, W3, W5; Data D2, D3, D10 | each builds on a shipped first release; C-5b's media needs Release 4's uploads |
-| 7. Ways out and live data | C-7 (after W3), Whiteboard W6, W7, W9, W8 (after its gate); Data D4 to D9 (Phase 3 WP-H, Q-D1), D6, D7, D8 | the parts that wait on Phase 3 exports and Present, owner answers or the embed gate |
+| 6a. Second wave: canvas | C-5b, C-6 | builds on a shipped first release; C-5b's media needs Release 4's uploads |
+| 6b. Second wave: whiteboard | Whiteboard W2, W3, W5 | builds on the shipped whiteboard (Release 3) |
+| ~~6c. Second wave: data~~ | ~~Data D2, D3, D10~~ | Moved to Phase 5 by the owner (2026-12-21, PR 6c). Not part of Phase 4 |
+| 7. Ways out (live data moved to Phase 5, 2026-12-21) | C-7 (after W3), Whiteboard W6, W7, W9, W8 (after its gate); Data D6, D7, D8 (D4, D5 and D9 are Phase 5) | the parts that wait on Phase 3 exports and Present, owner answers or the embed gate |
 
 Releases 3 and 4 may swap if the Data lane finishes first; nothing else in the table depends on their order except
 C-5b, which needs D1d's uploads whichever comes first. Releases 2, 3 and 4 can be built in parallel after Release 1;

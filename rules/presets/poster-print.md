@@ -3,7 +3,7 @@
 
 **Mood:** graphic, bold, composed on a fixed page. Few elements, big contrast, strong grid.
 
-**Type:** display — heavy condensed or slab (Anton, "Bebas Neue", fallback Impact, "Arial Narrow" bold); secondary — clean sans (Archivo, "Helvetica Neue", Arial). One giant headline (≥12% of page height), one subhead, small details. Leading 0.9–1.0 on display.
+**Type:** display: heavy condensed or slab (Anton, "Bebas Neue", fallback Impact, "Arial Narrow" bold); secondary: clean sans (Archivo, "Helvetica Neue", Arial). One giant headline (≥12% of page height), one subhead, small details. Leading 0.9–1.0 on display.
 
 ```css
 :root {

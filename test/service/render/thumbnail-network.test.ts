@@ -35,7 +35,7 @@ test('verify — a design rendered for a thumbnail cannot reach the network by I
   const { port } = server.address() as AddressInfo;
 
   const work = await mkdtemp(path.join(os.tmpdir(), 'dc-review-thumb-'));
-  t.after(() => rm(work, { recursive: true, force: true }));
+  t.after(() => rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined));
   const page = path.join(work, 'index.html');
   await writeFile(
     page,
@@ -90,7 +90,7 @@ test('the thumbnail command line itself cuts the network: loopback HTTP and WebR
   const udpPort = udp.address().port;
 
   const work = await mkdtemp(path.join(os.tmpdir(), 'dc-thumb-args-'));
-  t.after(() => rm(work, { recursive: true, force: true }));
+  t.after(() => rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined));
   const page = path.join(work, 'index.html');
   await writeFile(
     page,

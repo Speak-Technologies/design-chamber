@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="964" height="452" viewBox="-2 -2 964 451.77">
+<style>text{white-space:pre;font-kerning:none;font-variant-ligatures:none;font-feature-settings:&quot;kern&quot; 0,&quot;liga&quot; 0,&quot;calt&quot; 0;font-synthesis:none}</style>
+<rect x="-2" y="-2" width="964" height="451.77" fill="#fbfaf7"/>
+<g data-id="sec">
+<rect x="0" y="0" width="700" height="400" rx="8" ry="8" fill="#f1f0ec" stroke="#d6d4cd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="16" y="34.25" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="18" font-weight="700" font-style="normal" fill="#4a4945">Went well</text>
+</g>
+<g data-id="a">
+<rect x="40" y="80" width="160" height="160" rx="4" ry="4" fill="#ffe58a"/>
+<text x="97.66" y="167.28" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="20" font-weight="400" font-style="normal" fill="#1f1f1d">Start</text>
+</g>
+<g data-id="b">
+<path d="M435 120L605 120C613.28 120 620 126.72 620 135L620 205C620 213.28 613.28 220 605 220L435 220C426.72 220 420 213.28 420 205L420 135C420 126.72 426.72 120 435 120Z" fill="#b3d8ff"/>
+<text x="497.72" y="175.82" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="16" font-weight="400" font-style="normal" fill="#1f1f1d">Finish</text>
+</g>
+<g data-id="c1">
+<path d="M214.75 162.37L404 167.1" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M209.75 157.24C212.51 157.24 214.75 159.48 214.75 162.24C214.75 165.01 212.51 167.24 209.75 167.24C206.99 167.24 204.75 165.01 204.75 162.24C204.75 159.48 206.99 157.24 209.75 157.24Z" fill="#1f1f1d" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M415.25 167.38L402.6 173.32L402.91 160.82Z" fill="#1f1f1d" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="289.35" y="152.65" width="41.29" height="24.2" rx="6" ry="6" fill="#fbfaf7"/>
+<text x="295.35" y="169.84" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="14" font-weight="400" font-style="normal" fill="#1f1f1d">then</text>
+</g>
+<g data-id="c2">
+<path d="M120 240L320 240L320 220L515.25 220" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4.5"/>
+<path d="M502.75 226.25L515.25 220L502.75 213.75" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g data-id="c3">
+<path d="M40 380C72 380 88 380 120 380" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4.5"/>
+<path d="M40 380L45 375L50 380L45 385Z" fill="#1f1f1d" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M120 386.25L120 373.75" fill="none" stroke="#1f1f1d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+<g data-id="u">
+<rect x="760" y="0" width="200" height="120" fill="#eeeeee" stroke="#8c8c8c" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<svg x="760" y="0" width="200" height="120" viewBox="760 0 200 120" overflow="hidden">
+<text x="777.24" y="65.09" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="14" font-weight="400" font-style="normal" fill="#8c8c8c">Unknown item: hologram</text>
+</svg>
+</g>
+<g data-id="tb">
+<rect x="760" y="160" width="200" height="120" fill="#eeeeee" stroke="#8c8c8c" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 4"/>
+<svg x="760" y="160" width="200" height="120" viewBox="760 160 200 120" overflow="hidden">
+<text x="841.49" y="225.09" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="14" font-weight="400" font-style="normal" fill="#8c8c8c">Table</text>
+</svg>
+</g>
+<g data-id="r" transform="rotate(-8 820 380)">
+<rect x="760" y="320" width="120" height="120" rx="4" ry="4" fill="#ffe58a"/>
+<text x="793.48" y="387.28" font-family="&quot;DC Board Sans&quot;, sans-serif" font-size="20" font-weight="400" font-style="normal" fill="#1f1f1d">Tilted</text>
+</g>
+</svg>

@@ -111,6 +111,13 @@ test('affectedSources: screen file → its screen, design.json → none, shared 
   assert.deepEqual(affectedSources(canvas, ['design.json']), []);
   for (const shared of ['tokens.css', 'assets/logo.svg', 'DESIGN.md', 'screens/unknown.html']) assert.equal(affectedSources(canvas, [shared]), 'all', shared);
   assert.equal(affectedSources({ kind: 'page', screens: [] }, ['index.html']), 'all');
+  // A canvas's drawings are over the screens, never in one: saving them reloads nothing, however the name is spelled.
+  assert.deepEqual(affectedSources(canvas, ['drawings.json']), []);
+  assert.deepEqual(affectedSources(canvas, ['Drawings.json', 'screens/home.html']), ['home']);
+  assert.equal(affectedSources(canvas, ['drawings.json', 'tokens.css']), 'all');
+  // On a page the name is the page's own file, and a file in a folder is not the drawings.
+  assert.equal(affectedSources({ kind: 'page', screens: [] }, ['drawings.json']), 'all');
+  assert.equal(affectedSources(canvas, ['assets/drawings.json']), 'all');
 });
 
 test('store: list, open, live refresh of only the affected artboards, comments and versions', async () => {
@@ -417,7 +424,7 @@ test('source cache: a files event drops only the entries whose file it names; ot
   const calls = r.calls.length;
   r.cache.applyChanges(batchOfEvents([ev(1, 'y', 'files', ['screens/home.html'])])); // another design
   r.cache.applyChanges(batchOfEvents([ev(2, 'x', 'files', ['tokens.css', 'assets/a.png', 'DESIGN.md'])])); // the HTML source is unchanged
-  r.cache.applyChanges(batchOfEvents([ev(3, 'x', 'comments'), ev(4, 'x', 'versions'), ev(5, 'x', 'thumb'), ev(6, 'x', 'page-state'), ev(7, null, 'loose')]));
+  r.cache.applyChanges(batchOfEvents([ev(3, 'x', 'comments'), ev(4, 'x', 'versions'), ev(5, 'x', 'thumb'), ev(6, 'x', 'page-state'), ev(7, null, 'loose'), ev(8, 'x', 'kept')]));
   await r.cache.get('x', 'home');
   await r.cache.get('x', 'pricing');
   await r.cache.get('y', null);
@@ -755,4 +762,27 @@ test('fake edits: malformed requests are refused with the pipeline\'s sentences'
     client.call('POST /designs/:slug/edits', { params: { slug: COFFEE }, body: textEditBody(source.sha256, HERO, 'x'.repeat(5001)) }),
     /too long to edit here/,
   );
+});
+
+test('store: a new picture for an item of another type reads the list again, so its card gets it', async () => {
+  const service = createFakeService();
+  let lists = 0;
+  const client = createServiceClient({
+    serviceRequest: (request) => {
+      if (request.path === '/designs') lists += 1;
+      return service.handle(request);
+    },
+  });
+  const store = createStore({ client });
+  await store.refreshDesigns();
+  const slug = store.getState().designs.data?.artifacts?.[0]?.slug ?? '';
+  assert.notEqual(slug, '');
+  await store.applyChanges({ reset: false, epoch: 'e', seq: 1, events: [{ seq: 1, slug, kind: 'thumb' }] });
+  assert.equal(lists, 2);
+  // A design's picture is read on its own, without the list.
+  await store.applyChanges({ reset: false, epoch: 'e', seq: 2, events: [{ seq: 2, slug: 'coffee-subscription', kind: 'thumb' }] });
+  assert.equal(lists, 2);
+  // The list of kept edits has its own reader (Watch the agent build): the store asks for nothing.
+  await store.applyChanges({ reset: false, epoch: 'e', seq: 3, events: [{ seq: 3, slug: 'coffee-subscription', kind: 'kept' }] });
+  assert.equal(lists, 2);
 });

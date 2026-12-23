@@ -7,7 +7,7 @@
 import type { HandoffTokenMatch } from '../../shared/agent/handoff-prompt.ts';
 import { HANDOFF_TOKEN_MAP_ROWS_MAX } from '../../shared/limits.ts';
 import type { SystemToken } from '../../shared/types.ts';
-import { normaliseValue } from '../systems/drift.ts';
+import { normaliseValue } from '../../shared/css-normalise.ts';
 
 const MATCHES_SHOWN = 3;
 

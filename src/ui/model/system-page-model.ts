@@ -3,6 +3,7 @@
 // Pure: no DOM, no host, no store.
 
 import { AREA_OF_SECTION, SYSTEM_AREAS, SYSTEM_SECTIONS } from '../../shared/system-json.ts';
+import { componentsCountText } from './component-groups-model.ts';
 import { BOARD_ENTRY_PATTERN, entryKeyOf, parseEntryKey, sectionOfEntry } from '../../shared/system-board.ts';
 import { sectionLabel } from '../../shared/agent/system-prompts.ts';
 import type { ColourGroup, ColourPairUse, ReviewState, SystemArea, SystemDepth, SystemDetail, SystemScreen, SystemScreenKind, SystemSection, SystemToken, SystemTopicId, Viewport } from '../../shared/types.ts';
@@ -77,7 +78,7 @@ export const sectionCount = (detail: SystemDetail, section: SystemSection): numb
     case 'brand':
       return detail.brand.length + detail.logos.length;
     case 'assets':
-      return (detail.icons?.length ?? 0) + detail.fonts.length + detail.sourceFiles.length;
+      return (detail.icons?.length ?? 0) + detail.fonts.length + detail.sourceFiles.length + (detail.assetGroups ?? []).reduce((sum, group) => sum + group.items.length, 0);
     default:
       return tokensOf(detail, section).length;
   }
@@ -89,6 +90,7 @@ export const countText = (detail: SystemDetail, section: SystemSection): string 
   if (section === 'overview') return plural(detail.notes.length + (detail.overview?.text ? 1 : 0), 'note');
   if (section === 'typography') return plural(count, 'style');
   if (section === 'assets') return assetsCountText(detail);
+  if (section === 'components') return componentsCountText(detail.components.length, detail.componentGroups);
   if (section === 'motion') return motionCountText(tokensOf(detail, 'motion'));
   const noun = COUNT_NOUN[section] ?? ['entry', 'entries'];
   return count === 1 ? `1 ${noun[0]}` : `${count} ${noun[1] ?? `${noun[0]}s`}`;
@@ -145,6 +147,22 @@ export type ReadyControl = { label: string; emphasis: 'primary' | 'none'; state:
 /** Mark ready is the one filled primary while the system is a Draft; a Ready system has none. */
 export const readyControl = (detail: Pick<SystemDetail, 'status'>): ReadyControl =>
   detail.status === 'draft' ? { label: 'Mark ready', emphasis: 'primary', state: 'draft' } : { label: 'Back to draft', emphasis: 'none', state: 'ready' };
+
+// ---- New design with this system (Phase 4 A3) ----
+
+export const NEW_DESIGN_LABEL = 'New design with this system';
+
+/** Why a Draft can't start a design yet: only a Ready system is offered in the New dialog. */
+export const NEW_DESIGN_DRAFT_REASON = 'Mark it ready first.';
+
+/**
+ * The page's action that opens the New dialog with this system picked. A Draft is off with its reason (the menu shows it
+ * under the label, as Make default does in the list); a Ready one is on, and is the page's one filled button.
+ */
+export const newDesignControl = (detail: Pick<SystemDetail, 'status'>): { label: string; short: string; disabled: boolean; reason: string | null } =>
+  detail.status === 'ready'
+    ? { label: NEW_DESIGN_LABEL, short: 'New design', disabled: false, reason: null }
+    : { label: NEW_DESIGN_LABEL, short: 'New design', disabled: true, reason: NEW_DESIGN_DRAFT_REASON };
 
 export const readyNotice = (name: string, unreviewed: number): { title: string; body: string; action: string | null } =>
   unreviewed > 0
@@ -438,8 +456,8 @@ export const railHint = (detail: Pick<SystemDetail, 'home' | 'name'>, phone = fa
   detail.home.kind === 'repo'
     ? `${detail.name} lives in ${detail.home.label}. Change the values there, or ask the agent here.`
     : phone
-      ? 'To edit values, open Design Chamber on your computer.'
-      : 'To edit values, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.';
+      ? 'To edit values, groups and files, open Design Chamber on your computer.'
+      : 'To edit values, groups and files, open Design Chamber full screen: sidebar, Extension pages, Design Chamber.';
 
 /**
  * The pointer over the board as the board's own variable (`BOARD_POINTER_VAR` in the board document): frame px, whole, "x y".
@@ -484,7 +502,20 @@ export const entryLabel = (detail: SystemDetail, entry: string): { tag: string; 
       const pair = detail.pairs[Number(parsed.key)];
       return { tag: 'pair', text: pair === undefined ? 'Colour pair' : `${pair.fg} on ${pair.bg}` };
     }
+    case 'screen':
+      return { tag: 'screen', text: detail.screens.find((screen) => screen.id === parsed.key)?.title ?? parsed.key };
   }
+};
+
+/**
+ * The screen a click on the board's Screens row opens (KI-42): the id of a `screen:<id>` entry the system still has, else null.
+ * The frame's `entry` is advisory, so it is checked against the detail here; any other entry selects as before.
+ */
+export const screenOfHit = (detail: Pick<SystemDetail, 'screens'>, entry: string | undefined): string | null => {
+  if (entry === undefined || !BOARD_ENTRY_PATTERN.test(entry)) return null;
+  const parsed = parseEntryKey(entry);
+  if (parsed === null || parsed.kind !== 'screen') return null;
+  return detail.screens.some((screen) => screen.id === parsed.key) ? parsed.key : null;
 };
 
 /** "From tidepool-web", "From brand files", "From a description"; null when the system has no recorded source. */

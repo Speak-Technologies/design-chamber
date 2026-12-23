@@ -18,7 +18,7 @@ by project, review it, and ship it out, with the agent as the author and the use
 ## Platform
 - OpenChamber extension (SDK `apiVersion: 1`), source of OpenChamber at
   `~/Documents/GitHub/openchamber` (SDK: `packages/sdk/DOCUMENTATION.md`, `API.md`,
-  `GUEST_SERVICES.md`, `examples/`). Target OpenChamber >= 2.7.0 (SDK 2.7.0, pinned).
+  `GUEST_SERVICES.md`, `examples/`). Target OpenChamber >= 2.8.0 (SDK 2.8.1, pinned).
 - New repo. Reuse proven pieces from `~/Documents/GitHub/openchamber-design-canvas`
   (v0.3.0, MIT, same owner) where they help: Chrome discovery, wall pan/zoom math,
   design-system precedence, prompt rules, presets, gates. Do not inherit its
@@ -206,10 +206,10 @@ claude code's artifacts as possible, so let's go above and beyond".
   one first), open comments included as notes, references left out.
 - Present mode works on the full-screen page, the rail and the phone, and comment pins stay visible while presenting.
 
-## Owner decisions (2026-12-19, Phase 4 and Phase 5)
+## Owner decisions (2026-12-19, Phase 4, Phase 5 and Phase 5.5)
 Specs: `documentation/specs/phase-4-library-and-canvas.md`, `phase-4-data.md`, `phase-4-whiteboard.md`, the
 design systems audit `phase-4-design-systems-audit.md`, the owner's research
-`phase-4-claude-native-notes.md`, and for Phase 5 `phase-5-sharing-research.md`. Phase 3 is built first; Phase 4 is
+`phase-4-claude-native-notes.md`, and for Phase 5.5 `phase-5-5-sharing-research.md`. Phase 3 is built first; Phase 4 is
 built in slices after it. The bar is the same: as close to Claude's native artifacts as possible, then above and beyond.
 - Phase 4 adds artifact types: Design (a free-moving infinite canvas), Design systems (gaps closed), Data and
   Whiteboard. Docs, Slides and Sheets are not in scope.
@@ -240,8 +240,34 @@ built in slices after it. The bar is the same: as close to Claude's native artif
   board".
 - An MIT-licensed library may be used for the whiteboard or charts if the architect shows it saves months (licence
   checked, not assumed).
-- Phase 5: all live sharing and collaboration. Research on a shared Google Drive folder is in
-  `phase-5-sharing-research.md`; its owner questions are asked when Phase 5 starts.
+- Shapes, tables and pencil on the design canvas are not in Phase 4 (link cards are). They were in Phase 5, reusing the
+  Whiteboard's drawing tools (owner, 2026-12-20); brought forward on 2026-12-22, see "Owner decisions (2026-12-22)".
+- Phase 5: live data for data pages (moved from Phase 4 on 2026-12-21, see below).
+- Phase 5: quick create from an edge handle.
+- Phase 5: pen width.
+- Phase 5: joined pen strokes.
+- Phase 5: shape recognition.
+- Phase 5: watching the agent build a design live as it writes the files.
+- Live data moves to Phase 5 (owner, 2026-12-21: "Move the live data to phase 5 please."). The web and agent sources,
+  the `sessionControl` permission, certified queries, the approval sheet, Refresh and held rows are not in Phase 4. Reason:
+  Phase 4 then ships without the one-time re-approval every installed user would see for `sessionControl`, and without
+  any outbound network beyond page capture. Phase 4 is 7 PRs. The "Data: live sources are in" decisions above stay as
+  Phase 5's input.
+- Phase 5.5 (owner, 2026-12-20): all live sharing and collaboration, split out of Phase 5 into its own phase. Research
+  only so far, nothing is built. Research on a shared Google Drive folder is in `phase-5-5-sharing-research.md`; its
+  owner questions are asked when Phase 5.5 starts.
+
+## Owner decisions (2026-12-22): the rail, and drawing on the canvas
+- The rail gets the full experience. Owner: "i also noticed that the full screen gives a superior experience over the rail
+  panel. can we ensure the rail panel has the full experience too? rail panel on web should show load the same amount of
+  design screens as the full screen etc, the experience should be the same". This replaces the earlier decision
+  (2026-11-22) that the rail is different on purpose for design systems.
+- Drawing tools on the design canvas are built now, not in Phase 5. Told that Phase 5 adds shapes, tables and pencil to the
+  canvas and that a plain text box was listed nowhere, the owner said: "cool, can we add that and do it now with the bottom
+  row like whiteboard?" Read as: sticky, plain text, shapes, tables and pencil, beside today's notes, sections and arrows,
+  in a bottom tool row like the whiteboard's, with "Ask the agent" in that row.
+- Spec, build order and the smaller choices made for both: `documentation/specs/rail-parity-and-canvas-tools.md`. The rail
+  is built first.
 
 ## Process
 - Public GitHub repo, MIT, default branch `master` with branch protection (PR + 1 approval + CI; owner-only bypass). (Updated 2026-10-27; was local-only.)

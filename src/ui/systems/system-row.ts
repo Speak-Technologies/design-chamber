@@ -13,8 +13,10 @@ import { attachMenu, iconBtn, type MenuEntry } from '../components/kit.ts';
 import { client, host } from '../guest.ts';
 import { relativeTime } from '../model/format.ts';
 import { libraryTileLabel, librarySystemMenu, systemRow, usedByLinkLabel, type LibrarySystemMenuId, type ProjectLabel, type RowTone } from '../model/systems-model.ts';
+import { codeChangedMark, markToggle, watchCodeChanged } from './code-changed.ts';
 import { mountPlate } from './system-plate.ts';
 import { menuOnThisDevice } from '../components/device.ts';
+import { typePlate } from '../components/unknown-card.ts';
 
 export const toneBadge = (label: string, tone: RowTone, title?: string): HTMLElement => {
   const holder = h('span', { class: 'dc-sys-badge', title: title ?? null });
@@ -63,6 +65,8 @@ export const mountSystemRow = (summary: SystemSummary, options: SystemRowOptions
     if (model.more) badges.append(h('span', { class: 'dc-sys-more', title: model.more.title }, model.more.text, h('span', { class: 'dc-sr-only' }, `: ${model.more.title}`)));
     body.push(badges);
     if (model.notice) body.push(h('span', { class: 'dc-sys-notice' }, model.notice));
+    // Code changed (A6) arrives after the list is drawn. It is a small mark on the name line, never a badge in the wrapping line below, so the row keeps its height.
+    watchCodeChanged(summary, nameLine, markToggle(nameLine, main, codeChangedMark));
     const meta = h('span', { class: 'dc-sys-meta' });
     const parts: Node[] = [...(model.metaParts.depth === null ? [] : [h('span', null, model.metaParts.depth)]), ...model.metaParts.source.map((text) => h('span', null, text)), usedByControl(summary, model.metaParts.usedBy.text, options.onShowDesigns), ...(model.metaParts.updated === null ? [] : [h('span', null, model.metaParts.updated)])];
     parts.forEach((part, index) => {
@@ -82,7 +86,7 @@ export type LibrarySystemActions = {
   onPreview: (id: string) => void;
 };
 
-/** One handler for the short menu the library gives a system: Open, Preview living page, Reveal in folder. */
+/** One handler for the short menu the library gives a system: Open, Preview living page, Show in folder. */
 export const runLibrarySystemAction = async (id: LibrarySystemMenuId, summary: Pick<SystemSummary, 'id' | 'name'>, actions: LibrarySystemActions): Promise<void> => {
   if (id === 'open') return actions.onOpen(summary.id);
   if (id === 'preview') return actions.onPreview(summary.id);
@@ -98,6 +102,44 @@ export type LibrarySystemOptions = LibrarySystemActions & {
   onShowDesigns: (id: string) => void;
 };
 
+/** The short menu the library gives a system, as this device shows it. */
+const libraryEntries = (summary: SystemSummary): readonly MenuEntry[] => menuOnThisDevice(librarySystemMenu(summary));
+
+/**
+ * A system in the rail's library, with the same choices as the page's tile and list row: open it, its menu (Open,
+ * Preview living page, Show in folder) and the designs that use it. `lead`: the system the list is filtered to.
+ */
+export const mountRailSystemRow = (summary: SystemSummary, options: LibrarySystemOptions & { lead: boolean }): HTMLElement => {
+  const row = mountSystemRow(summary, {
+    variant: 'library',
+    label: options.label,
+    onOpen: options.onOpen,
+    onShowDesigns: options.onShowDesigns,
+    entries: () => libraryEntries(summary),
+    onMenu: (id) => void runLibrarySystemAction(id as LibrarySystemMenuId, summary, options),
+  });
+  if (options.lead) row.dataset.lead = 'true';
+  // Every row in the library carries its type's mark before the name.
+  row.querySelector('.dc-sys-name')?.prepend(typePlate('system', 'Design system'));
+  return row;
+};
+
+/** The rail's Titles view: the system's mark, name and menu on one line, as a design's row is. */
+export const mountSystemTitleRow = (summary: SystemSummary, options: LibrarySystemOptions): HTMLElement => {
+  const locale = host.snapshot()?.locale ?? 'en';
+  const unreadable = summary.unreadable !== null;
+  const label = libraryTileLabel(summary, { nowMs: Date.now(), locale });
+  const text = h('span', { class: 'dc-row-title' }, typePlate('system', 'Design system'), h('span', { class: 'dc-row-title-text' }, summary.name));
+  const tooltip = `${summary.name}\n${unreadable ? summary.unreadable : `Design system · ${summary.status === 'ready' ? 'Ready' : 'Draft'}`}`;
+  const main = unreadable
+    ? h('div', { class: 'dc-row-main dc-row-main-title', 'data-static': 'true', role: 'group', 'aria-label': label, title: tooltip }, text)
+    : h('button', { type: 'button', class: 'dc-row-main dc-row-main-title', 'aria-label': label, title: tooltip }, text);
+  if (!unreadable) main.addEventListener('click', () => options.onOpen(summary.id));
+  const more = iconBtn({ icon: 'more', label: `Actions for ${summary.name}`, size: 'sm', onClick: () => undefined });
+  attachMenu(more, () => libraryEntries(summary), (id) => void runLibrarySystemAction(id as LibrarySystemMenuId, summary, options));
+  return h('li', { class: 'dc-row dc-row-titles', 'data-id': summary.id }, main, more);
+};
+
 /** The page List view's column row for a system: hit button under the cells, as the design rows are. */
 export const mountSystemListRow = (summary: SystemSummary, options: LibrarySystemOptions): HTMLElement => {
   const locale = host.snapshot()?.locale ?? 'en';
@@ -111,17 +153,14 @@ export const mountSystemListRow = (summary: SystemSummary, options: LibrarySyste
   const more = iconBtn({ icon: 'more', label: `Actions for ${summary.name}`, size: 'sm', onClick: () => undefined });
   attachMenu(more, () => menuOnThisDevice(librarySystemMenu(summary)), (id) => void runLibrarySystemAction(id as LibrarySystemMenuId, summary, options));
   const updated = relativeTime(summary.updated, Date.now(), locale);
+  const sub = h('span', { class: 'dc-row-sub' }, kind, unreadable ? toneBadge('Can’t read', 'error', model.unreadable ?? undefined) : toneBadge(model.status.label, model.status.tone));
+  watchCodeChanged(summary, sub, markToggle(sub, hit, codeChangedMark));
   return h(
     'li',
     { class: 'dc-row dc-list-row', 'data-kind': 'system', 'data-system-id': summary.id },
     hit,
     h('span', { class: 'dc-row-thumb dc-sys-plate' }, mountPlate(summary, 'row')),
-    h(
-      'span',
-      { class: 'dc-row-name' },
-      h('span', { class: 'dc-row-title', title: summary.name }, summary.name),
-      h('span', { class: 'dc-row-sub' }, kind, unreadable ? toneBadge('Can’t read', 'error', model.unreadable ?? undefined) : toneBadge(model.status.label, model.status.tone)),
-    ),
+    h('span', { class: 'dc-row-name' }, h('span', { class: 'dc-row-title', title: summary.name }, summary.name), sub),
     h('span', { class: 'dc-row-system' }, unreadable ? null : usedByControl(summary, model.metaParts.usedBy.text, options.onShowDesigns)),
     h('span', { class: 'dc-row-in' }, home),
     h('span', { class: 'dc-row-when' }, updated),

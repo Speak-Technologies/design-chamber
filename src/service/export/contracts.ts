@@ -8,7 +8,8 @@
 
 import type { FileHandle } from 'node:fs/promises';
 
-import type { CommentStatus, Viewport } from '../../shared/types.ts';
+import type { CommentStatus, StickyColor, Viewport } from '../../shared/types.ts';
+import type { WallDrawings } from '../drawings/picture.ts';
 import type { WallRowPlan } from '../../shared/wall-rows.ts';
 
 // ---- Pictures (AD-2) ----
@@ -67,7 +68,8 @@ export type CreatePdfWriter = (handle: FileHandle) => PdfWriter;
 
 /** One comment on a PDF comment list page (B14-2): only open and sent comments are passed. */
 export type CommentsPageItem = { number: number; status: CommentStatus; created: string; body: string };
-export type CommentsPageInput = { screenTitle: string; viewportLabel: string; items: readonly CommentsPageItem[] };
+/** `place`: what the page before is called ("the screen before"); a whiteboard says "page". Default "screen". */
+export type CommentsPageInput = { screenTitle: string; viewportLabel: string; items: readonly CommentsPageItem[]; place?: 'screen' | 'page' };
 /**
  * `comments-page.ts`: one or more complete, trusted HTML documents (every agent or user string
  * escaped, no script, no remote URL), each rendered by the job at `width` CSS px, full length, and
@@ -77,7 +79,27 @@ export type CommentsPageHtml = (input: CommentsPageInput, width: number) => stri
 
 // ---- Whole wall (AD-4) ----
 
-export type WallLayoutInput = { title: string; rows: readonly WallRowPlan[]; viewports: readonly Viewport[] };
+export type WallNote = { box: CssRect; text: string; kind: 'note' | 'sticky' | 'section'; px: number; color?: StickyColor };
+/**
+ * A wall the user arranged (Phase 4 AD-C2, `placeWall`): every box in wall px as the page places it. A
+ * board's box holds its label strip and its frame (`artboardBox`); heads and notes carry agent or user
+ * text, shown as escaped text only.
+ */
+export type ArrangedWallInput = {
+  bounds: CssRect;
+  boards: readonly { screen: string; title: string; viewport: Viewport; box: CssRect }[];
+  heads: readonly { box: CssRect; name: string; detail: string }[];
+  /** `px`: the text's size on the wall. A sticky has its colour. */
+  notes: readonly WallNote[];
+  /** Link cards: where each sits and the folder name it points at. The job says what goes in it. */
+  links: readonly { box: CssRect; target: string }[];
+  /** What the user drew on the wall, over everything else (drawings.json). */
+  drawings?: WallDrawings;
+};
+/** What a link card shows: a title, then our in-memory picture of the target's thumbnail or a sentence, or the title alone. */
+export type WallLinkFill = { title: string; picture?: string; say?: string };
+/** `arranged` set: the picture is the placed wall, not `rows` (which stay for the plan's other uses). */
+export type WallLayoutInput = { title: string; rows: readonly WallRowPlan[]; viewports: readonly Viewport[]; arranged?: ArrangedWallInput };
 /** One board of the wall at the plan's scale: the job captures it at `viewport` with deviceScaleFactor `scale`. */
 export type WallBoardSlot = { screen: string; viewport: Viewport; box: CssRect };
 /**

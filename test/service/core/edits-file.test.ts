@@ -25,6 +25,7 @@ import {
 import { ApiError } from '../../../src/service/http.ts';
 import { LINK_SENTENCE } from '../../../src/service/paths.ts';
 import type { Logger } from '../../../src/service/context.ts';
+import { retryHeld } from '../../helpers/retry-held.ts';
 import { useTmpRoot } from '../../helpers/tmp-root.ts';
 
 const SHA_A = 'a'.repeat(64);
@@ -84,6 +85,27 @@ describe('parseHandEdit: structured, validated fields only (AD-7)', () => {
   });
 });
 
+describe('parseUndoStep splices (WP-C6 Replace all): one file, runs ascending and apart, only the replaced text', () => {
+  const SHA_B = 'b'.repeat(64);
+  const step = (extra: Record<string, unknown> = {}) => ({ kind: 'splices', file: 'screens/home.html', runs: [{ start: 3, inserted: 6, removed: 'Sign in' }, { start: 20, inserted: 6, removed: 'Sign&amp;in' }], afterSha: SHA_A, beforeSha: SHA_B, ...extra });
+  test('a valid step reads back as it was written', () => {
+    assert.deepEqual(parseUndoStep(step(), 'demo'), step());
+    assert.ok(parseUndoStep(step({ file: 'index.html' }), 'demo'));
+  });
+  test('a tampered step is dropped: another file, overlapping or backwards runs, no runs, a removed text past the cap, a bad hash', () => {
+    for (const file of ['../x/screens/home.html', 'design.json', 'tokens.css', 'system/base.css', '.trash/demo.home-20260101000000.html']) assert.equal(parseUndoStep(step({ file }), 'demo'), null, file);
+    assert.equal(parseUndoStep(step({ runs: [{ start: 3, inserted: 6, removed: 'a' }, { start: 8, inserted: 1, removed: 'b' }] }), 'demo'), null, 'overlap');
+    assert.equal(parseUndoStep(step({ runs: [{ start: 20, inserted: 1, removed: 'a' }, { start: 3, inserted: 1, removed: 'b' }] }), 'demo'), null, 'backwards');
+    assert.equal(parseUndoStep(step({ runs: [] }), 'demo'), null, 'empty');
+    assert.equal(parseUndoStep(step({ runs: [{ start: -1, inserted: 1, removed: 'a' }] }), 'demo'), null, 'negative');
+    assert.equal(parseUndoStep(step({ runs: [{ start: 0, inserted: 1, removed: 'a'.repeat(40_001) }] }), 'demo'), null, 'removed too long');
+    assert.equal(parseUndoStep(step({ runs: [{ start: 0, inserted: 1 }] }), 'demo'), null, 'no removed');
+    assert.ok(parseUndoStep(step({ runs: Array.from({ length: 10_001 }, (_, at) => ({ start: at, inserted: 0, removed: '' })) }), 'demo') === null, 'too many runs');
+    assert.ok(parseUndoStep(step({ runs: Array.from({ length: 10_000 }, (_, at) => ({ start: at, inserted: 0, removed: '' })) }), 'demo') !== null, 'the cap itself');
+    assert.equal(parseUndoStep(step({ afterSha: 'nope' }), 'demo'), null, 'hash');
+  });
+});
+
 describe('parseUndoStep: an undo can only name this design editable files and its own trash', () => {
   test('valid shapes pass', () => {
     assert.ok(parseUndoStep(splice(), 'demo'));
@@ -105,6 +127,46 @@ describe('parseUndoStep: an undo can only name this design editable files and it
     assert.equal(parseUndoStep({ ...splice(), start: -1 }, 'demo'), null);
     assert.equal(parseUndoStep({ kind: 'screens', before: 'not a list', afterStamp: SHA_A }, 'demo'), null);
     assert.equal(parseUndoStep({ kind: 'comments', moves: [{ id: 'x', from: 'home', to: 'b' }] }, 'demo'), null);
+  });
+
+  // WP-C5b: a shared rule edit splices a design stylesheet; a Replace records the media file it added.
+  test('a design stylesheet splice and a media asset are kept; anything else under their names is refused', () => {
+    assert.ok(parseUndoStep({ kind: 'splice', file: 'css/site.css', start: 0, inserted: 0, removed: '', afterSha: SHA_A, beforeSha: SHA_B }, 'demo'));
+    assert.deepEqual(parseUndoStep({ kind: 'asset', file: 'assets/hero-2.png', sha: SHA_A }, 'demo'), { kind: 'asset', file: 'assets/hero-2.png', sha: SHA_A });
+    for (const file of ['system/base.css', 'tokens.css.bak', '../x.css']) {
+      assert.equal(parseUndoStep({ kind: 'splice', file, start: 0, inserted: 0, removed: '', afterSha: SHA_A, beforeSha: SHA_B }, 'demo'), null, file);
+    }
+    for (const file of ['assets/../x.png', 'assets/a.html', 'screens/home.html', 'assets/con.png']) {
+      assert.equal(parseUndoStep({ kind: 'asset', file, sha: SHA_A }, 'demo'), null, file);
+    }
+    assert.equal(parseUndoStep({ kind: 'asset', file: 'assets/a.png', sha: 'x' }, 'demo'), null);
+  });
+});
+
+describe('parseHandEdit goto and replace-text (WP-C6)', () => {
+  test('a link set or removed, and a Replace all with its counts, read back; tampered ones are dropped', () => {
+    const base = { seq: 1, at: AT, editId: 'e_abcdefgh' };
+    const linked = { ...base, kind: 'goto', screen: 'Home', element: 'Order now', target: 'Checkout' };
+    assert.deepEqual(parseHandEdit(linked), linked);
+    assert.deepEqual(parseHandEdit({ ...linked, target: null }), { ...linked, target: null });
+    const replaced = { ...base, kind: 'replace-text', find: 'Sign in', replace: '', count: 6, screens: 0 };
+    assert.deepEqual(parseHandEdit(replaced), replaced);
+    assert.equal(parseHandEdit({ ...linked, element: 7 }), null);
+    assert.equal(parseHandEdit({ ...linked, target: 3 }), null);
+    assert.equal(parseHandEdit({ ...replaced, count: 0 }), null);
+    assert.equal(parseHandEdit({ ...replaced, find: '' }), null);
+    assert.equal(parseHandEdit({ ...replaced, screens: 100_000 }), null);
+    assert.equal(parseHandEdit({ ...replaced, count: 1.5 }), null);
+    assert.deepEqual(parseHandEdit({ ...replaced, drawings: 6 }), { ...replaced, drawings: 6 });
+    for (const drawings of [0, 7, '6', null]) assert.equal(parseHandEdit({ ...replaced, drawings }), null, String(drawings));
+  });
+});
+
+describe('parseHandEdit media (WP-C5b)', () => {
+  test('a Replace names its new file under assets/, nothing else', () => {
+    const base = { seq: 1, at: AT, editId: 'e_abcdefgh', kind: 'media', screen: 'Home', element: 'img' };
+    assert.deepEqual(parseHandEdit({ ...base, file: 'assets/hero.png' }), { ...base, file: 'assets/hero.png' });
+    for (const file of ['../x.png', 'screens/home.html', 'assets/x.exe', 7]) assert.equal(parseHandEdit({ ...base, file }), null, String(file));
   });
 });
 
@@ -257,7 +319,7 @@ describe('createEditsFile: the per-slug queue', () => {
 
   test('a design folder removed meanwhile is never re-created', async (t) => {
     const { dir } = await designFolder(t);
-    await rm(dir, { recursive: true });
+    await retryHeld(() => rm(dir, { recursive: true }));
     const edits = createEditsFile({ log: captureLog().log });
     await assert.rejects(edits.update('demo', dir, (file) => appendEdit(file, newEdit(1), NOW)), { code: 'not-found' });
     await assert.rejects(stat(dir), { code: 'ENOENT' });

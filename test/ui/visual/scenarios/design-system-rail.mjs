@@ -1,14 +1,21 @@
 // Visual scenario for Phase 2.5 U3 (the compact system view in the rail): the rail at 320 and 480 px, light and dark.
 // A ready system (Harbor) and a draft one (Acme), a repo-backed system with each kind of living page state, and the load
-// states (loading, error, gone). The rail never shows a value editor:
-// it has the board, the sections with their review buttons, Mark ready, Continue in chat, the ask bar and a line pointing at the
-// full-screen page. `helpers`: openPage, check, checkSoon, listReady, sleep. DC_SYSRAIL_ONLY=<tag regex> limits the variants.
+// states (loading, error, gone). The list itself holds no value editor:
+// it has the board, the sections with their review buttons, Mark ready, Continue in chat and the ask bar; a section docks
+// under the board (rail-systems.mjs has what is in it). `helpers`: openPage, check, checkSoon, listReady, sleep. DC_SYSRAIL_ONLY=<tag regex> limits the variants.
 
 const FAKE = 'window.frames[0].__dcFake';
 const text = (p, selector) => p.guest(`return (doc.querySelector(${JSON.stringify(selector)})?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
 const noOverflow = (p) => p.guest('return doc.documentElement.scrollWidth <= doc.documentElement.clientWidth');
 const count = (p, selector) => p.guest(`return doc.querySelectorAll(${JSON.stringify(selector)}).length`);
 const ROW = (section) => `.dc-syspg-row[data-focus-key="row:${section}"]`;
+
+/** The rail of a computer docks a section under the board, over the list: close it to get the list back. */
+const shut = async (p) => {
+  if (!(await p.guest('return !!doc.querySelector(".dc-syspg .dc-dock:not([hidden])")'))) return;
+  await p.click('.dc-syspg .dc-dock .dc-sheet-head .dc-iconbtn');
+  await p.settle(500);
+};
 
 const openList = (p) => p.click('.dc-rail-head .dc-iconbtn[aria-label="Design systems"]');
 
@@ -25,7 +32,7 @@ const ready = async (h, p, id, tag) => {
   await p.settle(400);
 };
 
-/** What the rail must never have, whatever the system. */
+/** What the list must not have while no section is open. */
 const noEditor = async (h, p, tag) => {
   h.check((await count(p, '.dc-sp-input, .dc-syspg-editbar, .dc-sp-section, .dc-sp-value')) === 0, `${tag}: no value editor in the rail`);
   h.check(await noOverflow(p), `${tag}: nothing scrolls sideways`);
@@ -51,13 +58,14 @@ const compactFlow = async (h, id, width, theme, name, status) => {
 
   // a section: review, the rail's buttons and the line about the full-screen page
   await p.click(ROW('typography'));
-  await p.settle(250);
+  await p.settle(600);
+  h.check((await count(p, '.dc-syspg .dc-dock .dc-sp-entry')) > 0 && (await count(p, '.dc-syspg-review')) === 1, `${tag}: the section docks with its values and one review`);
+  await shut(p);
   const buttons = await p.guest('return [...doc.querySelectorAll(".dc-syspg-railactions .oc-sdk-btn")].map((b) => b.textContent.trim()).join("|")');
   h.check(buttons === (status === 'Ready' ? 'Back to draft|Continue in chat' : 'Mark ready|Continue in chat'), `${tag}: the rail's two buttons (${buttons})`);
-  const hint = await text(p, '.dc-syspg-railhint');
-  h.check(hint.includes('Design Chamber full screen'), `${tag}: the hint sends editing to the full page (${hint})`);
+  h.check((await count(p, '.dc-syspg-railhint')) === 0, `${tag}: nothing sends editing to the full page`);
   h.check((await count(p, '.dc-syspg-review')) === 1, `${tag}: the review controls are shown once`);
-  h.check((await count(p, '.dc-ask')) >= 1, `${tag}: the ask bar is in the rail`);
+  h.check((await count(p, '.dc-ask-launch')) === 1, `${tag}: the rail has the button that opens the ask bar`);
   const small = await p.guest('return [...doc.querySelectorAll(".dc-syspg-railactions .oc-sdk-btn, .dc-syspg-review .oc-sdk-btn")].filter((b) => b.getBoundingClientRect().height < 24).length');
   h.check(small === 0, `${tag}: the buttons are not squeezed (${small} under 24px)`);
   await noEditor(h, p, tag);
@@ -66,7 +74,7 @@ const compactFlow = async (h, id, width, theme, name, status) => {
   await p.close();
 };
 
-// Juniper covers only foundations and components: the rail's buttons and hint stay under a section it doesn't cover.
+// Juniper covers only foundations and components: the rail's buttons stay under a section it doesn't cover.
 const uncoveredFlow = async (h, width, theme) => {
   const tag = `sysrail-uncovered-${width}-${theme}`;
   const p = await h.openPage({ width, height: 900, surface: 'panel', theme, label: tag });
@@ -78,7 +86,8 @@ const uncoveredFlow = async (h, width, theme) => {
   await p.settle(250);
   h.check((await text(p, ROW('patterns'))).includes('Not covered'), `${tag}: the section says it is not covered`);
   h.check((await count(p, '.dc-syspg-review')) === 0, `${tag}: no review on an uncovered section`);
-  h.check((await count(p, '.dc-syspg-railactions')) === 1 && (await count(p, '.dc-syspg-railhint')) === 1, `${tag}: the rail's buttons and hint stay`);
+  await shut(p);
+  h.check((await count(p, '.dc-syspg-railactions')) === 1, `${tag}: the rail's buttons stay`);
   await noEditor(h, p, tag);
   await p.shot(`${tag}-1`);
   await p.close();

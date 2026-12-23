@@ -4,6 +4,7 @@
 // side is `src/ui/present/**`; the sequence itself is `src/shared/present-sequence.ts` (AD-11).
 
 import type { DesignDetailResponse } from '../../shared/api.ts';
+import { PRESENT_SWIPE_MAX_MS, PRESENT_SWIPE_MIN_PX } from '../../shared/limits.ts';
 import { presentSequence, type PresentChoice, type PresentSequence, type PresentStep, type PresentSurface } from '../../shared/present-sequence.ts';
 import type { Comment, Viewport } from '../../shared/types.ts';
 import type { MenuEntry } from '../components/kit.ts';
@@ -11,9 +12,17 @@ import type { CameraLike } from './wall-model.ts';
 
 // ---------------------------------------------------------------- the sequence
 
+/** Phase 4 AD-C4: the open wall, and whether Present goes on to the other walls. Null on a page and on a canvas with one wall. */
+export type PresentWalls = NonNullable<Parameters<typeof presentSequence>[0]['walls']>;
+
 /** The sequence for a design as the service describes it: a file counts as written when the service found it on disk. */
-export const presentSequenceFor = (detail: Pick<DesignDetailResponse, 'design' | 'files'>, choice: Pick<PresentChoice, 'viewport' | 'includeDirections'>): PresentSequence =>
+export const presentSequenceFor = (
+  detail: Pick<DesignDetailResponse, 'design' | 'files'>,
+  choice: Pick<PresentChoice, 'viewport' | 'includeDirections'>,
+  walls?: PresentWalls | null,
+): PresentSequence =>
   presentSequence({
+    ...(walls ? { walls } : {}),
     kind: detail.design.kind,
     title: detail.design.title,
     screens: detail.design.screens,
@@ -25,8 +34,8 @@ export const presentSequenceFor = (detail: Pick<DesignDetailResponse, 'design' |
   });
 
 /** Why Present is off for this choice, or null when there is something to show. */
-export const presentOffReason = (detail: Pick<DesignDetailResponse, 'design' | 'files'>, choice: Pick<PresentChoice, 'viewport' | 'includeDirections'> | null): string | null =>
-  choice === null || presentSequenceFor(detail, choice).steps.length === 0 ? NOTHING_TO_PRESENT : null;
+export const presentOffReason = (detail: Pick<DesignDetailResponse, 'design' | 'files'>, choice: Pick<PresentChoice, 'viewport' | 'includeDirections'> | null, walls?: PresentWalls | null): string | null =>
+  choice === null || presentSequenceFor(detail, choice, walls).steps.length === 0 ? NOTHING_TO_PRESENT : null;
 
 // ---------------------------------------------------------------- the stage
 
@@ -66,7 +75,7 @@ export const PRESENT_PRELOAD_MAX = 2;
 
 /**
  * How many screens to keep loaded beside the one on stage: two, but never past the wall's own live-frame budget (the stage
- * itself takes one of it), so a phone (2 live frames) keeps only the next screen ready.
+ * itself takes one of it), so a budget of 2 keeps only the next screen ready (a phone has 4 since 2026-12-21, so it keeps both).
  */
 export const presentPreloadCount = (liveBudget: number): number => Math.max(0, Math.min(PRESENT_PRELOAD_MAX, liveBudget - 1));
 
@@ -173,12 +182,18 @@ export const PRESENT_FOLD_WIDTH = 320;
 export const foldsPins = (surface: PresentSurface, width: number): boolean => surface === 'rail' && width > 0 && width < PRESENT_FOLD_WIDTH;
 
 /**
- * The page's bar hides after `PRESENT_BAR_IDLE_MS` without activity (AD-10), never while something in it is in use:
- * focus inside it, a menu open from it, the comment card open, Comment armed, or the pointer over it. The rail and the
- * phone never hide theirs.
+ * The bar hides after `PRESENT_BAR_IDLE_MS` without activity (AD-10), on the page and in the rail of a computer or tablet,
+ * never while something in it is in use: focus inside it, a menu open from it, the comment card open, Comment armed, or
+ * the pointer over it. A phone never hides its bar.
  */
-export const barHides = (input: { surface: PresentSurface; idle: boolean; focusInside: boolean; menuOpen: boolean; cardOpen: boolean; armed: boolean; hovered: boolean }): boolean =>
-  input.surface === 'page' && input.idle && !input.focusInside && !input.menuOpen && !input.cardOpen && !input.armed && !input.hovered;
+export const barHides = (input: { phone: boolean; idle: boolean; focusInside: boolean; menuOpen: boolean; cardOpen: boolean; armed: boolean; hovered: boolean }): boolean =>
+  !input.phone && input.idle && !input.focusInside && !input.menuOpen && !input.cardOpen && !input.armed && !input.hovered;
+
+export const RAIL_FULLSCREEN_OFF = 'Full screen isn’t available in this panel.';
+
+/** Why Full screen is offered off in the rail (the host's frame refuses it); null: not the rail's case, offer it as usual. */
+export const fullscreenOffReason = (input: { surface: PresentSurface; phone: boolean; allowed: boolean }): string | null =>
+  input.surface === 'rail' && !input.phone && !input.allowed ? RAIL_FULLSCREEN_OFF : null;
 
 // ---------------------------------------------------------------- the ⋯ menu
 
@@ -199,6 +214,8 @@ export type PresentMenuInput = {
   /** `document.fullscreenEnabled`, and whether the stage is full screen now. */
   fullscreen: boolean;
   inFullscreen: boolean;
+  /** Full screen is listed but off, with this reason (`fullscreenOffReason`). */
+  fullscreenOff?: string | null;
 };
 
 /** Menu ids: `size:<viewport id>`, `directions`, `pins`, `comment`, `fullscreen`. */
@@ -211,7 +228,8 @@ export const presentMenuEntries = (input: PresentMenuInput): MenuEntry[] => {
   }
   if (input.canvas && input.hasDirections) entries.push({ id: 'directions', label: input.includeDirections ? 'Current directions only' : 'Include directions' });
   if (input.surface === 'rail' && input.comment) entries.push({ id: 'comment', label: 'Comment' });
-  if (input.fullscreen) entries.push({ id: 'fullscreen', label: input.inFullscreen ? 'Leave full screen' : 'Full screen' });
+  if (input.fullscreenOff) entries.push({ id: 'fullscreen', label: 'Full screen', disabled: true, reason: input.fullscreenOff });
+  else if (input.fullscreen) entries.push({ id: 'fullscreen', label: input.inFullscreen ? 'Leave full screen' : 'Full screen' });
   return entries;
 };
 
@@ -233,4 +251,19 @@ export const reconcileIndex = (previous: { screen: string | null; index: number 
   const at = next.steps.findIndex((step) => step.screen === previous.screen);
   if (at >= 0) return { index: at, removed: false, empty: false };
   return { index: Math.min(Math.max(0, previous.index), next.steps.length - 1), removed: true, empty: false };
+};
+
+/** A finished press as a swipe: far enough, mostly sideways, quick enough (the bridge's rule for the frame). */
+export const swipeOf = (dx: number, dy: number, ms: number): 'next' | 'previous' | null =>
+  Math.abs(dx) >= PRESENT_SWIPE_MIN_PX && Math.abs(dy) < Math.abs(dx) / 2 && ms <= PRESENT_SWIPE_MAX_MS ? (dx < 0 ? 'next' : 'previous') : null;
+
+/**
+ * Paint Present's bar without losing the keys. A button that is turned off or hidden while it holds the focus drops the
+ * focus to the page, where Present hears nothing (Next pressed to the last step, Pins once no comment is open), so the focus
+ * goes to Present's own box instead.
+ */
+export const paintKeepingKeys = (bar: { contains: (node: Node | null) => boolean }, home: HTMLElement, paint: () => void): void => {
+  const held = home.ownerDocument.activeElement as HTMLButtonElement | null;
+  paint();
+  if (held !== null && bar.contains(held) && (held.disabled === true || held.closest('[hidden]') !== null)) home.focus({ preventScroll: true });
 };

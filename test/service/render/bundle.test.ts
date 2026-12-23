@@ -7,9 +7,11 @@ import {
   bundleDocument,
   classifyRef,
   createLiveFileSource,
+  cssInertSpans,
   escapeScriptBody,
   injectBridgePlaceholder,
   BundleTooLarge,
+  IMPORT_RE,
   type FileSource,
 } from '../../../src/service/bundle.ts';
 import { BRIDGE_PLACEHOLDER } from '../../../src/shared/bridge-protocol.ts';
@@ -89,17 +91,48 @@ describe('classifyRef (pure containment)', () => {
 });
 
 describe('bundleDocument', () => {
+  test('data-dc-src (Phase 4 AD-H3): render marks each inlined sheet with its design-relative path, export never does', async (t) => {
+    const tmp = await useTmpRoot(t);
+    await tmp.writeDesign('wall', {
+      'screens/home.html': '<html><head><link rel="stylesheet" href="../system/base.css"><link rel="stylesheet" href="../css/a&b.css"><link rel="stylesheet" href="https://cdn.example.com/x.css"></head><body></body></html>',
+      'system/base.css': 'p{color:navy}',
+      'css/a&b.css': 'p{margin:0}',
+    });
+    const rendered = await bundle(tmp, 'wall', 'screens/home.html');
+    assert.ok(rendered.html.includes('<style data-dc-src="system/base.css">p{color:navy}</style>'), rendered.html);
+    assert.ok(rendered.html.includes('<style data-dc-src="css/a&amp;b.css">p{margin:0}</style>'), 'the path is escaped for the attribute');
+    assert.equal((rendered.html.match(/data-dc-src=/g) ?? []).length, 2, 'a remote sheet is not marked');
+    const exported = await bundle(tmp, 'wall', 'screens/home.html', 'export');
+    assert.ok(!exported.html.includes('data-dc-src'), 'an export stays clean');
+    assert.ok(exported.html.includes('<style>p{color:navy}</style>'));
+  });
+
+  test('data-dc-src (WP-C5b): a mark the design wrote on its own <style> is dropped in render, so only the bundler names a rule\'s file', async (t) => {
+    const tmp = await useTmpRoot(t);
+    await tmp.writeDesign('wall', {
+      'screens/home.html': '<html><head><style data-dc-src="css/site.css" DATA-DC-SRC="x" media="screen">p{color:red}</style></head><body></body></html>',
+      'css/site.css': 'p{color:blue}',
+    });
+    const rendered = await bundle(tmp, 'wall', 'screens/home.html');
+    assert.ok(!rendered.html.includes('data-dc-src') && !rendered.html.includes('DATA-DC-SRC'), rendered.html);
+    assert.ok(rendered.html.includes('<style media="screen">p{color:red}</style>'), rendered.html);
+    // Export writes the file as the agent did: the design's own attribute stays.
+    const exported = await bundle(tmp, 'wall', 'screens/home.html', 'export');
+    assert.ok(exported.html.includes('data-dc-src="css/site.css"'), exported.html);
+  });
+
   test('inlines stylesheets through the @import chain with url() fonts and images', async (t) => {
     const tmp = await useTmpRoot(t);
     await writeFixture(tmp);
     const result = await bundle(tmp, 'art', 'index.html');
 
-    assert.ok(!result.html.includes('assets/main.css'), 'the stylesheet link is gone');
+    assert.ok(!result.html.includes('href="assets/main.css"'), 'the stylesheet link is gone');
     assert.ok(!result.html.includes('<link rel="stylesheet"'), 'both stylesheet links became <style>');
     assert.ok(result.html.includes('@font-face'), 'the @imported sheet is inlined');
     assert.ok(result.html.includes(`data:font/woff2;base64,${Buffer.from('not really woff but bytes').toString('base64')}`), 'the font became a data URL');
     assert.ok(result.html.includes(`data:image/png;base64,${RED_PNG_B64}`), 'the CSS image became a data URL');
-    assert.ok(result.html.includes('<style media="print">'), 'the media attribute survives');
+    assert.ok(result.html.includes('<style data-dc-src="assets/print.css" media="print">'), 'the media attribute survives, beside the sheet\'s source (AD-H3)');
+    assert.ok(result.html.includes('<style data-dc-src="assets/main.css">'), 'a rendered sheet names the file it came from');
     assert.ok(result.html.includes('@page{margin:1cm}'), 'the second sheet is inlined too');
     assert.ok(result.external.includes('https://cdn.example.com/bg.png'), 'the remote CSS background is reported external');
     // The favicon became a data URL as well.
@@ -220,6 +253,33 @@ describe('bundleDocument', () => {
     assert.ok(deep.warnings.some((warning) => warning.code === 'css-depth'), 'the depth cap is reported');
   });
 
+  // QA round 1 of PR 6a, finding 4: an `@import` inside a comment or a string is no import (the browser never fetches
+  // it, the Code panel's reader does not see one). Mutation watched: the inert-span skip removed (this goes red).
+  test('an @import inside a comment or a string is left as it is; the import after it is still inlined', async (t) => {
+    const tmp = await useTmpRoot(t);
+    await tmp.writeDesign('dead', {
+      'index.html': '<link rel="stylesheet" href="a.css"><style>.q::after{content:"@import \'b.css\';"}</style>',
+      // The commented import has no `;` of its own: a match from it would run on through the real import.
+      'a.css': '/* @import "b.css" */ @import "c.css";\n/* unclosed @import "b.css";',
+      'b.css': '.b{color:green}',
+      'c.css': '/* c */ .c{color:blue}',
+    });
+    const result = await bundle(tmp, 'dead', 'index.html');
+    assert.ok(!result.html.includes('.b{color:green}'), 'neither the commented nor the quoted import is inlined');
+    assert.ok(result.html.includes('.c{color:blue}'), 'the real import right after the comment is');
+    assert.ok(result.html.includes('/* @import "b.css" */'), 'the comment is kept as written');
+    assert.ok(result.html.includes('content:"@import \'b.css\';"'), 'the string is kept as written');
+  });
+
+  test('cssInertSpans: comments and strings, escapes, unclosed ones, in one pass', () => {
+    assert.deepEqual(cssInertSpans('a /* b */ "c\\"d" \'e\nf'), [[2, 9], [10, 16], [17, 20]]);
+    assert.deepEqual(cssInertSpans('\\"x /* y'), [[4, 8]]);
+    const started = performance.now();
+    assert.equal(cssInertSpans('/* '.repeat(200_000)).length, 1, 'one unclosed comment to the end');
+    assert.equal(cssInertSpans('"a\n'.repeat(200_000)).length, 200_000, 'each unclosed string ends at its line');
+    assert.ok(performance.now() - started < 1_000, 'linear');
+  });
+
   test('module scripts with relative imports are inlined but warned about', async (t) => {
     const tmp = await useTmpRoot(t);
     await tmp.writeDesign('mod', {
@@ -267,4 +327,19 @@ describe('bundleDocument', () => {
     const source: FileSource = createLiveFileSource(tmp.at('big'));
     await assert.rejects(bundleDocument(source, 'index.html', { mode: 'render' }), BundleTooLarge);
   });
+});
+
+test('IMPORT_RE: linear on imports that never end, and still reads every ordinary form', () => {
+  const HOSTILE = ['@import "x"', "@import 'x'", '@import url(x) ', '@import url(', '@import "x" a ', '@import url( ', `@import "x"${' '.repeat(5_000)}`, `@import url(${' '.repeat(5_000)}`, `@import url(x${' '.repeat(5_000)}`];
+  for (const part of [...HOSTILE, `@import "x"${' '.repeat(120_000)}`, `@import url(x${' '.repeat(120_000)}`]) {
+    const text = part.repeat(Math.ceil(120_000 / part.length));
+    const started = performance.now();
+    assert.equal([...text.matchAll(IMPORT_RE)].length, 0, part.slice(0, 20));
+    assert.ok(performance.now() - started < 250, `${part.slice(0, 20)} took ${Math.round(performance.now() - started)} ms`);
+  }
+  const read = (css: string): string[][] => [...css.matchAll(IMPORT_RE)].map((m) => [(m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').trim(), (m[6] ?? '').trim()]);
+  assert.deepEqual(read(`@import "a.css";@import 'b.css' print;\n@import url(c.css)screen and (min-width: 1px);@IMPORT url( "d.css" )\n layer(x) ;@import url('e.css');@import url( my file.css\n);@import url();`), [
+    ['a.css', ''], ['b.css', 'print'], ['c.css', 'screen and (min-width: 1px)'], ['d.css', 'layer(x)'], ['e.css', ''], ['my file.css', ''], ['', ''],
+  ]);
+  assert.deepEqual(read('@import "a.css"\nbody { color: red; }'), [], 'an import that is never ended takes no rule with it');
 });

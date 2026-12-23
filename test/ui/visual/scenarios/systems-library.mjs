@@ -1,10 +1,10 @@
 // Visual scenario for Phase 2.6 L1b (design systems in the library): system tiles mixed into the
-// All tab by the sort and alone on the Systems tab, the lead tile under a System filter, the chip on
+// All types by the sort and alone under the Design systems type (Phase 4: the Type select replaced the tabs), the lead tile under a System filter, the chip on
 // every design (open, Draft, deleted toast), the used-by link landing on a filtered library (from a
 // tile, a rail row and the Design systems list), the sidebar's Design systems section (heading opens
 // the list, rows set the filter and keep the scope), the Living page button, the List view's system
-// rows, the rail at 320 and 480 (three tabs, All counting designs only, the pinned Design systems entry
-// under the list; the page keeps four tabs and inclusive counts), the empty, folder and failed Systems tab
+// rows, the rail at 320 and 480 (the Design systems type, inclusive counts and system rows like the page, plus the
+// pinned Design systems entry under the list), the empty, folder and failed Systems type
 // on the page and the entry's none and failed states on the rail, light and dark. The approved canvas (Designs/phase-2-6-library-ui) is the visual authority.
 
 const FAKE = 'window.frames[0].__dcFake';
@@ -22,7 +22,15 @@ const pickOption = async (p, select, label) => {
 const selectLabel = (p, select) => p.guest(`return doc.querySelector(${JSON.stringify(`${select} button`)})?.getAttribute("aria-label") ?? null`);
 /** The items in grid or list order, as "d" for a design and "s" for a system. */
 const order = (p) => p.guest('return [...doc.querySelectorAll(".dc-grid > li, .dc-library-list > li, .dc-rows > li")].filter((n) => n.dataset.slug || n.dataset.systemId || n.dataset.id).map((n) => (n.dataset.slug ? "d" : "s")).join("")');
-const tabText = (p, id) => p.guest(`return doc.querySelector('.dc-tabs [role=tab][data-id="${id}"]')?.textContent?.replace(/\\s+/g, "") ?? null`);
+/** The Type select's options as { label: count }, read from the open list and closed again. */
+const typeHints = async (p, scope = '') => {
+  await p.click(`${scope}.dc-type-select button`);
+  await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=option]")', 'the type options');
+  const hints = await p.guest('return JSON.stringify(Object.fromEntries([...doc.querySelectorAll(".oc-sdk-popup [role=option]")].map((n) => [n.querySelector(".oc-sdk-option-label")?.textContent.trim(), n.querySelector(".oc-sdk-option-hint")?.textContent.trim() ?? ""])))');
+  await p.key('Escape');
+  await p.settle(150);
+  return JSON.parse(hints);
+};
 
 const seedFolder = async (p) => {
   const id = await p.host(`${FAKE}.folders.seed('Q4 launch', ['coffee-subscription'])`);
@@ -51,8 +59,9 @@ const pageFlow = async (h, theme) => {
   await linkWorld(p);
 
   // -- the All tab: systems mixed in by the sort, counts that include them, the header sentence
-  h.check((await text(p, '.dc-page-count')) === '6 designs and 5 systems', `${tag}: the header counts designs and systems (${await text(p, '.dc-page-count')})`);
-  h.check((await tabText(p, 'all')) === 'All11' && (await tabText(p, 'system')) === 'Systems5', `${tag}: the All count includes the systems; Systems counts them alone (${await tabText(p, 'all')}, ${await tabText(p, 'system')})`);
+  h.check((await text(p, '.dc-page-count')) === '11 items: 6 designs, 5 systems', `${tag}: the header counts designs and systems (${await text(p, '.dc-page-count')})`);
+  const hints = await typeHints(p);
+  h.check(hints['All types'] === '11' && hints['Design systems'] === '5', `${tag}: All types counts the systems too; Design systems counts them alone (${JSON.stringify(hints)})`);
   h.check((await count(p, '.dc-sys-tile')) === 5, `${tag}: five system tiles in All`);
   const mixed = await order(p);
   h.check(mixed.includes('ds') && mixed.includes('sd'), `${tag}: systems and designs are mixed by the sort, not stacked (${mixed})`);
@@ -89,7 +98,7 @@ const pageFlow = async (h, theme) => {
   await h.checkSoon(() => p.guest('return !doc.querySelector(".dc-syspg")'), `${tag}: Back from it returns to the library`);
   await p.click('.dc-sys-tile[data-system-id="juniper"] .dc-card-more');
   await p.waitFor('return !!doc.querySelector("[role=menu]")', 'the tile menu');
-  h.check((await p.guest('return [...doc.querySelectorAll("[role=menuitem]")].map((n) => n.textContent.trim()).join("|")')) === 'Open|Preview living page|Reveal in folder', `${tag}: the tile menu is Open, Preview living page, Reveal in folder`);
+  h.check((await p.guest('return [...doc.querySelectorAll("[role=menuitem]")].map((n) => n.textContent.trim()).join("|")')) === 'Open|Preview living page|Show in folder', `${tag}: the tile menu is Open, Preview living page, Show in folder`);
   await p.shot(`${tag}-3-tile-menu`);
   await p.key('Escape');
 
@@ -97,8 +106,9 @@ const pageFlow = async (h, theme) => {
   await p.click('.dc-sys-tile[data-system-id="harbor"] .dc-sys-used');
   await h.checkSoon(async () => (await selectLabel(p, '.dc-system-select')) === 'System: Harbor', `${tag}: the used-by link sets the System filter (${await selectLabel(p, '.dc-system-select')})`);
   h.check((await order(p)).startsWith('s') && (await p.guest('return doc.querySelector(".dc-grid > li")?.dataset.lead')) === 'true', `${tag}: the filtered system's tile leads`);
-  h.check((await p.guest('return doc.querySelector(".dc-side-row[data-selected=\\"true\\"] .dc-side-main")?.textContent?.includes("All designs") === true')) && (await p.guest('return doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id')) === 'all', `${tag}: the scope is All designs and the tab is All`);
-  h.check((await tabText(p, 'all')) === `All${1 + (await count(p, '.dc-card[data-slug]'))}`, `${tag}: the All count is truthful under the filter (${await tabText(p, 'all')})`);
+  h.check((await p.guest('return doc.querySelector(".dc-side-row[data-selected=\\"true\\"] .dc-side-main")?.textContent?.includes("All designs") === true')) && (await selectLabel(p, '.dc-type-select')) === 'Type: All types', `${tag}: the scope is All designs and the type is All types`);
+  const filteredAll = (await typeHints(p))['All types'];
+  h.check(filteredAll === String(1 + (await count(p, '.dc-card[data-slug]'))), `${tag}: the All types count is truthful under the filter (${filteredAll})`);
   await p.shot(`${tag}-4-filtered-lead`);
 
   // -- the sidebar: the section, the rows set the filter and keep the scope, the heading opens the list
@@ -130,10 +140,10 @@ const pageFlow = async (h, theme) => {
   await h.checkSoon(async () => !(await count(p, '.dc-sys-view')) && (await selectLabel(p, '.dc-system-select')) === 'System: Tidepool', `${tag}: the list's used-by link lands on the library filtered to Tidepool`);
   await pickOption(p, '.dc-system-select', 'All systems');
 
-  // -- the Systems tab: systems only
-  await p.click('.dc-tabs [role=tab]', { text: 'Systems' });
-  await h.checkSoon(async () => (await count(p, '.dc-sys-tile')) === 5 && (await count(p, '.dc-card[data-slug]')) === 0, `${tag}: the Systems tab shows systems only`);
-  h.check((await text(p, '.dc-page-count')) === '6 designs and 5 systems', `${tag}: the header sentence does not change with the tab`);
+  // -- the Design systems type: systems only
+  await pickOption(p, '.dc-type-select', 'Design systems');
+  await h.checkSoon(async () => (await count(p, '.dc-sys-tile')) === 5 && (await count(p, '.dc-card[data-slug]')) === 0, `${tag}: the Design systems type shows systems only`);
+  h.check((await text(p, '.dc-page-count')) === '11 items: 6 designs, 5 systems', `${tag}: the header sentence does not change with the type`);
   await p.shot(`${tag}-7-systems-tab`);
   await p.type('.dc-search input', 'harb');
   await h.checkSoon(async () => (await count(p, '.dc-sys-tile')) === 1, `${tag}: search matches a system by name`);
@@ -142,11 +152,11 @@ const pageFlow = async (h, theme) => {
   await p.click('.oc-sdk-empty-action .oc-sdk-btn', { text: 'Clear filters' });
 
   // -- List view: system rows in the columns, with the chip column on the design rows
-  await p.click('.dc-tabs [role=tab]', { text: 'All' });
+  await pickOption(p, '.dc-type-select', 'All types');
   await p.click('.dc-view-toggle-btn[aria-label="View as list"]');
   await h.checkSoon(async () => (await count(p, '.dc-list-row[data-kind="system"]')) === 5, `${tag}: List view draws the systems as rows`);
   h.check(await p.guest('const r = doc.querySelector(".dc-list-row[data-kind=\\"system\\"]"); return !!r.querySelector(".dc-plate") && !!r.querySelector(".dc-row-system") && !!r.querySelector(".dc-row-hit")'), `${tag}: a system row has the plate, a used-by cell and a whole-row hit button`);
-  h.check(await p.guest('const head = [...doc.querySelectorAll(".dc-list-head > span")].map((n) => n.textContent.trim()).join("|"); return head === "|Name|System|In|Updated|"'), `${tag}: the list head has the System column`);
+  h.check(await p.guest('const head = [...doc.querySelectorAll(".dc-list-head > span")].map((n) => n.textContent.trim()).join("|"); return head === "|Name|Type|System|In|Updated|"'), `${tag}: the list head has the Type and System columns`);
   h.check(await p.guest('const r = doc.querySelector(".dc-list-row[data-slug=\\"coffee-subscription\\"]"); return !!r.querySelector(".dc-row-system .dc-design-system-chip")'), `${tag}: a design row carries its chip in the System column`);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow in List view`);
   await p.shot(`${tag}-8-list`);
@@ -155,18 +165,18 @@ const pageFlow = async (h, theme) => {
   await p.close();
 };
 
-// ---------------------------------------------------------------- the Systems tab's own states (page)
+// ---------------------------------------------------------------- the Design systems type's own states (page)
 
 const pageStates = async (h) => {
-  // No systems: the Systems tab says what goes here and offers the way to start; the sidebar says so too.
+  // No systems: the Design systems type says what goes here and offers the way to start; the sidebar says so too.
   const emptyTag = 'systems-library-page-empty-dark';
   const empty = await h.openPage({ width: 1400, height: 900, surface: 'page', theme: 'dark', label: emptyTag, routes: { 'GET /systems': { status: 200, body: { systems: [], total: 0, max: 50 } } } });
   console.log(emptyTag);
   await h.listReady(empty);
   h.check((await text(empty, '.dc-page-count')) === '6 designs', `${emptyTag}: the header counts designs only`);
   h.check((await text(empty, '.dc-side-hint:last-of-type')) !== null && /No design systems yet\./.test((await empty.guest('return doc.querySelector(".dc-side")?.textContent ?? ""')) ?? ''), `${emptyTag}: the sidebar says No design systems yet`);
-  await empty.click('.dc-tabs [role=tab]', { text: 'Systems' });
-  await h.checkSoon(async () => (await text(empty, '.oc-sdk-empty-title')) === 'No design systems yet', `${emptyTag}: the Systems tab is not blank (${await text(empty, '.oc-sdk-empty-title')})`);
+  await pickOption(empty, '.dc-type-select', 'Design systems');
+  await h.checkSoon(async () => (await text(empty, '.oc-sdk-empty-title')) === 'No design systems yet', `${emptyTag}: the Design systems type is not blank (${await text(empty, '.oc-sdk-empty-title')})`);
   h.check((await text(empty, '.oc-sdk-empty-action .oc-sdk-btn')) === 'New design system…', `${emptyTag}: the one action starts a system`);
   await empty.shot(`${emptyTag}-1-no-systems`);
   await empty.click('.oc-sdk-empty-action .oc-sdk-btn');
@@ -180,18 +190,18 @@ const pageStates = async (h) => {
   await empty.settle(400);
   h.check(typeof folderId === 'string', `${emptyTag}: a folder is seeded`);
   await empty.click('.dc-side-row .dc-side-main', { text: 'Q4 launch' });
-  await h.checkSoon(async () => (await text(empty, '.oc-sdk-empty-title')) === 'Folders hold designs, not systems.', `${emptyTag}: the Systems tab in a folder says folders hold designs (${await text(empty, '.oc-sdk-empty-title')})`);
+  await h.checkSoon(async () => (await text(empty, '.oc-sdk-empty-title')) === 'Folders hold designs, not systems.', `${emptyTag}: the Design systems type in a folder says folders hold designs (${await text(empty, '.oc-sdk-empty-title')})`);
   await empty.click('.oc-sdk-empty-action .oc-sdk-btn', { text: 'Show all systems' });
   await h.checkSoon(async () => (await empty.guest('return doc.querySelector(".dc-side-row[data-selected=\\"true\\"] .dc-side-main")?.textContent?.includes("All designs") === true')), `${emptyTag}: Show all systems sets the scope to All`);
   await empty.close();
 
-  // Systems failed: the designs still list; the Systems tab and the sidebar say it and offer Try again.
+  // Systems failed: the designs still list; the Design systems type and the sidebar say it and offer Try again.
   const failTag = 'systems-library-page-failed-dark';
   const failed = await h.openPage({ width: 1400, height: 900, surface: 'page', theme: 'dark', label: failTag, routes: { 'GET /systems': { status: 500, body: { error: 'internal', message: 'The design systems list could not be read.' } } } });
   console.log(failTag);
   await h.listReady(failed);
-  await failed.click('.dc-tabs [role=tab]', { text: 'Systems' });
-  await h.checkSoon(async () => (await text(failed, '.oc-sdk-empty-title')) === 'Design systems didn’t load', `${failTag}: the Systems tab says they did not load (${await text(failed, '.oc-sdk-empty-title')})`);
+  await pickOption(failed, '.dc-type-select', 'Design systems');
+  await h.checkSoon(async () => (await text(failed, '.oc-sdk-empty-title')) === 'Design systems didn’t load', `${failTag}: the Design systems type says they did not load (${await text(failed, '.oc-sdk-empty-title')})`);
   h.check((await text(failed, '.oc-sdk-empty-action .oc-sdk-btn')) === 'Try again', `${failTag}: it offers Try again`);
   h.check(/Design systems couldn’t load/.test((await failed.guest('return doc.querySelector(".dc-side")?.textContent ?? ""')) ?? ''), `${failTag}: the sidebar says so too`);
   await failed.shot(`${failTag}-1-failed`);
@@ -200,12 +210,12 @@ const pageStates = async (h) => {
   await h.checkSoon(async () => (await count(failed, '.dc-sys-tile')) === 5, `${failTag}: Try again brings the systems back`);
   await failed.close();
 
-  // Loading: the Systems tab shows skeletons while the first answer is on its way.
+  // Loading: the Design systems type shows skeletons while the first answer is on its way.
   const loadTag = 'systems-library-page-loading-dark';
   const loading = await h.openPage({ width: 1400, height: 900, surface: 'page', theme: 'dark', label: loadTag, routes: { 'GET /systems': { delayMs: 2500, body: { systems: [], total: 0, max: 50 } } } });
   console.log(loadTag);
   await h.listReady(loading);
-  await loading.click('.dc-tabs [role=tab]', { text: 'Systems' });
+  await pickOption(loading, '.dc-type-select', 'Design systems');
   await h.checkSoon(() => loading.guest('return doc.querySelectorAll(".dc-card-skeleton").length >= 4 && doc.querySelector(".dc-library-scroll")?.getAttribute("aria-busy") === "true"'), `${loadTag}: skeletons with aria-busy while the systems load`);
   await loading.shot(`${loadTag}-1-skeletons`);
   await loading.close();
@@ -221,15 +231,18 @@ const railFlow = async (h, width, theme) => {
   await h.thumbsReady(p);
   await linkWorld(p);
 
-  // Three kind tabs, designs only: the page's four tabs and inclusive counts are not the rail's (owner decision 2026-11-22).
-  h.check((await count(p, '.dc-tabs [role=tab]')) === 3 && !(await count(p, '.dc-tabs [role=tab][data-id="system"]')), `${tag}: three kind tabs, no Systems tab`);
-  h.check(await p.guest('return doc.querySelector(".dc-tabs [role=tab][data-id=\\"all\\"]").getAttribute("aria-label") === "All, 6"'), `${tag}: All counts the six designs, not the systems (${await p.guest('return doc.querySelector(".dc-tabs [role=tab][data-id=\\"all\\"]").getAttribute("aria-label")')})`);
-  const countVisible = await p.guest('const c = doc.querySelector(".dc-tabs [role=tab] .oc-sdk-tab-count"); return !!c && getComputedStyle(c).display !== "none"');
-  h.check(width <= 380 ? countVisible === false : countVisible === true, `${tag}: the tab counts are ${width <= 380 ? 'moved into the names below 380 px' : 'shown beside the names'}`);
-  h.check(await p.guest('return [...doc.querySelectorAll(".dc-tabs [role=tab]")].every((t) => t.scrollWidth <= t.clientWidth + 1)'), `${tag}: no tab clips its name`);
+  // The rail lists what the page lists: the Design systems type, inclusive counts and system rows among the designs.
+  await p.click('.dc-filters-btn');
+  await p.waitFor('return doc.querySelector(".dc-rail-filter-area")?.hidden === false', 'the Filters area');
+  const railHints = await typeHints(p, '.dc-rail-filter-area ');
+  h.check(JSON.stringify(Object.keys(railHints)) === JSON.stringify(['All types', 'Canvases', 'Pages', 'Design systems', 'Data pages', 'Whiteboards']), `${tag}: the rail's Type lists Design systems (${JSON.stringify(railHints)})`);
+  h.check(railHints['All types'] === '11' && railHints['Design systems'] === '5', `${tag}: All types counts the designs and the systems (${JSON.stringify(railHints)})`);
+  h.check(await p.guest('const b = doc.querySelector(".dc-rail-filter-area .dc-type-select button"); return b.scrollWidth <= b.clientWidth + 1'), `${tag}: the Type select does not clip its value`);
+  await p.click('.dc-filters-btn');
+  await p.settle(200);
   h.check(await noOverflow(p), `${tag}: no horizontal overflow`);
   if (width === 320) h.check(await p.guest('return doc.querySelector(".dc-rail-title").getBoundingClientRect().width >= 120'), `${tag}: the title keeps its 120 px budget`);
-  h.check((await count(p, '.dc-libsys')) === 0 && (await order(p)) === 'dddddd', `${tag}: All lists the six designs and no system rows (${await order(p)})`);
+  h.check((await count(p, '.dc-libsys')) === 5 && (await count(p, '.dc-rows .dc-row[data-slug]')) === 6, `${tag}: All lists the six designs and the five systems (${await order(p)})`);
   // The pinned entry under the list: the count, the accessible name, and it stays in view under the scroll.
   h.check(await p.guest('const f = doc.querySelector(".dc-rail-nav"); const r = f.getBoundingClientRect(); const list = doc.querySelector(".dc-rail-scroll").getBoundingClientRect(); return !!f && f.getAttribute("aria-label") === "Design systems, 5. Show them" && f.querySelector(".dc-rail-nav-count").textContent === "5" && r.bottom <= innerHeight + 1 && r.top >= list.bottom - 1 && r.height >= 44'), `${tag}: the Design systems entry sits under the list with its count and name`);
   h.check(await p.guest('const f = doc.querySelector(".dc-rail-nav"); const c = f.querySelector(".dc-rail-nav-count").getBoundingClientRect(); const r = f.getBoundingClientRect(); return f.scrollWidth <= f.clientWidth + 1 && c.right <= r.right'), `${tag}: the entry does not overflow`);
@@ -259,8 +272,8 @@ const railFlow = async (h, width, theme) => {
   await h.checkSoon(() => p.guest('return doc.querySelectorAll(".dc-sys[data-id]").length >= 5'), `${tag}: the systems list is up again`);
   await p.click('.dc-sys[data-id="tidepool"] .dc-sys-used');
   await h.checkSoon(async () => (await selectLabel(p, '.dc-rail-filter-area .dc-system-select')) === 'System: Tidepool', `${tag}: the used-by link filters to Tidepool (${await selectLabel(p, '.dc-rail-filter-area .dc-system-select')})`);
-  h.check((await p.guest('return doc.querySelector(".dc-tabs [role=tab][aria-selected=true]")?.dataset.id')) === 'all', `${tag}: the tab is All`);
-  h.check((await count(p, '.dc-libsys')) === 0 && (await p.guest('return doc.querySelector(".dc-rows > li")?.dataset.lead ?? null')) === null, `${tag}: no system row leads the filtered list`);
+  h.check((await selectLabel(p, '.dc-rail-filter-area .dc-type-select')) === 'Type: All types', `${tag}: the type is All types`);
+  h.check((await count(p, '.dc-libsys')) === 1 && (await p.guest('return doc.querySelector(".dc-rows > li")?.dataset.lead ?? null')) === 'true', `${tag}: the system's own row leads the filtered list`);
   h.check((await count(p, '.dc-row[data-slug]')) === 1, `${tag}: the design that uses it is the one row`);
   await p.shot(`${tag}-3-filtered`);
   await p.click('.dc-filters-btn');

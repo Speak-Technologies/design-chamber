@@ -4,11 +4,12 @@
 // transient notice has an id, replaces the one with the same id, and goes away by itself.
 
 import { h } from './dom.ts';
+import { foldIn, foldOut, foldSwap } from './motion.ts';
 import { createHoldableTimer, type HoldableTimer } from '../model/holdable-timer.ts';
 
 /** What a transient notice reports; each id holds at most one notice. Shown in this order. */
-export type TransientId = 'system-update' | 'system' | 'export' | 'export-job' | 'handoff' | 'references' | 'restore' | 'edit' | 'tweaks' | 'page-data';
-const TRANSIENT_ORDER: readonly TransientId[] = ['system-update', 'system', 'export', 'export-job', 'handoff', 'references', 'restore', 'edit', 'tweaks', 'page-data'];
+export type TransientId = 'system-update' | 'system' | 'export' | 'export-job' | 'handoff' | 'references' | 'restore' | 'edit' | 'walls' | 'arrange' | 'tweaks' | 'page-data';
+const TRANSIENT_ORDER: readonly TransientId[] = ['system-update', 'system', 'export', 'export-job', 'handoff', 'references', 'restore', 'edit', 'walls', 'arrange', 'tweaks', 'page-data'];
 
 export type NoticesHandle = {
   /** The region element: put it in the view. */
@@ -25,7 +26,14 @@ export type NoticesHandle = {
 
 type Transient = { node: HTMLElement; timer: HoldableTimer | null };
 
-export const createNotices = (): NoticesHandle => {
+/**
+ * `still`: notices are put in and taken out at once, for the design view: there the wall's edge is already eased when a
+ * notice changes its height (wall/shift-ease.ts), with the boards held in place, and a second animation here moves them.
+ */
+export const createNotices = ({ still = false }: { still?: boolean } = {}): NoticesHandle => {
+  const arrive = still ? (): void => undefined : foldIn;
+  const leave = still ? (node: HTMLElement): void => node.remove() : foldOut;
+  const swap = still ? (old: HTMLElement, next: HTMLElement): void => old.replaceWith(next) : foldSwap;
   const el = h('div', { class: 'dc-notices', 'aria-live': 'polite' });
   let statics: HTMLElement[] = [];
   const transients = new Map<TransientId, Transient>();
@@ -34,9 +42,12 @@ export const createNotices = (): NoticesHandle => {
     const current = transients.get(id);
     if (!current) return;
     current.timer?.cancel();
-    current.node.remove();
+    leave(current.node);
     transients.delete(id);
   };
+
+  /** Which static notice this is, across repaints: one that is only repainted does not move. */
+  const keyOf = (node: HTMLElement): string => node.dataset.notice ?? node.className;
 
   /** The first transient notice that is shown after `id`, so a new one can go in front of it. */
   const nextAfter = (id: TransientId): Node | null => {
@@ -59,14 +70,25 @@ export const createNotices = (): NoticesHandle => {
   return {
     el,
     setStatic: (nodes) => {
-      for (const node of statics) node.remove();
+      const left = [...statics];
+      const fresh: HTMLElement[] = [];
+      for (const node of nodes) {
+        const at = left.findIndex((old) => keyOf(old) === keyOf(node) && old.isConnected);
+        const [old] = at === -1 ? [] : left.splice(at, 1);
+        if (!old) fresh.push(node);
+        else if (old !== node) swap(old, node);
+      }
+      for (const node of left) leave(node);
       statics = [...nodes];
       const before = firstTransient();
       for (const node of statics) el.insertBefore(node, before);
+      fresh.forEach(arrive);
     },
     setTransient: (id, node, ttlMs) => {
-      drop(id);
-      if (!node) return;
+      if (!node) return drop(id);
+      const shown = transients.get(id);
+      shown?.timer?.cancel();
+      transients.delete(id);
       let timer: HoldableTimer | null = null;
       if (ttlMs !== undefined) {
         timer = createHoldableTimer(ttlMs, () => drop(id));
@@ -76,11 +98,21 @@ export const createNotices = (): NoticesHandle => {
         node.addEventListener('focusout', () => timer?.setHeld('focus', false));
       }
       transients.set(id, { node, timer });
-      el.insertBefore(node, nextAfter(id));
+      // The same notice saying something new takes its own place; only a new one opens.
+      if (shown?.node.isConnected) {
+        if (shown.node !== node) swap(shown.node, node);
+      } else {
+        el.insertBefore(node, nextAfter(id));
+        arrive(node);
+      }
       timer?.start();
     },
     dispose: () => {
-      for (const id of [...transients.keys()]) drop(id);
+      for (const { node, timer } of transients.values()) {
+        timer?.cancel();
+        node.remove();
+      }
+      transients.clear();
     },
   };
 };

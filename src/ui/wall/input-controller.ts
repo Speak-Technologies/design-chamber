@@ -28,6 +28,8 @@ import type { WallContext } from './wall-context.ts';
 import type { Board } from './wall-types.ts';
 
 export type InputController = {
+  /** The Hand tool on or off (the H key and the canvas's row share it). */
+  setPanTool: (on: boolean) => void;
   /** A wall-wide shortcut (also what a key forwarded from a frame does); returns whether it was used. */
   shortcut: (key: string, shift: boolean) => boolean;
   /** Whether the user is dragging or pinching the wall. */
@@ -169,7 +171,8 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
 
   scope.listen<KeyboardEvent>(surface, 'keydown', (event) => {
     const inField = event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || (event.target instanceof HTMLElement && event.target.isContentEditable);
-    if (inField) return;
+    // A key the drawings over the wall used is not the wall's as well.
+    if (inField || event.defaultPrevented) return;
     if (event.metaKey || event.ctrlKey || event.altKey) {
       // The one modified key the wall uses: Ctrl/⌘+Z undoes the last hand edit (the decision is in model/wall-input.ts).
       const undo = wallKeyAction({ key: event.key, code: event.code, shift: event.shiftKey, pageMode, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey, inField });
@@ -234,8 +237,8 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
         pinching = false;
         scrolling = null;
       }
-      // Cards, the toolbar and the text editor float over the wall and keep their own touches.
-      if (ctx.editing || (event.target instanceof Element && event.target.closest('.dc-pop, .dc-seltoolbar, .dc-editor'))) return;
+      // Cards, the toolbar, the text editor and the resize handles float over the wall and keep their own touches.
+      if (ctx.editing || (event.target instanceof Element && event.target.closest('.dc-pop, .dc-seltoolbar, .dc-editor, .dc-resize, .dc-width-handle'))) return;
       // A screen is being dragged by its label: another finger changes nothing.
       if (deps.reorder.active()) return;
       const at = local(event);
@@ -303,7 +306,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
         return;
       }
     }
-    // A finger has no hover: the outline follows a mouse or a pen only.
+    // A finger has no hover: the outline follows a mouse or a pen only (not while a button is held, see below).
     if (!touch) hit.setPointer(at);
     if (scrolling && scrolling.id === event.pointerId) {
       const { dx, dy } = touchScrollDelta(scrolling.last, at, camera.get().scale);
@@ -374,6 +377,13 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
   };
   scope.listen<PointerEvent>(surface, 'pointerup', endPointer);
   scope.listen<PointerEvent>(surface, 'pointercancel', endPointer);
+  // A mouse or pen button held anywhere on the wall (a width or resize handle dragged, a pan, a press) hides the hover outline
+  // and its tag until it is let go. Seen in the capture phase, before a handle keeps its own events to itself.
+  for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const) {
+    scope.listen<PointerEvent>(surface, type, (event) => {
+      if (event.pointerType !== 'touch') hit.setHeld(type !== 'pointerup' && type !== 'pointercancel' && event.buttons !== 0);
+    }, { capture: true });
+  }
   scope.listen<PointerEvent>(surface, 'pointerleave', () => {
     hit.setPointer(null);
     hit.clearHover();
@@ -388,7 +398,7 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
     if (board) hit.requestHit(board, screenToFrame(camera.get(), board.art.rect, at), 'edit');
   });
 
-  // A press on a row's first label may become a drag (the full-screen page's reorder). Buttons and status chips
+  // A press on a row's first label may become a drag (reorder). Buttons and status chips
   // in the label keep their own presses; a press that does not move is a click, so the double-click below still works.
   scope.listen<PointerEvent>(ctx.labels, 'pointerdown', (event) => {
     const target = event.target instanceof Element ? event.target : null;
@@ -413,5 +423,10 @@ export const createInputController = (ctx: WallContext, deps: InputDeps): InputC
     }
   });
 
-  return { shortcut, isPanning: () => panning !== null || pinching };
+  const setPanTool = (on: boolean): void => {
+    panTool = on;
+    setTool();
+  };
+
+  return { shortcut, setPanTool, isPanning: () => panning !== null || pinching };
 };

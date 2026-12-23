@@ -1,8 +1,10 @@
 // Pure wall geometry the UI adds on top of the guest camera: mapping between screen, world
 // and frame pixels, pin placement and clustering, label room, and focus rules.
 
-import { PAGE_FILL_VIEWPORT_ID, PAGE_LIVE_FRAMES_MAX, RAIL_LIVE_FRAMES_MAX } from '../../shared/limits.ts';
+import { CAMERA_FIT_SCALE_MIN } from '../../guest/camera.ts';
+import { CAMERA_SCALE_MIN, PAGE_FILL_VIEWPORT_ID, PAGE_LIVE_FRAMES_MAX } from '../../shared/limits.ts';
 import type { Comment, Rect, RelPoint, Viewport } from '../../shared/types.ts';
+import { hasFullTools, type FormFactor } from './surface-model.ts';
 
 export type CameraLike = { x: number; y: number; scale: number };
 export type BoardRect = { x: number; y: number; w: number; h: number };
@@ -45,17 +47,11 @@ export const pinFramePoint = (rect: Rect, point: RelPoint, scroll: Point): Point
 });
 
 /**
- * A wall frame that has not said `ready` this long after its document was handed to it shows the error state with Try
- * again, instead of a spinner that never ends (issue #54); a `ready` that comes later still shows the screen.
+ * A wall or page frame that has not said `ready` this long after its design file was asked for shows the error state with
+ * Try again, the step it stopped at and Copy details (`guest/frame-trace.ts`), instead of a spinner that never ends (issue
+ * #54); a `ready` that comes later still shows the screen.
  */
-export const WALL_READY_TIMEOUT_MS = 20_000;
-
-/**
- * What a stalled frame's error state says: how far the screen got, so a report from a device we cannot inspect says which
- * step failed. `opened`: the frame's document loaded (its `load` event), so the design arrived and only its start is missing.
- */
-export const frameStallMessage = (opened: boolean): string =>
-  opened ? 'The screen opened but never finished starting.' : 'The screen arrived but its frame never opened on this device.';
+export const WALL_READY_TIMEOUT_MS = 12_000;
 
 /**
  * Whether a frame's `ready` message is taken now: always while it loads, and after the stall timer fired only when the
@@ -63,15 +59,24 @@ export const frameStallMessage = (opened: boolean): string =>
  */
 export const acceptsReady = (state: string, stalled: boolean, recover: boolean): boolean => state === 'loading' || (state === 'error' && stalled && recover);
 
+/**
+ * How long the stall timer waits from this point, or null for no timer yet. A slot that recovers (the wall, the page) counts
+ * from the render request, so a design file that never comes back gives up too, and at the document gets the time it has
+ * left; the Present stage counts from its document only.
+ */
+export const readyTimerMs = (ms: number, recover: boolean, phase: 'request' | 'document', elapsedMs: number): number | null => {
+  if (!recover) return phase === 'document' ? ms : null;
+  return phase === 'request' ? ms : Math.max(0, ms - elapsedMs);
+};
+
 /** Whether the stall timer of load `mine` gives up on the frame: only the current load, and only while it still loads. */
 export const shouldStall = (mine: number, token: number, state: string): boolean => mine === token && state === 'loading';
 
-/** Live design frames on a phone: its memory and battery are the tightest (documentation/specs/native-extras.md §2.2). */
-export const PHONE_LIVE_FRAMES_MAX = 2;
+/** Live design frames on a phone (the owner's call, 2026-12-21; it was 2 for memory and battery, documentation/specs/native-extras.md §2.2). */
+export const PHONE_LIVE_FRAMES_MAX = 4;
 
-/** How many artboards stay loaded: the page 12, the rail 4, a phone 2 whichever layout it shows. */
-export const liveBudget = (compact: boolean, form: 'phone' | 'tablet' | 'desktop'): number =>
-  form === 'phone' ? PHONE_LIVE_FRAMES_MAX : compact ? RAIL_LIVE_FRAMES_MAX : PAGE_LIVE_FRAMES_MAX;
+/** How many artboards stay loaded: 12 in the rail and on the page alike, 4 on a phone. */
+export const liveBudget = (form: FormFactor): number => (hasFullTools(form) ? PAGE_LIVE_FRAMES_MAX : PHONE_LIVE_FRAMES_MAX);
 
 /**
  * Artboards the live-frame budget keeps loaded: those nearest the wall's centre, among the visible ones. Distances count
@@ -118,12 +123,13 @@ export const surfaceChange = (before: SurfaceBox | null, after: SurfaceBox): 'si
  * goes, or eases its edge there frame by frame) keeps the zoom and only shifts the view by how far the surface's top moved,
  * so what is on screen stays put, whether the camera is the fitted one or one the user moved (a pan or zoom made meanwhile
  * is already in `camera` and is kept as it is). Otherwise (the first real size, a change of width: the rail dragged) a
- * camera the user moved stays and an untouched one fits everything again.
+ * camera the user moved stays and an untouched one fits everything again. With a board `held` in the hand that fit
+ * waits (the board would jump from the pointer): the camera stays, and the controller fits on release.
  */
-export const cameraAfterResize = (input: { camera: CameraLike; userMoved: boolean; before: SurfaceBox | null; after: SurfaceBox; fit: () => CameraLike }): CameraLike => {
+export const cameraAfterResize = (input: { camera: CameraLike; userMoved: boolean; held?: boolean; before: SurfaceBox | null; after: SurfaceBox; fit: () => CameraLike }): CameraLike => {
   const { before, after } = input;
   if (before !== null && surfaceChange(before, after) === 'height') return { ...input.camera, y: input.camera.y - (after.top - before.top) };
-  return input.userMoved ? input.camera : input.fit();
+  return input.userMoved || (input.held === true && before !== null) ? input.camera : input.fit();
 };
 
 /** The same zoom, with the content's top edge `padding` below the top of the surface instead of centred. */
@@ -252,6 +258,24 @@ export const separatingScale = (spots: readonly PinSpot[], scale: number, size: 
   const needed = closest > 0 && Number.isFinite(closest) ? (size * 1.5) / closest : PIN_FAN_SCALE;
   return Math.min(PIN_FAN_SCALE, Math.max(scale * 2, needed));
 };
+
+/** The quiet line over the wall when a zoom out stops at the lowest zoom (`CAMERA_SCALE_MIN`), or a Fit can't show it all. */
+export const FLOOR_HINT = 'This is as far out as the wall goes';
+/** How long it stays, in ms. */
+export const FLOOR_HINT_MS = 2000;
+
+/**
+ * Whether a camera change hits the zoom floor and the hint should show: a Fit that stops at its own lower floor (each
+ * press), or a move that reaches the zoom floor from above (once: panning or zooming further out on it adds nothing).
+ */
+export const floorHintFor = (change: { kind: 'fit' | 'move'; from: number; to: number }): boolean => {
+  if (change.kind === 'fit') return change.to <= CAMERA_FIT_SCALE_MIN + 1e-9;
+  const onFloor = (scale: number): boolean => scale <= CAMERA_SCALE_MIN + 1e-9;
+  return onFloor(change.to) && !onFloor(change.from);
+};
+
+/** Screen px a board label's controls reach above its 22 px line under a finger, to a 44 px target (sizes.css). */
+export const LABEL_TOUCH_REACH = 22;
 
 /** Widest a label of the rightmost column may grow past its artboard, screen px. */
 export const LABEL_TAIL_MAX = 260;

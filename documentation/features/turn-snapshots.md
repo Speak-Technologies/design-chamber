@@ -20,7 +20,7 @@ If the agent worked for longer than 10 minutes, the service may have stopped for
 The open rail or page still saves its own turn version when it sees a turn end (it catches turns whose event OpenChamber dropped during a pause). Both paths go through the same version service, which saves one version per chat per turn: a second request within 2 seconds is ignored, and a design whose files have not changed since its last version gets no new one. If a quiet-period auto version already holds the turn's files, it is relabelled as the turn version instead.
 
 ## Designs no chat is linked to
-They get no turn versions; the quiet-period auto versions still happen. Design Chamber does not guess which chat wrote a design: linking is done when the design is created from a chat, or by the user.
+They get no turn versions; the quiet-period auto versions still happen. Design Chamber does not guess which chat wrote a design: linking is done when the design is created from a chat, when the chat that made it checks it ([Which chat a design belongs to](design-checks.md#which-chat-a-design-belongs-to)), or by the user.
 
 ## Limits and safety
 - At most 64 chats wait for work at once. A newer event for a chat already waiting replaces it in place (a pending turn version is kept). When the queue is full the oldest waiting chat is dropped, with one warning in the service log per overflow.
