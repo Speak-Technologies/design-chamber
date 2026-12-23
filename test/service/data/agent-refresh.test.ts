@@ -367,6 +367,8 @@ test('a turn over before the first look, with its end lost, is not waited for un
   for (let look = 0; look < 9; look += 1) await r.tick();
   assert.deepEqual(states(r.run(id)), ['running'], 'it may not have begun');
   await r.tick();
+  // The end takes a last look at the rows and writes to the disk before it says so.
+  await isState(r, id, 'failed');
   assert.deepEqual([messages(r.run(id)), r.ingest.count], [[noRowsSentence('Orders')], 1]);
 });
 

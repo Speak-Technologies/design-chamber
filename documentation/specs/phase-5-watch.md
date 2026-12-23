@@ -248,7 +248,7 @@ GuardAdapter<Edit> = {
 2. **Hold.** Kept in `<item>/.chamber/held.json`, so a service stopped for being idle still knows. At most 500 edits and 1 MB per item;
    past that the oldest go, `dropped` turns true, and the list says "Some earlier changes are no longer protected."
 3. **Check.** In `flushSlug` (`src/service/watch.ts`), after `dropEchoes` and before the event goes out, `await guard.settle(slug, files)`, at most
-   1.5 s. With nothing held it returns at once. This is what keeps the agent's older copy from flashing on screen. Slower than
+   1.5 s. With nothing held it returns at once. A held file that is only half written is looked at again within that time. This is what keeps the agent's older copy from flashing on screen. Slower than
    that: the event goes out, and the put-back sends its own `files` event (`origin: 'user'`) when it lands, so no view stays on the old copy.
 4. **Put back.** On the item's versions chain: read, `apply`, compare the hash, write to a temp file, rename. The write is recorded as our own
    (`recordOwnWrite`), so it never comes back as the agent's. The first put-back of a turn takes a version first, through `versions.userEdit`.

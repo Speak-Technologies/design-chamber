@@ -2,6 +2,7 @@
 // watcher, the real save route and the host's turn events. The agent is a plain `writeFile`, as it is in life.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
@@ -243,6 +244,30 @@ test('the guard never writes through a link that took the file’s place', { tim
   await symlink(target, rig.file);
   await sleep(900);
   assert.equal(await readFile(target, 'utf8'), boardOf(FIRST));
+});
+
+test('an agent’s save caught between its two halves: no view is told before the user’s edit is back', { timeout: 30_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  await rig.user([{ op: 'set', id: 'st_1', props: { text: 'Mine' } }]);
+  const text = boardOf([note('st_1', 'Agent'), note('st_a', 'New', 300)]);
+  // As `writeFile` does it: the file is emptied, then written. A busy computer can take long over it.
+  const told: string[] = [];
+  const stopHearing = rig.service.ctx.hub.subscribe((event) => {
+    if (event.kind === 'files' && event.origin !== 'user') told.push(readFileSync(rig.file, 'utf8'));
+  });
+  t.after(stopHearing);
+  await writeFile(rig.file, '');
+  await sleep(200);
+  await writeFile(rig.file, text.slice(0, 80));
+  await sleep(200);
+  assert.deepEqual(told, [], 'half a file is not news yet');
+  await writeFile(rig.file, text);
+  await until('the event', () => told.length > 0);
+  await sleep(400);
+  assert.equal(told.length, 1, 'one save is one event');
+  assert.match(told[0] ?? '', /"Mine"/);
+  assert.match(told[0] ?? '', /"New"/);
 });
 
 test('it stops at 20 put-backs, says so once, and only the next turn starts it again', { timeout: 60_000 }, async (t) => {

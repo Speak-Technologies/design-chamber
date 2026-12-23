@@ -241,6 +241,29 @@ test('a board the agent is half way through is left alone, and its next whole sa
   assert.match(await rig.text(), /"Mine"/);
 });
 
+test('half a board: the wait goes on until the rest is there and the user’s edit is back in it', async (t) => {
+  const rig = await setup(t);
+  await rig.user(rig.guard, WAS, MINE, set('st_1', 'Mine'));
+  await writeFile(rig.file, '');
+  let told = false;
+  const settled = Promise.resolve(rig.guard.settle('ideas', ['board.json'])).then(() => (told = true));
+  await sleep(150);
+  assert.equal(told, false, 'nobody is told of half a board');
+  await writeFile(rig.file, AGENT);
+  await settled;
+  assert.match(await rig.text(), /"Mine"/);
+  assert.match(await rig.text(), /"New"/);
+});
+
+test('a board that stays broken is told of once the wait is over, and is left as it is', async (t) => {
+  const rig = await setup(t, { settleMs: 200 });
+  await rig.user(rig.guard, WAS, MINE, set('st_1', 'Mine'));
+  await writeFile(rig.file, AGENT.slice(0, 60));
+  await rig.guard.settle('ideas', ['board.json']);
+  assert.equal(await rig.text(), AGENT.slice(0, 60));
+  assert.equal(rig.events.some((event) => event.kind === 'files'), false, 'the guard wrote nothing');
+});
+
 test('a note that fails never fails the save it follows, and one with no turn running is never worked out', async (t) => {
   const rig = await setup(t);
   await rig.guard.note('ideas', 'board.json', () => {
