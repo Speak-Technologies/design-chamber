@@ -71,3 +71,12 @@ test('a value that could stand in two places is never put in the first one', () 
   const marks = marksOf(list('One', 'Two'), false, { start: 16, end: 19, known: ['One'] }, []);
   assert.equal(placeOf(list('One', 'Two', 'One'), false, marks, ['One']), 'two');
 });
+
+test('a held.json made to be slow ends in a line, not in a stuck service', { timeout: 30_000 }, () => {
+  const parts = ['<p>', ...Array.from({ length: 40 }, () => [['a', 'aa', 'aaa'], '']).flat(), null, 'z</p>'];
+  const want = { past: ['a'.repeat(200)], mine: 'x', stop: '', near: '>', only: false, closed: false, what: { kind: 'text', where: '', words: 'x' }, marks: [{ by: 'block', in: 'body', parts, signs: [], olds: [], alone: false, prev: null, next: null }] };
+  const edits = Array.from({ length: 300 }, (_, n) => htmlAdapter.fromJson({ id: `e_${String(n).padStart(12, '0')}`, at: 1, want }, null)).flatMap((edit) => (edit === null ? [] : [edit]));
+  assert.equal(edits.length, 300);
+  const result = htmlAdapter.apply(`<html><body>${`<p>${'a'.repeat(300)}</p>`.repeat(5000)}</body></html>`, edits);
+  assert.deepEqual([result.text, result.lost.length], [null, 300]);
+});

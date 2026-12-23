@@ -14,7 +14,7 @@ import { ENTRY_FILE } from '../../shared/design-json.ts';
 import { EDIT_ID_PATTERN, SCREEN_ID_PATTERN, SOURCE_TEXT_MAX } from '../../shared/limits.ts';
 import { decodeTextHead } from '../../shared/source-edit.ts';
 import type { JsonValue, KeptEntry } from '../../shared/types.ts';
-import { marksOf, nearOf, placeOf, standsAfter, stillTrue, twinRules, type Found, type Holding, type Mark, type Place } from '../../shared/watch/place-splice.ts';
+import { marksOf, nearOf, placeOf, standsAfter, stillTrue, twinRules, workOfPass, type Found, type Holding, type Mark, type Place, type Work } from '../../shared/watch/place-splice.ts';
 import type { KeptDraft } from './board-adapter.ts';
 import { addFile, asJson, filesBlob, isObj, owed, ownedSha, readFiles, withFiles, type Owned, type OwnedAdapter, type OwnedApply } from './owned.ts';
 
@@ -152,7 +152,7 @@ const countOf = (text: string, part: string): number => {
   return count;
 };
 
-const locate = (text: string, sha: string, want: TextWant, css: boolean): Found | 'two' | null => (want.pos !== null && want.pos.sha === sha ? { start: want.pos.start, end: want.pos.end, sure: true } : placeOf(text, css, want.marks, knownOf(want)));
+const locate = (text: string, sha: string, want: TextWant, css: boolean, work: Work): Found | 'two' | null => (want.pos !== null && want.pos.sha === sha ? { start: want.pos.start, end: want.pos.end, sure: true } : placeOf(text, css, want.marks, knownOf(want), work));
 
 type Seen = { edit: TextEdit; want: TextWant; at: Place };
 /** The edits with what one more copy of the file tells about where each stands; all of them at once, as one block can hold several. */
@@ -192,8 +192,9 @@ const foldStep = (held: readonly TextEdit[], step: TextStep, next: TextEdit, whe
   const [wasSha, sha] = [ownedSha(before), ownedSha(after)];
   // An earlier value that isn't in this copy any more (the agent saved over it) is not joined with what the user writes
   // there now: it keeps its own line.
+  const work = workOfPass();
   const placed = held.map((edit) => {
-    const at = edit.want === null ? null : locate(before, wasSha, edit.want, css);
+    const at = edit.want === null ? null : locate(before, wasSha, edit.want, css, work);
     return { edit, at: at !== null && at !== 'two' && at.sure && before.slice(at.start, at.end) === edit.want?.mine ? at : null };
   });
   const changes = joinUnder(changesOf(before, step, css), placed.flatMap(({ at }) => (at === null ? [] : [at])));
@@ -272,17 +273,20 @@ const apply = (theirs: string, held: readonly TextEdit[], css: boolean): OwnedAp
   const met = new Map<string, Place | null>();
   const lost = new Set<string>();
   const doubted = new Set<string>();
+  const work = workOfPass();
   let squeezed: string | null = null;
   let puts: { edit: TextEdit; want: TextWant; at: Place }[] = [];
+  /** Texts of values whose place isn't known any more: the user may have typed this one over one of them. */
+  const astray = (near: string): string[] => held.flatMap(({ want }) => (want !== null && want.marks.length === 0 && want.near === near ? want.past : []));
   for (const edit of held) {
     const { want } = edit;
     if (want === null) continue;
-    const found = locate(theirs, sha, want, css);
+    const found = locate(theirs, sha, want, css, work);
     // More than one place it could be: no later copy makes that sure again.
     if (found === 'two') doubted.add(edit.id);
     const at = found === 'two' ? null : found;
     const run = at === null ? null : theirs.slice(at.start, at.end);
-    const reverted = (): boolean => want.near === '' || want.past.some((text) => standsAfter((squeezed ??= theirs.replace(/\s+/g, '')), want.near, text));
+    const reverted = (): boolean => want.near === '' || [...want.past, ...astray(want.near)].some((text) => standsAfter((squeezed ??= theirs.replace(/\s+/g, '')), want.near, text));
     // Told by nothing but the user's own words: it is there, but which one it is isn't known.
     if (at !== null && run === want.mine && (at.sure || !reverted())) met.set(edit.id, at.sure ? at : null);
     else if (at !== null && run !== null && want.past.includes(run)) puts.push({ edit, want, at });

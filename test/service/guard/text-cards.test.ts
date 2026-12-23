@@ -23,10 +23,12 @@ const play = (seed: number, isCss: boolean, usePool: boolean) => {
   let keyN = 0; const mk = (): M => ({ key: `k${(keyN += 1)}`, v: isCss ? { sel: r() < 0.3 ? 'card' : `c${keyN}`, a: 'red', b: '#fff', c: '0' } : { color: 'red', title: `Plan ${keyN}`, body: 'Same words here.', href: '#' } });
   let ms = [mk(), mk(), mk(), mk()]; let pad = '  '; let text = draw(ms, pad); let held: TextEdit[] = [];
   const copies: { ms: M[]; pad: string }[] = [{ ms: structuredClone(ms), pad }];
-  const wants = new Map<string, { mine: string; past: Set<string> }>(); const story: string[] = [];
+  const wants = new Map<string, { mine: string; past: Set<string> }>(); const looks = new Map<string, { sel: string; seen: Set<string> }>();
+  const look = (): void => ms.forEach((m) => { const own = looks.get(m.key) ?? { sel: m.v.sel ?? '', seen: new Set<string>() }; own.seen.add(JSON.stringify(m.v)); looks.set(m.key, own); }); const story: string[] = [];
   const out = { silent: 0, wrong: 0, agentLost: 0, put: 0, lost: 0, eg: '' };
   const note = (k: 'silent' | 'wrong' | 'agentLost', what: string) => { out[k] += 1; if (out.eg === '') out.eg = `${k} ${what} seed ${seed}\n${story.join('\n')}`; };
   for (let step = 0; step < 14; step += 1) {
+    look();
     if (r() < 0.5 && ms.length) {
       const i = below(ms.length), f = below(fields.length); const cell = cells(text, re)[i]![f]!; const field = fields[f]!; const now = word('U'); if (now === cell.value) continue;
       const after = text.slice(0, cell.s) + now + text.slice(cell.e);
@@ -45,9 +47,16 @@ const play = (seed: number, isCss: boolean, usePool: boolean) => {
       const theirs = draw(a, p); const res = ad.apply(theirs, held); held = res.held as TextEdit[];
       const result = res.text ?? theirs; const rc = cells(result, re); const lost = res.lost.map((d) => d.what.words); out.put += res.kept.length; out.lost += lost.length;
       story.push(`agent ${a.map((m) => `${m.key}:${fields.map((f) => m.v[f]).join('|')}`).join('  ')} => lost ${lost}`);
+      const before = a.map((m) => JSON.stringify(m.v));
       a.forEach((m, i) => fields.forEach((field, f) => {
         const was = m.v[field]!, is = rc[i]![f]!.value; const w = wants.get(`${m.key}.${field}`);
-        if (is !== was) { if (!w || is !== w.mine) note('wrong', `${m.key}.${field} ${was} -> ${is}`); else if (!w.past.has(was)) note('agentLost', `${m.key}.${field} ${was} -> ${is}`); }
+        // The user's own is gone and this one took its place looking the same in every byte: nothing in the file tells them apart. A rule is its selector.
+        const same = [...looks].some(([key, own]) => {
+          const other = wants.get(`${key}.${field}`);
+          return !a.some((one) => one.key === key) && (isCss ? own.sel === m.v.sel && a.filter((one) => one.v.sel === m.v.sel).length === 1 : own.seen.has(before[i] ?? '')) && other?.mine === is && other.past.has(was);
+        });
+        if (is !== was && same) { /* the same rule */ }
+        else if (is !== was) { if (!w || is !== w.mine) note('wrong', `${m.key}.${field} ${was} -> ${is}`); else if (!w.past.has(was)) note('agentLost', `${m.key}.${field} ${was} -> ${is}`); }
         else if (w && was !== w.mine && w.past.has(was) && !lost.includes(w.mine)) note('silent', `${m.key}.${field} wanted ${w.mine} has ${was}`);
         m.v[field] = is;
       }));

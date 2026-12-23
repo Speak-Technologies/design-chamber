@@ -271,7 +271,7 @@ in the agent's copy is found by structure (`src/shared/watch/place-splice.ts`), 
 same everywhere. A value belongs to a block: the smallest part of the page around it, or its CSS rule.
 
 - The block stands there once and is the same but for what the user holds: the value has one place. A block with an id of its own, or the only one of its tag in
-  the body, needs no more. One of several cards also needs a text or attribute no other has, and one of the two neighbours it had. One of several rules
+  the body, needs no more. One of several cards also needs two texts or attributes no other has and one of the two neighbours it had, or one such text and both neighbours. One of several rules
   needs a selector no other rule has, and both neighbours, one of them unchanged.
 - The agent changed the rest of the block: three of its texts (or declarations) must still name one block, and the value's own part must stand in it once.
 - One place, and a text the value has had stands there: ours goes back. Our words are there already: nothing to do.

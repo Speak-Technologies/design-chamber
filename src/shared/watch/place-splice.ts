@@ -5,9 +5,10 @@
 // the page's body or main, or has two more texts in it), or its CSS rule. The place in the other copy is certain when
 //   - the whole block stands there once, and stood once in the file it was taken from: the same tags, attributes and
 //     texts, with any spacing, where a value the user holds may be any text it has had. Where it is one of several of its
-//     kind (cards, rules) more is asked: a card has a text or an attribute no other has, in both files, that the user
-//     didn't type, nothing they typed in it stands in another, and it is next to one of the two it was next to; a rule
-//     is the only one with its selector, stands between the same two, and one of those is unchanged; or
+//     kind (cards, rules) more is asked: a card has texts or attributes no other has, in both files, that the user didn't
+//     type, and nothing they typed in it stands in another; with two of those it is next to one of the two it was next
+//     to, with one it is between both. A rule is the only one with its selector, stands between the same two, and one
+//     of those is unchanged; or
 //   - the agent changed something else in the block, three of its other texts still stand in one block of that kind and
 //     nowhere else, and the block's own part with the value in it stands there once, whole; or
 //   - it is a declaration of the one rule with that selector: a custom property by its name, another one when three
@@ -86,7 +87,9 @@ const readPart = (text: string, at: number, part: string): number => {
   return n;
 };
 
-type Work = { left: number };
+/** How much looking is left. `held.json` can hold anything, so all the values of one pass share one; past it they are lost. */
+export type Work = { left: number };
+export const workOfPass = (): Work => ({ left: 4 * BUDGET });
 /** The value's place when `parts` read as exactly `[from, to)`. */
 const readParts = (text: string, from: number, to: number, parts: readonly Part[], known: readonly string[], work: Work): { place: Place | null } | null => {
   const read = (at: number, n: number): { place: Place | null } | null => {
@@ -267,13 +270,30 @@ const signsOf = (text: string, place: Place, holes: readonly Place[]): string[] 
   ...textsOf(text, place, holes),
   ...[...text.slice(place.start, place.end).matchAll(/=\s*("[^"<>]{2,}"|'[^'<>]{2,}')/g)].filter((one) => !holes.some((hole) => hole.start < place.start + one.index + one[0].length && hole.end > place.start + one.index)).map(([, words = '']) => words.replace(/\s+/g, ' ')),
 ];
+/** The texts and attributes the held values outside a block make, or made with an older text: one the user changed there is no
+ *  sign of this block, as it stands there again in an older copy. */
+const signsElsewhere = (text: string, block: Block, others: readonly Holding[]): Set<string> => new Set(others.flatMap((one) => (within(one, block) ? [] : signsAround(text, one))));
+const around = new WeakMap<Holding, { text: string; signs: string[] }>();
+const signsAround = (text: string, one: Holding): string[] => {
+  const known = around.get(one);
+  if (known?.text === text) return known.signs;
+  const from = Math.max(text.lastIndexOf('<', one.start - 1), text.lastIndexOf('>', one.start - 1), 0);
+  const close = text.slice(one.end, one.end + 4 * TEXT_CHARS_MAX).search(/[<>]/);
+  const to = close === -1 ? one.end : one.end + close + 1;
+  const signs = one.known.flatMap((words) => {
+    const near = text.slice(from, one.start) + words + text.slice(one.end, to);
+    return signsOf(near, { start: 0, end: near.length }, []);
+  });
+  around.set(one, { text, signs });
+  return signs;
+};
 /** Older texts of the block's held values that stand nowhere else in this file: found again, they tell it too. */
 const oldsOf = (text: string, block: Block, value: Holding, others: readonly Holding[]): string[] => {
   const now = new Map<string, number>();
   for (const one of [value, ...others]) if (within(one, block)) now.set(plain(text.slice(one.start, one.end)), 1);
   return [...value.known.slice(0, -1), ...others.flatMap((one) => (within(one, block) ? one.known.slice(0, 1) : []))].map(plain).filter((old) => old.length > 1 && old.length <= TEXT_CHARS_MAX && (textCounts(text).get(old) ?? 0) === (now.get(old) ?? 0));
 };
-const blockMark = (text: string, block: Block, parts: Part[], value: Holding, others: readonly Holding[]): Mark => ({ by: 'block', in: scopeOf(block), parts, alone: isAlone(text, block), olds: block.kind === 'rule' ? [] : oldsOf(text, block, value, others), signs: block.kind === 'rule' ? [] : [...new Set(signsOf(text, block, [value, ...others]))].filter((one) => one.length <= TEXT_CHARS_MAX && textCounts(text).get(one) === 1).slice(0, TEXTS_KEPT), prev: partsOfHead(text, block.prev, others), next: partsOfHead(text, block.next, others), ...(block.kind === 'rule' ? { beside: [block.prev, block.next].map((one) => (one === null ? null : partsOf(text, one, null, others))) } : {}) });
+const blockMark = (text: string, block: Block, parts: Part[], value: Holding, others: readonly Holding[], elsewhere = block.kind === 'rule' ? new Set<string>() : signsElsewhere(text, block, others)): Mark => ({ by: 'block', in: scopeOf(block), parts, alone: isAlone(text, block), olds: block.kind === 'rule' ? [] : oldsOf(text, block, value, others).filter((one) => !elsewhere.has(one)), signs: block.kind === 'rule' ? [] : [...new Set(signsOf(text, block, [value, ...others]))].filter((one) => one.length <= TEXT_CHARS_MAX && textCounts(text).get(one) === 1 && !elsewhere.has(one)).slice(0, TEXTS_KEPT), prev: partsOfHead(text, block.prev, others), next: partsOfHead(text, block.next, others), ...(block.kind === 'rule' ? { beside: [block.prev, block.next].map((one) => (one === null ? null : partsOf(text, one, null, others))) } : {}) });
 
 /** The selectors that stand in a copy more than once: from then on they name no rule. */
 export const twinRules = (text: string, css: boolean): string[] => {
@@ -360,13 +380,15 @@ const findMark = (text: string, css: boolean, mark: Mark, known: readonly string
     if (mark.signs.some((sign) => textCounts(text).get(sign) !== 1)) return 'two';
     if (mark.alone && isAlone(text, one.block)) return { ...one, sure: true };
     const here = new Set(signsOf(text, one.block, []));
-    const sure = mark.signs.length > 0 || mark.olds.some((old) => here.has(old) && textCounts(text).get(old) === 1);
+    const signs = new Set([...mark.signs, ...mark.olds.filter((old) => here.has(old) && textCounts(text).get(old) === 1)]).size;
+    const sure = signs > 0;
     // What the user wrote in the block stands in another one.
     if (mark.parts.some((part) => Array.isArray(part) && textCounts(text).has(part.at(-1) ?? '') && !here.has(part.at(-1) ?? ''))) return 'two';
     const beside = isSame(text, one.block.prev, mark.prev, work) || isSame(text, one.block.next, mark.next, work);
     if (text.slice(one.start, one.end) === mine) return { ...one, sure, beside };
     if (!sure) return null;
-    return beside ? { ...one, sure } : 'two';
+    // One sign can be chance: then both of its neighbours have to be the ones it had.
+    return (signs > 1 && beside) || (isAlike(text, one.block.prev, mark.prev, work) && isAlike(text, one.block.next, mark.next, work)) ? { ...one, sure } : 'two';
   }
   if (mark.by === 'name') {
     const rule = ruleOf(rules, mark.in, mark.selector);
@@ -394,8 +416,7 @@ export const stillTrue = (text: string, css: boolean, marks: readonly Mark[], va
 };
 
 /** The one place all the marks that say something name; 'two' when they name more. */
-export const placeOf = (text: string, css: boolean, marks: readonly Mark[], known: readonly string[]): Found | 'two' | null => {
-  const work: Work = { left: BUDGET };
+export const placeOf = (text: string, css: boolean, marks: readonly Mark[], known: readonly string[], work: Work = { left: BUDGET }): Found | 'two' | null => {
   const texts = longestFirst(known);
   let place: Found | null = null;
   for (const mark of marks) {
