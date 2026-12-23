@@ -33,7 +33,6 @@ import { paletteCssVars } from '../../shared/data/scene/palette.ts';
 import type { SceneMark } from '../../shared/data/scene/types.ts';
 import type { TraceRef } from '../../shared/data/types.ts';
 import { dataViewCssVars } from '../../shared/data/view-css.ts';
-import { parseDataAnchor } from '../../shared/data/anchor.ts';
 import { dashboardIsEmpty, dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
 import { DATA_FILTER_DEBOUNCE_MS, DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
@@ -950,12 +949,15 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       if (disposed || seq !== loadSeq || mine !== fullSeq) return;
       if (isServiceError(error, 'not-found')) {
         phase = { kind: 'gone' };
-      } else if (results === null || parts !== null) {
-        // No numbers yet (or the retried part failed again): each part says so, with Try again.
-        const failed: PartResult[] = (plan?.parts ?? []).filter((p) => parts === null || parts.includes(p.id)).map((p) => ({ part: p.id, state: 'error', message: `${QUERY_FAILED} ${errorText(error)}`, asOf: null, stale: false, data: null }));
-        merge(failed, parts ?? failed.map((r) => r.part));
       } else {
-        void host.toast({ kind: 'error', message: `${QUERY_FAILED} The numbers on show are from before. ${errorText(error)}` });
+        const kept = parts === null && results !== null;
+        // Each part with no numbers to keep (or a retried one that failed again) says so, with Try again. That counts as
+        // loaded, so a part the agent just added isn't waited for while it plays.
+        const failed: PartResult[] = (plan?.parts ?? [])
+          .filter((p) => (parts === null ? results?.has(p.id) !== true : parts.includes(p.id)))
+          .map((p) => ({ part: p.id, state: 'error', message: `${QUERY_FAILED} ${errorText(error)}`, asOf: null, stale: false, data: null }));
+        merge(failed, failed.map((r) => r.part));
+        if (kept) void host.toast({ kind: 'error', message: `${QUERY_FAILED} The numbers on show are from before. ${errorText(error)}` });
       }
     }
     settled();
@@ -1577,10 +1579,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const focused = document.activeElement?.closest<HTMLElement>('[data-part]')?.dataset.part;
     if (focused !== undefined) ids.add(focused);
     if (traceOn !== null) ids.add(traceOn.partId);
-    for (const comment of page?.comments ?? []) {
-      const anchor = parseDataAnchor((comment as { anchor?: unknown }).anchor);
-      if (anchor !== null && typeof anchor.part === 'string') ids.add(anchor.part);
-    }
+    // From the pin layer, not `page.comments`: a new comment is read by the pins without the page being read again.
+    for (const id of pins.partIds()) ids.add(id);
     return ids;
   };
 
@@ -1600,7 +1600,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       return { sessionId: item.sessionId, projectDirectory: item.projectDirectory, pending: false, created: item.created, screensWritten: 0, screensTotal: 0, isCanvas: false };
     },
     onSource: (listener) => store.subscribe(listener),
-    away: () => present !== null || showingStory,
+    // The chosen view, not the one on screen: an empty page shows the dashboard until the parts arrive and Story covers it.
+    away: () => present !== null || viewName === 'story',
     showDashboard: () => setView('dashboard'),
     openChat: () => void continueChat(),
     onMoved: () => pins.place(),

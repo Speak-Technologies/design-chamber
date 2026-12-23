@@ -5,6 +5,9 @@
 //            that waits can be pressed or reached with the keyboard; one query for the save; Pause and Play; the bar's words
 //   wait     a part waits for its numbers
 //   turn     a linked chat: Finished and Watch again, which leaves alone what the user is in
+//   pin      Watch again leaves a part with a comment just made on it
+//   fail     the numbers can't be read: the parts don't wait for them
+//   first    Story view chosen on a page that is still empty: nothing is played behind it
 //   still    a scrolled page is never moved: not by the bar, a save or the pointer
 //   leave    Skip, Story view and Present show everything
 //   sizes    four, two and one columns: the boxes are where the parts land; the rail light, a phone, reduced motion
@@ -125,6 +128,66 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await allShown(p);
     await sleep(300);
     check(await p.guest(`return !!doc.querySelector('${card('revenue')} .dc-data-scene')`), `${tag}: and shows them when it comes`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ pin
+  if (part('pin')) {
+    const tag = 'page-1400-light-watch-data-pin';
+    const p = await open('page', 1400, 900, 'light', tag, { link: true });
+    const id = 'revenue-by-region';
+    await activity(p, 'running');
+    await p.waitFor('return doc.querySelector(".dc-watch .dc-build")?.dataset.phase === "working"', 'the working line', 8000);
+    await add(p);
+    await started(p);
+    await allShown(p);
+    await activity(p, 'idle', 'completed');
+    await p.waitFor('return /^Finished/.test(doc.querySelector(".dc-watch .dc-build-text")?.textContent ?? "")', 'Finished', 20000);
+    await p.guest(`doc.querySelector('${card(id)} .dc-data-part-menu button').click(); return true`);
+    await sleep(300);
+    await p.guest('[...doc.querySelectorAll(".dc-popup button, .dc-popup [role=menuitem]")].find((x) => x.textContent.trim() === "Comment").click(); return true');
+    await p.waitFor('return !!doc.querySelector(".dc-data-pin-card textarea")', 'the comment box');
+    await p.guest('const t = doc.querySelector(".dc-data-pin-card textarea"); t.focus(); t.value = "Too tall"; t.dispatchEvent(new Event("input", { bubbles: true })); return true');
+    await p.guest('[...doc.querySelectorAll(".dc-data-pin-card button")].find((x) => /^(Comment|Add|Save)/.test(x.textContent.trim())).click(); return true');
+    await p.waitFor('return !!doc.querySelector(".dc-data-pin") && !doc.querySelector(".dc-data-pin-card")', 'the pin', 8000);
+    await p.guest('doc.activeElement?.blur(); doc.querySelector(".dc-watch [data-watch-control=again]").click(); return true');
+    await started(p);
+    const again = await held(p);
+    check(again.length >= 3 && !again.includes(id), `${tag}: Watch again leaves the commented part (${again.join(', ')})`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ fail
+  if (part('fail')) {
+    const tag = 'page-1400-light-watch-data-fail';
+    const p = await open('page', 1400, 900, 'light', tag);
+    await p.host(`${DATA}.failQueries(1); true`);
+    await add(p);
+    await started(p);
+    const from = Date.now();
+    await allShown(p);
+    // Waiting for numbers that never come costs 3 s a part.
+    check(Date.now() - from < 10000, `${tag}: a failed query is not waited for (${Date.now() - from} ms)`);
+    const states = await p.guest(`return ${JSON.stringify(NEW)}.map((id) => doc.querySelector('.dc-data-view [data-part="' + id + '"]')?.dataset.state)`);
+    check(states.every((state) => state === 'error'), `${tag}: each new part says it failed (${states.join(', ')})`);
+    await p.shot(`${tag}-01`);
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ first
+  if (part('first')) {
+    const tag = 'page-1400-dark-watch-data-first-story';
+    const p = await open('page', 1400, 900, 'dark', tag, { drop: [], storage: { [`data-view:page:${SLUG}`]: { view: 'story' } } });
+    const ids = await p.guest('return [...doc.querySelectorAll(".dc-data-view .dc-data-scroll [data-part]")].map((e) => e.dataset.part)');
+    for (const id of ids) await p.host(`${DATA}.dropPart(${JSON.stringify(SLUG)}, ${JSON.stringify(id)}); true`);
+    await p.waitFor('return !doc.querySelector(".dc-data-view .dc-data-scroll [data-part]")', 'an empty page', 8000);
+    await add(p, ids.length > 0 ? ids : NEW);
+    await p.waitFor('return doc.querySelector(".dc-data-view").dataset.view === "story"', 'the story', 8000);
+    await sleep(600);
+    check((await p.guest('return doc.querySelector(".dc-data-watch-box") === null && !doc.querySelector(".dc-data-view [data-watch=held]")')), `${tag}: nothing is held behind the story`);
+    const text = await barText(p);
+    check(!/add/i.test(text), `${tag}: the bar does not say it is adding parts ("${text}")`);
+    await p.shot(`${tag}-01`);
     await p.close();
   }
 

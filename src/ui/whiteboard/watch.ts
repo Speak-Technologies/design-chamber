@@ -50,6 +50,7 @@ export type BoardWatchDeps = {
   coveredBelow: () => number;
   presenting: () => boolean;
   openChat: () => void;
+  openVersions: () => void;
   /** Something began to wait, or nothing does any more: the notices that wait for it are painted again. */
   onBusy: () => void;
   /** Other things are held back than before: what draws items outside the board view follows. */
@@ -339,6 +340,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
       watcher.dismiss();
       focusView();
     },
+    onOpenVersions: deps.openVersions,
     focusView,
   });
   pointer = mountWatchPointer(layer, {

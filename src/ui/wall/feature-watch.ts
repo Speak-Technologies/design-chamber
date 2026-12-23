@@ -319,6 +319,9 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
     },
     onOpenChat: options.onOpenChat,
     onDismiss: options.onDismiss,
+    onOpenVersions: () => {
+      if (ctx.drawers.active() !== 'versions') ctx.drawers.toggle('versions');
+    },
     focusView,
   });
   const pointer = mountWatchPointer(layer, { boxOf, goTo, insets: () => covered, focusView });

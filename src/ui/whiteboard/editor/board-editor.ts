@@ -1594,6 +1594,7 @@ export const mountBoardEditor = (ctx: ItemContext, root: HTMLElement): BoardEdit
     coveredBelow: () => clearOfBars().bottom,
     presenting: () => presenting !== null,
     openChat: () => void continueChat(),
+    openVersions,
     onBusy: paintChrome,
     onHeld: () => {
       media.heldChanged();

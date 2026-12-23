@@ -61,13 +61,15 @@ export type PinLayer = {
   openList: () => void;
   /** Open and sent comments (the ones with pins). */
   count: () => number;
+  /** The parts with a pin, and the part the open card is about. */
+  partIds: () => readonly string[];
   dispose: () => void;
 };
 
 type Pinned = { comment: TypedComment; anchor: DataCommentAnchor; number: number };
 /** `corner`: the pin stands on its part, not on a number, so pins beside it go leftward, clear of the ⋯ button. */
 type Spot = { x: number; y: number; moved: boolean; value: string | null; corner: boolean };
-type Card = { handle: CardHandle; anchor: () => { x: number; y: number } | null; id: string | null; key: string };
+type Card = { handle: CardHandle; anchor: () => { x: number; y: number } | null; id: string | null; key: string; part: string };
 
 const PIN = 24;
 /** From the card's right edge to a pin that stands on the part. */
@@ -297,7 +299,7 @@ export const createPinLayer = (options: PinLayerOptions): PinLayer => {
       },
       onDismiss: () => closeCard(),
     });
-    show({ handle, id: null, key, anchor: () => spotOf(anchor) });
+    show({ handle, id: null, key, part: anchor.part, anchor: () => spotOf(anchor) });
   };
 
   const send = async (ids: string[]): Promise<void> => {
@@ -357,7 +359,7 @@ export const createPinLayer = (options: PinLayerOptions): PinLayer => {
       },
       onClose: () => closeCard(),
     });
-    show({ handle, id, key, anchor: () => spotOf(one.anchor) });
+    show({ handle, id, key, part: one.anchor.part, anchor: () => spotOf(one.anchor) });
   };
 
   // ---------------------------------------------------------------- the list
@@ -461,6 +463,7 @@ export const createPinLayer = (options: PinLayerOptions): PinLayer => {
     compose,
     openList,
     count: () => live().length,
+    partIds: () => [...live().map((one) => one.anchor.part), ...(card === null ? [] : [card.part])],
     dispose: () => {
       disposed = true;
       closeCard();
