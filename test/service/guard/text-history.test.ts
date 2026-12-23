@@ -109,7 +109,7 @@ for (const [name, kind] of [['screen', htmlKind], ['tokens.css', cssKind]] as co
 
 // ---- 1,000 random rewrites, byte for byte ----
 
-const letters = 'abcdefgh ijkl mnop <b>&amp;é漢\u{1f600}';
+const letters = 'abcdefgh ijkl mnop b>&amp;é漢\u{1f600}';
 const noise = (dice: (count: number) => number): string => Array.from({ length: 3 + dice(30) }, () => [...letters][dice([...letters].length)] ?? '').join('');
 
 test("1,000 random rewrites: what is put back stands where the user's value stood, and every other byte is the agent's", () => {
@@ -117,7 +117,7 @@ test("1,000 random rewrites: what is put back stands where the user's value stoo
   for (let seed = 1; seed <= 1000; seed += 1) {
     const random = randomOf(seed);
     const below = (count: number): number => Math.floor(random() * count);
-    const lines = Array.from({ length: 12 }, (_, n) => `  <p id="p${n}">${noise(below).replace(/<b>/g, '')}</p>`);
+    const lines = Array.from({ length: 12 }, (_, n) => `  <p id="p${n}">${noise(below)}</p>`);
     const wrap = (all: readonly string[]): string => `\ufeff<html>\r\n${all.join('\r\n')}\r\n</html>\r\n`;
     const base = wrap(lines);
     const at = below(lines.length);
@@ -136,7 +136,7 @@ test("1,000 random rewrites: what is put back stands where the user's value stoo
       else if (roll === 1) theirs.splice(k, 0, theirs[k] ?? '');
       else if (roll === 2) theirs.splice(k, 0, `  <p>${noise(below)}</p>`);
       else if (roll === 3) theirs.push(...theirs.splice(k, 1));
-      else theirs[k] = (theirs[k] ?? '').replace(/">.*</, () => `">${noise(below).replace(/<b>/g, '')}<`);
+      else theirs[k] = (theirs[k] ?? '').replace(/">.*</, () => `">${noise(below)}<`);
     }
     const agents = wrap(theirs);
     const result = htmlAdapter.apply(agents, held);
@@ -193,9 +193,13 @@ test('half a page is left alone, and a page whose words the agent moved is not',
 });
 
 test('two declarations of one rule, a new attribute, and one token of two themes', () => {
-  const css = '.card {\n  color: red;\n  margin: 0;\n}\n.note {\n  color: red;\n}\n';
+  const css = '.head {\n  color: red;\n}\n.card {\n  color: red;\n  margin: 0;\n}\n.note {\n  color: red;\n}\n';
   const rule = save([], css, 'margin: 0', 'margin: 8px', cssAdapter);
-  assert.equal(cssAdapter.apply(css.replace(/red;\n}\n$/, 'blue;\n}\n'), rule.held).text, rule.after.replace(/red;\n}\n$/, 'blue;\n}\n'));
+  const other = (text: string): string => text.replace(/red;\n}\n$/, 'blue;\n}\n');
+  assert.equal(cssAdapter.apply(other(css), rule.held).text, other(rule.after));
+  // Neither of the rules beside it is as it was: not sure enough.
+  const unsure = cssAdapter.apply(other(css).replace('red', 'green'), rule.held);
+  assert.deepEqual([unsure.text, unsure.lost.length], [null, 1]);
   const attribute = save([], HOME, '<h1>', '<h1 style="color: blue">');
   assert.equal(htmlAdapter.apply(HOME.replace('Plan Four', 'Agent'), attribute.held).text, attribute.after.replace('Plan Four', 'Agent'));
   const themes = ':root {\n  --accent: red;\n}\n.dark {\n  --accent: red;\n}\n';

@@ -2511,3 +2511,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** it needs the held table to outlive its removal, for a case with four steps in one turn
 **Fix prompt:**
 > In Design Chamber's `src/service/guard/board-adapter.ts`, when `fold` drops a table's want because the user removed the table or its page, keep the values the user had taken out of it on the `gone` want. When the table is added back in the same turn, pass them on, and in `meetTable` answer `lost` when the agent's reshaped table holds one of them. Prove it with a test in `board-adapter.test.ts`.
+
+### KI-592: An edit to a screen the user moved to the trash and brought back is no longer protected
+🟣 Minor · found 2026-12-23 (code review of the watch guard for screens) · `src/service/edits/pipeline.ts` (trash-screen and its Undo) · owner: backend-developer
+**What:** moving a screen to the trash ends the guard's hold on it, and Undo brings back the file but not the hold.
+**Who:** end user during a running turn · **Seen:** silent
+**Happens:** they change words on a screen, move it to the trash, undo that, and the agent then saves its older copy of the screen · edge case · **Effect:** the agent's copy stays and nothing is listed; the user's words are in Versions only if a version was taken in between
+**Why not fixed now:** the hold would have to be kept beside the trashed file for as long as its Undo lasts
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts`, when a held file goes to the trash, keep its held edits aside by the trash edit's id instead of dropping them, and hand them back when that edit is undone in the same turn (`src/service/edits/pipeline.ts`). Drop them when the turn ends. Prove it in `test/service/guard/guard-owned.test.ts`: change words, trash the screen, undo, save the old copy, and expect the user's words back in the file.

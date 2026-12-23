@@ -41,6 +41,7 @@ import { appendBoardEdits } from '../whiteboard/ledger.ts';
 import { boardAdapter, boardEditOf, type HeldEdit, type KeptDraft } from './board-adapter.ts';
 import { dataAdapter, dataLedgerEdits } from './data-adapter.ts';
 import { changedWords } from './owned.ts';
+import { savedAdapter, savedDatasetOf, savedLedgerEdits } from './saved-adapter.ts';
 import { cssAdapter, htmlAdapter, textFileName } from './text-adapter.ts';
 import { emptyState, HELD_FILE, heldBytes, isBlank, readHeld, slot, writeHeld, type AnyAdapter, type GuardState, type StoredEntry } from './held-file.ts';
 
@@ -147,7 +148,7 @@ export const parseKeptBody = (body: unknown): KeptBody => {
 
 export const createGuard = (deps: GuardDeps): Guard => {
   const { log, hub, selfWrites } = deps;
-  const adapters = deps.adapters ?? ([boardAdapter, htmlAdapter, cssAdapter, dataAdapter] as unknown as AnyAdapter[]); // Safe: an adapter only ever gets back the edits it made or judged.
+  const adapters = deps.adapters ?? ([boardAdapter, htmlAdapter, cssAdapter, dataAdapter, savedAdapter] as unknown as AnyAdapter[]); // Safe: an adapter only ever gets back the edits it made or judged.
   const now = deps.now ?? Date.now;
   const settleMs = deps.settleMs ?? GUARD_SETTLE_MS;
   const retryMs = deps.retryMs ?? RETRY_MS;
@@ -338,7 +339,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
   };
   const payQuietly = (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter): Promise<void> =>
     payOwed(item, state, name, adapter).catch((error: unknown) => log.warn('guard.version-not-kept', { slug: item.slug, code: codeOf(error) }));
-  const isUnmet = (merged: ReturnType<AnyAdapter['apply']>): boolean => merged.text !== null || merged.lost.length > 0;
+  const isUnmet = (merged: ReturnType<AnyAdapter['apply']>): boolean => merged.text !== null || merged.lost.length > 0 || merged.unsure === true;
 
   /** The first look at a file whose user's saves go to Versions first. Answers the merge it made, to not make it twice. */
   const payFirst = async (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter): Promise<{ was: string | null; merged: ReturnType<AnyAdapter['apply']> } | null> => {
@@ -977,6 +978,8 @@ export const ensureGuard = (ctx: ServiceContext, extra: Partial<GuardDeps> = {})
     ledger: async (item, file, before, after, at) => {
       const stamp = { at: new Date(at).toISOString(), editId: mintEditId() };
       if (file === DATA_JSON_FILE) return recordDataEdits(ctx, item.slug, item.dir, dataLedgerEdits(before, after), stamp.at);
+      const dataset = savedDatasetOf(file);
+      if (dataset !== null) return recordDataEdits(ctx, item.slug, item.dir, savedLedgerEdits(dataset, before, after), stamp.at);
       if (textFileName(file) !== null) {
         const [was_, now_] = changedWords(before, after);
         await ensureEditService(ctx).editsFile.update(item.slug, item.dir, (kept) => appendEdit(kept, { ...stamp, label: '', body: { kind: 'text', file, screen: null, before: was_, after: now_ }, steps: [] }, at));

@@ -30,7 +30,7 @@ const COUNT_MAX = 1_000_000;
 
 /** An adapter whose edits are only ever handed back to it. */
 export type AnyAdapter = Omit<GuardAdapter<HeldEdit>, 'apply'> & {
-  apply: (theirs: string, held: readonly HeldEdit[]) => GuardApply & Partial<Pick<ReturnType<OwnedAdapter<HeldEdit>['apply']>, 'met' | 'held' | 'unread'>>;
+  apply: (theirs: string, held: readonly HeldEdit[]) => GuardApply & Partial<Pick<ReturnType<OwnedAdapter<HeldEdit>['apply']>, 'met' | 'held' | 'unread' | 'unsure'>>;
 } & Partial<Pick<OwnedAdapter<HeldEdit>, 'owed' | 'paid'>>;
 
 /** One line of the list, with what "Use the agent's" needs. */

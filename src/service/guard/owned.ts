@@ -14,8 +14,11 @@ import type { GuardAdapter, GuardApply, HeldEdit } from './board-adapter.ts';
 export type OwnedFile = { sha: string; text: string };
 export type Owned = HeldEdit & { files?: OwnedFile[] };
 
-/** `held`: the edits with what this copy of the file taught about where their values stand. `met`: keys that are in it. */
-export type OwnedApply = GuardApply & { met: string[]; held: HeldEdit[]; unread?: true };
+/**
+ * `held`: the edits with what this copy of the file taught about where their values stand. `met`: keys that are in it.
+ * `unsure`: one of them stands somewhere else than it did, so Versions gets the user's file too.
+ */
+export type OwnedApply = GuardApply & { met: string[]; held: HeldEdit[]; unread?: true; unsure?: true };
 
 export type OwnedAdapter<Edit extends Owned> = Omit<GuardAdapter<Edit>, 'apply'> & {
   apply: (theirs: string, held: readonly Edit[]) => OwnedApply;

@@ -14,14 +14,14 @@ import { ENTRY_FILE } from '../../shared/design-json.ts';
 import { EDIT_ID_PATTERN, SCREEN_ID_PATTERN, SOURCE_TEXT_MAX } from '../../shared/limits.ts';
 import { decodeTextHead } from '../../shared/source-edit.ts';
 import type { JsonValue, KeptEntry } from '../../shared/types.ts';
-import { placeOf, sidesOf, type Place, type Sides } from '../../shared/watch/place-splice.ts';
+import { marksOf, nearOf, placeOf, standsAfter, stillTrue, twinRules, type Found, type Holding, type Mark, type Place } from '../../shared/watch/place-splice.ts';
 import type { KeptDraft } from './board-adapter.ts';
 import { addFile, asJson, filesBlob, isObj, owed, ownedSha, readFiles, withFiles, type Owned, type OwnedAdapter, type OwnedApply } from './owned.ts';
 
 const TOKENS_FILE = 'tokens.css';
-/** Texts of a value, and pairs of sides, that are kept: the first and the newest ones. The agent may have read any. */
+/** Texts of a value, and marks of its place, that are kept: the first and the newest ones. The agent may have read any. */
 const PAST_MAX = 8;
-const SIDES_MAX = 6;
+const MARKS_MAX = 6;
 /** A value is widened to this many characters at most; past it the changed part alone is the value. */
 const VALUE_MAX = 4_000;
 /** The user's own words are looked for elsewhere in the file only when they are long enough to be theirs. */
@@ -30,7 +30,10 @@ const WORDS_MIN = 8;
 export type TextWant = {
   past: string[];
   mine: string;
-  sides: Sides[];
+  /** What its place is found by, in the copies of the file it was seen in (place-splice.ts). */
+  marks: Mark[];
+  /** What it is written after: `>`, `href="`, `color:`. */
+  near: string;
   stop: string;
   /** `mine` was in the user's file once, and not before the edit: found anywhere, it is the user's. */
   only: boolean;
@@ -42,7 +45,8 @@ export type TextWant = {
 };
 /** One write: `runs` are the changed stretches in `after`, ascending, and the text each replaced. */
 export type TextStep = { after: string; runs: readonly { start: number; end: number; was: string }[] };
-export type TextEdit = Owned & { want: TextWant | null; save?: { steps: readonly TextStep[]; where: string } };
+/** `twins`, on the first edit: the selectors a copy of the file had more than once. */
+export type TextEdit = Owned & { twins?: string[]; want: TextWant | null; save?: { steps: readonly TextStep[]; where: string } };
 
 const screenOf = (rel: string): boolean => {
   const id = /^screens\/([^/]+)\.html$/.exec(rel)?.[1];
@@ -141,20 +145,28 @@ const changesOf = (before: string, step: TextStep, css: boolean): Change[] => {
 
 const uniqueLast = <T>(list: readonly T[], same: (a: T, b: T) => boolean): T[] => list.filter((one, n) => !list.slice(n + 1).some((later) => same(one, later)));
 const firstAndNewest = <T>(list: readonly T[], max: number): T[] => (list.length <= max ? [...list] : [...list.slice(0, 1), ...list.slice(1 - max)]);
-const known = (want: Pick<TextWant, 'past' | 'mine' | 'stop'>): { stop: string; known: string[] } => ({ stop: want.stop, known: [...new Set([...want.past, want.mine])] });
+const knownOf = (want: Pick<TextWant, 'past' | 'mine'>): string[] => [...want.past.filter((text) => text !== want.mine), want.mine];
 const countOf = (text: string, part: string): number => {
   let count = 0;
   for (let at = text.indexOf(part); at !== -1 && count < 2; at = text.indexOf(part, at + 1)) count += 1;
   return count;
 };
 
-const locate = (text: string, sha: string, want: TextWant): Place | null => (want.pos !== null && want.pos.sha === sha ? { ...want.pos, size: Infinity } : placeOf(text, want.sides, known(want)));
+const locate = (text: string, sha: string, want: TextWant, css: boolean): Found | 'two' | null => (want.pos !== null && want.pos.sha === sha ? { start: want.pos.start, end: want.pos.end, sure: true } : placeOf(text, css, want.marks, knownOf(want)));
 
-/** The want with where it stands in one more copy of the file. */
-const seenAt = (want: TextWant, text: string, sha: string, start: number, end: number): TextWant => {
-  const sides = sidesOf(text, start, end, known(want));
-  const all = sides === null ? want.sides : uniqueLast([...want.sides, sides], (a, b) => a.l === b.l && a.r === b.r);
-  return { ...want, only: want.only && countOf(text, want.mine) < 2, sides: firstAndNewest(all, SIDES_MAX), pos: { sha, start, end } };
+type Seen = { edit: TextEdit; want: TextWant; at: Place };
+/** The edits with what one more copy of the file tells about where each stands; all of them at once, as one block can hold several. */
+const learn = (text: string, sha: string, css: boolean, seen: readonly Seen[], twins: ReadonlySet<string>): Map<string, TextEdit> => {
+  const all = seen.map(({ want, at }): Holding => ({ start: at.start, end: at.end, known: knownOf(want) }));
+  return new Map(
+    seen.map(({ edit, want, at }, n) => {
+      const own = all[n];
+      const others = all.filter((one) => one !== own);
+      const fresh = own === undefined ? [] : [...stillTrue(text, css, want.marks, own, others), ...marksOf(text, css, own, others, twins)];
+      const marks = firstAndNewest(uniqueLast(fresh, (a, b) => JSON.stringify(a) === JSON.stringify(b)), MARKS_MAX);
+      return [edit.id, { ...edit, want: { ...want, marks, only: want.only && countOf(text, want.mine) < 2, near: nearOf(text, at.start), pos: { sha, start: at.start, end: at.end } } }];
+    }),
+  );
 };
 
 /** Several changes inside one value held whole are one change of it. */
@@ -174,19 +186,19 @@ const wordsOf = (mine: string, past: readonly string[]): string => {
   return plain(mine) || mine.trim() || plain(past.at(-1) ?? '');
 };
 
-const foldStep = (held: readonly TextEdit[], step: TextStep, next: TextEdit, where: string, n: number, css: boolean): TextEdit[] => {
+const foldStep = (held: readonly TextEdit[], step: TextStep, next: TextEdit, where: string, n: number, css: boolean, twins: ReadonlySet<string>): TextEdit[] => {
   const before = beforeOf(step);
   const { after } = step;
   const [wasSha, sha] = [ownedSha(before), ownedSha(after)];
   // An earlier value that isn't in this copy any more (the agent saved over it) is not joined with what the user writes
   // there now: it keeps its own line.
   const placed = held.map((edit) => {
-    const at = edit.want === null ? null : locate(before, wasSha, edit.want);
-    return { edit, at: at !== null && before.slice(at.start, at.end) === edit.want?.mine ? at : null };
+    const at = edit.want === null ? null : locate(before, wasSha, edit.want, css);
+    return { edit, at: at !== null && at !== 'two' && at.sure && before.slice(at.start, at.end) === edit.want?.mine ? at : null };
   });
   const changes = joinUnder(changesOf(before, step, css), placed.flatMap(({ at }) => (at === null ? [] : [at])));
   const taken = new Set<TextEdit>();
-  const fresh = changes.map((change, k): TextEdit => {
+  const fresh = changes.map((change, k): Seen => {
     const over = placed.filter(({ edit, at }) => at !== null && !taken.has(edit) && at.start <= change.before.end && at.end >= change.before.start);
     let { start, end } = change.before;
     let { start: to, end: toEnd } = change.after;
@@ -204,35 +216,52 @@ const foldStep = (held: readonly TextEdit[], step: TextStep, next: TextEdit, whe
     const undone = over.reduceRight((text, { edit, at }) => (at === null || edit.want === null ? text : text.slice(0, at.start - start) + (edit.want.past[0] ?? '') + text.slice(at.end - start)), before.slice(start, end));
     const past = uniqueLast([...texts((want) => want.past), undone, ...texts((want) => [want.mine]), before.slice(start, end)], (a, b) => a === b).filter((text) => text !== mine);
     const bare = { past: firstAndNewest(past, PAST_MAX), mine, stop: change.stop };
-    const sides = [sidesOf(before, start, end, known(bare)), ...over.flatMap(({ edit }) => (over.length === 1 ? (edit.want?.sides ?? []) : []))].flatMap((side) => (side === null ? [] : [side]));
+    // As it stood before, with the values the user holds there as they were.
+    const holdings = placed.flatMap(({ edit, at }): Holding[] => (at === null || edit.want === null || over.some((other) => other.edit === edit) ? [] : [{ start: at.start, end: at.end, known: knownOf(edit.want) }]));
+    const marks = [...over.flatMap(({ edit }) => (over.length === 1 ? (edit.want?.marks ?? []) : [])), ...marksOf(before, css, { start, end, known: knownOf(bare) }, holdings, twins)];
     const what: KeptEntry['what'] = { kind: css ? (next.save?.where === TOKENS_FILE ? 'token' : 'style') : change.stop.includes(';') ? 'style' : 'text', where, words: wordsOf(mine, past) };
-    const want: TextWant = { ...bare, sides, only: mine.trim().length >= WORDS_MIN && countOf(after, mine) === 1 && !before.includes(mine), closed: isClosed(after, css), what, pos: null };
-    return { id: one?.edit.id ?? `e_${createHash('sha256').update(`${next.id} ${n} ${k}`).digest('hex').slice(0, 20)}`, at: next.at, want: seenAt(want, after, sha, to, toEnd) };
+    const want: TextWant = { ...bare, marks, near: '', only: mine.trim().length >= WORDS_MIN && countOf(after, mine) === 1 && !before.includes(mine), closed: isClosed(after, css), what, pos: null };
+    const id = one?.edit.id ?? `e_${createHash('sha256').update(`${next.id} ${n} ${k}`).digest('hex').slice(0, 20)}`;
+    return { edit: { id, at: next.at, want }, want, at: { start: to, end: toEnd } };
   });
   // What stands elsewhere moved with the write.
-  const rest = placed.flatMap(({ edit, at }) => {
-    if (taken.has(edit)) return [];
-    if (at === null || edit.want === null) return [edit];
+  const moved = placed.flatMap(({ edit, at }): Seen[] => {
+    if (taken.has(edit) || at === null || edit.want === null) return [];
     const shift = changes.reduce((sum, change) => (change.before.end <= at.start ? sum + (change.after.end - change.after.start) - (change.before.end - change.before.start) : sum), 0);
-    return [{ ...edit, want: seenAt(edit.want, after, sha, at.start + shift, at.end + shift) }];
+    return [{ edit, want: edit.want, at: { start: at.start + shift, end: at.end + shift } }];
   });
-  return [...rest, ...fresh];
+  const learnt = learn(after, sha, css, [...moved, ...fresh], twins);
+  // An earlier value that isn't found here may have stood where the user has just written: it is never put back again, or it
+  // would take the place of their last word. It still gets its line.
+  const near = new Set(fresh.map(({ at }) => nearOf(after, at.start)));
+  const rest = held.filter((edit) => !taken.has(edit)).map((edit) => (edit.want === null || learnt.has(edit.id) || !near.has(edit.want.near) ? edit : { ...edit, want: { ...edit.want, marks: [], pos: null } }));
+  // Nor do the texts it had then count as known, so the same words somewhere else say nothing about this one.
+  const maybe = new Set(rest.flatMap(({ id, want }) => (want === null || learnt.has(id) ? [] : [want.near])));
+  return [...rest, ...fresh.map(({ edit }) => edit)].map((edit) => {
+    const one = learnt.get(edit.id) ?? edit;
+    return one.want !== null && edit.at === next.at && !rest.includes(edit) && maybe.has(one.want.near) ? { ...one, want: { ...one.want, only: false } } : one;
+  });
 };
+
+const twinsIn = (held: readonly TextEdit[], text: string, css: boolean): Set<string> => new Set([...held.flatMap((edit) => edit.twins ?? []), ...twinRules(text, css)].slice(-200));
+const withTwins = (held: readonly TextEdit[], twins: ReadonlySet<string>): TextEdit[] =>
+  held.map(({ twins: _old, ...edit }, n) => (n === 0 && twins.size > 0 ? { ...edit, twins: [...twins] } : edit));
 
 const fold = (held: readonly TextEdit[], next: TextEdit, css: boolean): TextEdit[] => {
   const { save } = next;
   const [first, last] = [save?.steps[0], save?.steps.at(-1)];
   if (save === undefined || first === undefined || last === undefined) return [...held];
   const files = addFile(owed(held), ownedSha(beforeOf(first)), { sha: ownedSha(last.after), text: last.after });
-  const edits = save.steps.reduce<TextEdit[]>((all, step, n) => foldStep(all, step, next, save.where, n, css), withFiles(held, []));
-  return withFiles(edits, files);
+  const twins = twinsIn(held, beforeOf(first), css);
+  const edits = save.steps.reduce<TextEdit[]>((all, step, n) => foldStep(all, step, next, save.where, n, css, twins), withFiles(held, []));
+  return withTwins(withFiles(edits, files), twins);
 };
 
 // ---- the values put into the agent's file ----
 
 const draftOf = (edit: TextEdit, undo: JsonValue | null): KeptDraft => ({ key: `text:${edit.id}`, what: edit.want?.what ?? { kind: 'text', where: '', words: '' }, undo });
 
-const undoOf = ({ past, mine, stop, sides }: TextWant, theirs: string): JsonValue => asJson({ past, mine, stop, sides: sides.slice(-1), theirs });
+const undoOf = ({ past, mine, stop, near, marks }: TextWant, theirs: string): JsonValue => asJson({ past, mine, stop, near, marks: marks.slice(-2), theirs });
 
 /** A file someone is still writing: it lost its end, or its braces don't close as they did in the user's copy. */
 const isWhole = (theirs: string, held: readonly TextEdit[], css: boolean): boolean =>
@@ -242,16 +271,24 @@ const apply = (theirs: string, held: readonly TextEdit[], css: boolean): OwnedAp
   const sha = ownedSha(theirs);
   const met = new Map<string, Place | null>();
   const lost = new Set<string>();
+  const doubted = new Set<string>();
+  let squeezed: string | null = null;
   let puts: { edit: TextEdit; want: TextWant; at: Place }[] = [];
   for (const edit of held) {
     const { want } = edit;
     if (want === null) continue;
-    const at = locate(theirs, sha, want);
+    const found = locate(theirs, sha, want, css);
+    // More than one place it could be: no later copy makes that sure again.
+    if (found === 'two') doubted.add(edit.id);
+    const at = found === 'two' ? null : found;
     const run = at === null ? null : theirs.slice(at.start, at.end);
-    if (at !== null && run === want.mine) met.set(edit.id, at);
-    // The agent read it and moved it, or changed what is around it.
-    else if (want.only && theirs.includes(want.mine)) met.set(edit.id, null);
+    const reverted = (): boolean => want.near === '' || want.past.some((text) => standsAfter((squeezed ??= theirs.replace(/\s+/g, '')), want.near, text));
+    // Told by nothing but the user's own words: it is there, but which one it is isn't known.
+    if (at !== null && run === want.mine && (at.sure || !reverted())) met.set(edit.id, at.sure ? at : null);
     else if (at !== null && run !== null && want.past.includes(run)) puts.push({ edit, want, at });
+    // The agent read it and moved it, or changed what is around it. Only when none of the older texts stands anywhere it
+    // could have been set back to, and still with a copy in Versions: the same words can be the agent's own.
+    else if (at === null && want.only && theirs.includes(want.mine) && !reverted() && standsAfter((squeezed ??= theirs.replace(/\s+/g, '')), want.near, want.mine)) met.set(edit.id, null);
     else lost.add(edit.id);
   }
   puts.sort((a, b) => a.at.start - b.at.start || a.at.end - b.at.end);
@@ -286,18 +323,19 @@ const apply = (theirs: string, held: readonly TextEdit[], css: boolean): OwnedAp
     const shift = write ? puts.reduce((sum, put) => (put.at.end <= at.start ? sum + put.want.mine.length - (put.at.end - put.at.start) : sum), 0) : 0;
     return { start: at.start + shift, end: at.end + shift };
   };
-  const learnt = held.map((edit): TextEdit => {
+  const twins = twinsIn(held, theirs, css);
+  const byId = learn(now.text, now.sha, css, held.flatMap((edit): Seen[] => {
     const place = met.get(edit.id);
     const range = write && landed.has(edit.id) ? landed.get(edit.id) : place == null ? undefined : shifted(place);
-    return range === undefined || edit.want === null ? edit : { ...edit, want: seenAt(edit.want, now.text, now.sha, range.start, range.end) };
-  });
-  const byId = new Map(learnt.map((edit) => [edit.id, edit]));
+    return range === undefined || edit.want === null ? [] : [{ edit, want: edit.want, at: range }];
+  }), twins);
   return {
     text: write ? text : null,
     kept: write ? puts.map(({ edit, want, at }) => draftOf(edit, undoOf(byId.get(edit.id)?.want ?? want, theirs.slice(at.start, at.end)))) : [],
     lost: held.filter((edit) => lost.has(edit.id) || (!write && puts.some((put) => put.edit.id === edit.id))).map((edit) => draftOf(edit, null)),
     met: [...met.keys(), ...(write ? puts.map(({ edit }) => edit.id) : [])].map((id) => `text:${id}`),
-    held: learnt,
+    held: withTwins(held.map((edit) => byId.get(edit.id) ?? (doubted.has(edit.id) && edit.want !== null ? { ...edit, want: { ...edit.want, marks: [], pos: null } } : edit)), twins),
+    ...([...met.values()].includes(null) ? { unsure: true as const } : {}),
     ...(whole ? {} : { unread: true as const }),
   };
 };
@@ -305,21 +343,33 @@ const apply = (theirs: string, held: readonly TextEdit[], css: boolean): OwnedAp
 // ---- read back: anything in the folder can have written it ----
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length <= SOURCE_TEXT_MAX;
-const readSides = (value: unknown): Sides[] | null => {
-  if (!Array.isArray(value) || value.length > SIDES_MAX) return null;
-  const all = value.flatMap((one) => (isObj(one) && isText(one.l) && isText(one.r) && (one.min === null || (typeof one.min === 'number' && one.min >= 16)) && (one.name === undefined || (typeof one.name === 'string' && /^--[\w-]{1,200}$/.test(one.name))) ? [{ l: one.l, r: one.r, min: one.min ?? Infinity, ...(one.name === undefined ? {} : { name: one.name }) }] : []));
+const isShort = (value: unknown): value is string => typeof value === 'string' && value.length <= 10_000;
+const isShortList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 200 && value.every(isShort);
+const readParts = (value: unknown, own = 1): (string | null | string[])[] | null =>
+  Array.isArray(value) && value.length <= 200 && value.filter((one) => one === null).length === own && value.every((one) => one === null || isShort(one) || isShortList(one)) ? (value as (string | null | string[])[]) : null; // Safe: just checked.
+const readMark = (value: unknown): Mark | null => {
+  if (!isObj(value)) return null;
+  const parts = readParts(value.parts);
+  if (value.by === 'block') return isShort(value.in) && isShortList(value.signs) && isShortList(value.olds) && parts !== null ? { by: 'block', in: value.in, parts, signs: value.signs, olds: value.olds, alone: value.alone === true, prev: readParts(value.prev, 0), next: readParts(value.next, 0), ...(Array.isArray(value.beside) && value.beside.length === 2 ? { beside: value.beside.map((one) => readParts(one, 0)) } : {}) } : null;
+  if (value.by === 'texts') return isShort(value.tag) && isShortList(value.texts) && parts !== null ? { by: 'texts', tag: value.tag, texts: value.texts, parts } : null;
+  if (value.by !== 'name' || !isShort(value.in) || !isShort(value.selector) || !isShort(value.prop) || !isShortList(value.others)) return null;
+  return { by: 'name', in: value.in, selector: value.selector, prop: value.prop, others: value.others };
+};
+const readMarks = (value: unknown): Mark[] | null => {
+  if (!Array.isArray(value) || value.length > 2 * MARKS_MAX) return null;
+  const all = value.flatMap((one) => readMark(one) ?? []);
   return all.length === value.length ? all : null;
 };
 const KINDS: ReadonlySet<string> = new Set(['text', 'style', 'token']);
 const readWant = (value: unknown): TextWant | null => {
   if (!isObj(value) || !isObj(value.what)) return null;
-  const { past, mine, stop, only, closed } = value;
+  const { past, mine, stop, near, only, closed } = value;
   const { kind, where, words } = value.what;
-  const sides = readSides(value.sides);
-  if (!Array.isArray(past) || past.length > PAST_MAX || !past.every(isText) || !isText(mine) || typeof stop !== 'string' || stop.length > 8 || typeof only !== 'boolean' || typeof closed !== 'boolean' || sides === null) return null;
+  const marks = readMarks(value.marks);
+  if (!Array.isArray(past) || past.length > PAST_MAX || !past.every(isText) || !isText(mine) || typeof stop !== 'string' || stop.length > 8 || typeof only !== 'boolean' || typeof closed !== 'boolean' || !isShort(near) || marks === null) return null;
   if (typeof kind !== 'string' || !KINDS.has(kind) || !isText(where) || !isText(words)) return null;
-  // `pos` is not believed: the sides find the place again.
-  return { past, mine, stop, only, closed, sides, pos: null, what: { kind: kind as KeptEntry['what']['kind'], where, words } }; // Safe: `kind` is one of the set.
+  // `pos` is not believed: the marks find the place again.
+  return { past, mine, stop, near, only, closed, marks, pos: null, what: { kind: kind as KeptEntry['what']['kind'], where, words } }; // Safe: `kind` is one of the set.
 };
 
 /** SOURCE_TEXT_MAX counts characters; one takes at most three bytes. */
@@ -333,23 +383,23 @@ const adapterFor = (css: boolean): OwnedAdapter<TextEdit> => ({
   maxBytes: MAX_BYTES,
   empty: () => null,
   fold: (held, next) => fold(held, next, css),
-  drop: (held, count) => withFiles(held.slice(count), owed(held)),
+  drop: (held, count) => withTwins(withFiles(held.slice(count), owed(held)), twinsIn(held, '', css)),
   apply: (theirs, held) => apply(theirs, held, css),
   useAgents: (now, undo) => {
     if (!isObj(undo) || !isText(undo.theirs)) return null;
     const want = readWant({ ...undo, only: false, closed: false, what: { kind: 'text', where: '', words: '' } });
-    const at = want === null ? null : placeOf(now, want.sides, known(want));
-    return want === null || at === null || now.slice(at.start, at.end) !== want.mine ? null : now.slice(0, at.start) + undo.theirs + now.slice(at.end);
+    const at = want === null ? null : placeOf(now, css, want.marks, knownOf(want));
+    return want === null || at === null || at === 'two' || !at.sure || now.slice(at.start, at.end) !== want.mine ? null : now.slice(0, at.start) + undo.theirs + now.slice(at.end);
   },
-  release: (held, key) => withFiles(held.filter((edit) => `text:${edit.id}` !== key), owed(held)),
+  release: (held, key) => withTwins(withFiles(held.filter((edit) => `text:${edit.id}` !== key), owed(held)), twinsIn(held, '', css)),
   lose: (held) => held.map((edit) => draftOf(edit, null)),
   gone: () => [],
-  toJson: (edit) => ({ json: asJson({ id: edit.id, at: edit.at, want: edit.want === null ? null : { ...edit.want, pos: undefined } }), blob: filesBlob(edit, MAX_BYTES) }),
+  toJson: (edit) => ({ json: asJson({ id: edit.id, at: edit.at, ...(edit.twins === undefined ? {} : { twins: edit.twins }), want: edit.want === null ? null : { ...edit.want, pos: undefined } }), blob: filesBlob(edit, MAX_BYTES) }),
   fromJson: (json, blob) => {
     const files = readFiles(blob);
     if (!isObj(json) || files === null || typeof json.id !== 'string' || !EDIT_ID_PATTERN.test(json.id) || typeof json.at !== 'number') return null;
     const want = readWant(json.want);
-    return want === null ? null : { id: json.id, at: json.at, want, ...(files.length > 0 ? { files } : {}) };
+    return want === null ? null : { id: json.id, at: json.at, want, ...(isShortList(json.twins) ? { twins: json.twins } : {}), ...(files.length > 0 ? { files } : {}) };
   },
   owed,
   paid: (held) => withFiles(held, []),

@@ -27,6 +27,7 @@ import type { Logger, ServiceContext } from '../context.ts';
 import { clearLedger, EDITS_FILE_SEGMENTS, serializeEditsFile, type LedgerFile } from '../edits/file.ts';
 import { createQueueFile, type QueueFileStore } from '../edits/queue-file.ts';
 import { dataEditOf } from '../guard/data-adapter.ts';
+import { savedEditOf } from '../guard/saved-adapter.ts';
 import { ApiError } from '../http.ts';
 import { DATA_JSON_FILE, readPage } from './page.ts';
 import { definitionBytes, forgetPage, PAGE_CHANGED, rawDefinitionOf, writeDefinition, type SourceDeps } from './sources.ts';
@@ -180,11 +181,14 @@ const planEdits = async (slug: string, dir: string, baseSha: string, ops: Return
   return { page, edits: applied.edits, bytes: applied.edits.length === 0 ? null : definitionBytes(applied.raw) };
 };
 
+/** A save, and the file's text before it ('' when there was none). */
+export type SavedNote = { base: string; before: string; bytes: Buffer };
 /** While the agent's turn runs, what the user just changed is kept (guard/guard.ts). Outside the versions chain. */
-const noteSaved = async (deps: SourceDeps, slug: string, saved: { base: string; before: string; bytes: Buffer } | null): Promise<void> => {
+export const noteSaved = async (deps: SourceDeps, slug: string, rel: string, saved: SavedNote | null): Promise<void> => {
   if (saved === null) return;
   const { base, before, bytes } = saved;
-  await deps.ctx.guard?.note(slug, DATA_JSON_FILE, () => dataEditOf(`e_${randomBytes(10).toString('hex')}`, Date.now(), before, bytes.toString('utf8')), { base, sha: createHash('sha256').update(bytes).digest('hex'), bytes });
+  const editOf = rel === DATA_JSON_FILE ? dataEditOf : savedEditOf;
+  await deps.ctx.guard?.note(slug, rel, () => editOf(`e_${randomBytes(10).toString('hex')}`, Date.now(), before, bytes.toString('utf8')), { base, sha: createHash('sha256').update(bytes).digest('hex'), bytes });
 };
 
 /** Route 20: hand edits to data.json, compare-and-swapped on `baseSha`. */
@@ -197,7 +201,7 @@ export const editData = async (deps: SourceDeps, slug: string, dir: string, body
   // the page changed since the caller read it, or when this build can't change it.
   const first = await planEdits(slug, dir, baseSha, ops);
   if (first.bytes === null) return;
-  let saved: { base: string; before: string; bytes: Buffer } | null = null;
+  let saved: SavedNote | null = null;
   await deps.versions.userEdit(slug, 'user-edit', {
     staleMessage: PAGE_CHANGED,
     precheck: () => planEdits(slug, dir, baseSha, ops),
@@ -213,5 +217,5 @@ export const editData = async (deps: SourceDeps, slug: string, dir: string, body
       return { response: null, written: [[DATA_JSON_FILE, bytes]] };
     },
   });
-  await noteSaved(deps, slug, saved);
+  await noteSaved(deps, slug, DATA_JSON_FILE, saved);
 };

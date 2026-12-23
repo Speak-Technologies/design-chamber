@@ -32,6 +32,11 @@ const HOME = '\ufeff<!doctype html>\r\n<html>\r\n<head><link rel="stylesheet" hr
 const TOKENS = ':root {\n  --radius: 4px;\n  --gap: 8px;\n}\n';
 const chart = (id: string, title: string) => ({ id, kind: 'bar', title, summary: 'What it shows', dataset: 'sales', x: { column: 'region' }, y: [{ measure: { expr: 'sum(amount)' } }] });
 const dataOf = (...parts: object[]): string => `${JSON.stringify({ schema: 'design-chamber/data@1', datasets: [{ id: 'sales', title: 'Sales', columns: [{ name: 'region', type: 'text' }, { name: 'amount', type: 'number' }], source: { kind: 'file', path: 'sources/sales.csv' } }], parts }, null, 2)}\n`;
+/** With a dataset whose rows the user types in, `saved/targets.json`. */
+const withTargets = (): string => {
+  const page = JSON.parse(DATA) as { datasets: object[] };
+  return `${JSON.stringify({ ...page, datasets: [...page.datasets, { id: 'targets', title: 'Targets', columns: [{ name: 'region', type: 'text' }, { name: 'goal', type: 'number' }], source: { kind: 'saved' } }] }, null, 2)}\n`;
+};
 const DATA = dataOf(chart('one', 'First'), chart('two', 'Second'));
 
 const scratch = async (t: TestContext): Promise<TmpRoot> => {
@@ -211,4 +216,40 @@ test('a title the agent saved over twice: the line has the last words the user t
   await rig.agent('numbers/data.json', dataOf(chart('one', 'Agent once more'), chart('two', 'Second')));
   assert.deepEqual(await lost(), ['lost Mine again']);
   assert.ok((await rig.versions('numbers', 'data.json')).some((one) => one.includes('Mine again')));
+});
+
+test("rows the user typed stay when the agent saves its older copy of them; the agent's own value stays, with the user's in Versions", { timeout: 40_000 }, async (t) => {
+  const tmp = await scratch(t);
+  await writeFile(tmp.at('designs/numbers/data.json'), withTargets());
+  const row = (id: string, region: string, goal: number) => ({ id, values: { region, goal }, updated: '2026-12-01T00:00:00.000Z' });
+  const file = (...rows: object[]): string => `${JSON.stringify({ schema: 'design-chamber/saved@1', dataset: 'targets', rows }, null, 2)}\n`;
+  const [north, south] = [row('s_aaaaaaaaaa', 'North', 1), row('s_bbbbbbbbbb', 'South', 2)];
+  await mkdir(tmp.at('designs/numbers/saved'));
+  await writeFile(tmp.at('designs/numbers/saved/targets.json'), file(north, south));
+  const rig = await start(t, tmp);
+  const rel = 'numbers/saved/targets.json';
+  const type = async (...ops: object[]): Promise<unknown> => rig.call('PATCH', '/data/numbers/saved/targets', { baseSha: sha256(await rig.text(rel)), ops });
+  const values = (text: string): unknown[] => (JSON.parse(text) as { rows: { values: { region: string; goal: number } }[] }).rows.map((one) => [one.values.region, one.values.goal]);
+  await rig.turn('turn-started');
+  await type({ op: 'set', row: north.id, column: 'goal', value: 10 }, { op: 'add', values: { region: 'East', goal: 3 } });
+  assert.deepEqual(values(await rig.agent(rel, file(north, { ...south, values: { region: 'South', goal: 20 } }))), [['North', 10], ['South', 20], ['East', 3]]);
+  const { entries } = await rig.kept('numbers');
+  assert.deepEqual(entries.map((entry) => [entry.state, entry.what.words, entry.canUseAgents]).sort(), [['kept', 'East, 3', true], ['kept', 'North, 10', true]]);
+  await rig.call('POST', '/designs/numbers/kept', { id: entries.find((entry) => entry.what.words === 'East, 3')?.id, action: 'use-agents' });
+  assert.deepEqual(values(await rig.text(rel)), [['North', 10], ['South', 20]]);
+  assert.match(await rig.text('numbers/.chamber/edits.json'), /saved-rows/);
+
+  const theirs = file({ ...north, values: { region: 'North', goal: 99 } }, south);
+  assert.equal(await rig.agent(rel, theirs), theirs);
+  assert.ok((await rig.kept('numbers')).entries.some((entry) => entry.state === 'lost' && entry.what.words === 'North, 10'));
+  assert.ok((await rig.versions('numbers', 'saved/targets.json')).some((one) => values(one).some((pair) => String(pair) === 'North,10')));
+});
+
+test("the user's words, moved by the agent while the old ones stand in their place, go to Versions first", { timeout: 40_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  await rig.turn('turn-started');
+  await rig.words('home', 'h1', 'Fish & chips', 'Mine alone');
+  await rig.agent('shop/screens/home.html', HOME.replace('<p>Open on Friday</p>', '<p>Mine alone</p>'));
+  assert.ok((await rig.versions('shop', 'screens/home.html')).some((one) => one.includes('<h1>Mine alone</h1>')));
+  assert.equal((await rig.kept('shop')).entries.length, 1, 'and it is listed');
 });

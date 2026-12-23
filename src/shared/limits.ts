@@ -1242,10 +1242,6 @@ export const GUARD_SETTLE_MS = 1_500;
 export const GUARD_PUT_BACKS_MAX = 20;
 /** Tries at one put-back whose file changed right before the rename, one per flush. */
 export const GUARD_WRITE_TRIES_MAX = 3;
-/** Characters kept on each side of a held splice to find its place again, longest first. */
-export const GUARD_ANCHOR_CHARS: readonly number[] = Object.freeze([64, 32, 16]);
-/** What stands between the two sides may be twice our words plus this many characters; longer is `lost`. */
-export const GUARD_RUN_SLACK_CHARS = 80;
 /** Entries `GET /designs/:slug/kept` answers (the rest are counted), and the characters of each of an entry's words. */
 export const KEPT_LIST_MAX = 100;
 export const KEPT_WORDS_MAX = 80;
