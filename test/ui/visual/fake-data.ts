@@ -12,7 +12,7 @@
 //   quarterly-review   no sources yet           churn-analysis  sources but no parts
 //   marketing-spend    the first read fails (Try again reads it)
 //   launch-story       (`seedStory()`) the store-performance parts with a 4-step story, one step with a {{revenue}} number
-//                      in its words (the story and read-aloud scripts come from the query's `view` and `step`)
+//                      in its words and one with a filter of its own (region: EU) (the story and read-aloud scripts come from the query's `view` and `step`)
 // The scenario also opens the page with `?ship=data` (fake-main.ts), since the real registry keeps the type hidden.
 //
 // Adding data (WP-D1e E2): the staged upload (`POST /uploads` with `purpose: 'data-file'`, its chunks and its delete),
@@ -335,7 +335,7 @@ const storyDefinition = (): DataJson => ({
   story: [
     { id: 'where-we-are', title: 'Where we are', text: 'The quarter closed strong. Revenue is up on the 90 days before.', parts: ['revenue', 'orders-count'] },
     { id: 'what-drove-it', title: 'What drove it', text: 'Revenue reached {{revenue:money}} on {{orders-count}} orders, led by the web.', parts: ['orders-by-day'] },
-    { id: 'who-buys', title: 'Who buys', text: 'Most customers are on the Pro plan, and the EU brings in the most.', parts: ['plan-mix', 'revenue-by-region'] },
+    { id: 'who-buys', title: 'Who buys', text: 'Most customers are on the Pro plan, and the EU brings in the most.', parts: ['plan-mix', 'revenue-by-region'], filters: { region: 'EU' } },
     { id: 'what-next', title: 'What next', text: 'Signups doubled after the October launch. Keep the launch going.', parts: ['signups-weekly'] },
   ],
 }) as unknown as DataJson;

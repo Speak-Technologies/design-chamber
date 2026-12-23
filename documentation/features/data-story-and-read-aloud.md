@@ -44,9 +44,11 @@ once, and the chart colours that follow the theme. The screen itself, state by s
 - **The story is bounded.** The step on show is held inside the steps (nothing moves past the first or the last).
   Step text with `{{numbers}}` shows a skeleton line while the service answers, and "n/a" for a number it could not
   work out.
-- **No step filters.** A story step's own filters are not used and no chip is shown for them (owner decision, Phase 5).
-  Every step draws the page's numbers, in the app, in read aloud, in `dc check` and `dc look` and in exports. The
-  `filters` stay in `data.json` as written, and nothing warns about them.
+- **Step filters.** A step's own `filters` apply on that step only, on top of the ones the user set (the step wins for
+  a filter both name). The step says them as chips under its title, and its words, numbers and read aloud follow them.
+  A filter that asks the source is left out. On such a step a press on a bar traces the number instead of filtering,
+  since the step holds its filters as the agent set them. Present has no filter bar, so each slide lists every filter
+  it is drawn under. `dc check` and `dc look` still draw steps without them.
 - **Present is for looking.** Pressing a number or a part's ⋯ in Present opens nothing under the stage; Esc leaves.
 - **The choice of view is kept** per page and surface (host storage). A page with no story still opens its Story tab and
   says "No story yet. Ask the agent to write one." with an Ask the agent button.

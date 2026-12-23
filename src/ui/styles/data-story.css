@@ -94,7 +94,7 @@
   text-wrap: balance;
 }
 /* The filters a step is drawn under, said quietly under its title. */
-.dc-story-chips {
+.dc-data-chips.dc-story-chips {
   padding: 0;
   border-bottom: 0;
 }
