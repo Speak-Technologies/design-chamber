@@ -141,6 +141,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await press(f, '[role=menuitem]', 'Duplicate…');
     await sleep(600);
     check(await f.guest('return /Duplicate data page/.test(doc.body.textContent) && /Keep approvals/.test(doc.body.textContent)'), `${tag}: Duplicate asks for a name and about approvals`);
+    await f.click('.oc-sdk-check-label', { text: 'Keep approvals' });
+    await checkSoon(() => f.guest('return doc.querySelector(".oc-sdk-check")?.getAttribute("aria-checked") === "true"'), `${tag}: clicking the words ticks Keep approvals`);
+    await f.click('.oc-sdk-check-label', { text: 'Keep approvals' });
+    await checkSoon(() => f.guest('return doc.querySelector(".oc-sdk-check")?.getAttribute("aria-checked") === "false"'), `${tag}: clicking the words again unticks it`);
     await f.shot(`${tag}-09-duplicate`);
     await call(f, 'holdDuplicate()');
     await press(f, '.dc-sheet-foot button', 'Duplicate');

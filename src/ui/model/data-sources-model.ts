@@ -422,14 +422,20 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
   }
   const ago = ageText(dataset.acceptedAt, nowMs);
   const used = dataset.usedBy.length;
+  const kindLabel = KIND_LABEL[dataset.kind] ?? 'Source';
+  const summary = shownWords(dataset.source.summary);
+  // An agent source's summary is its kind again: say it once, beside the age.
+  const facts = [summary === '' || summary === kindLabel ? null : summary, dataset.rows === null ? null : shapeText(dataset.rows, dataset.columns), dataset.rows === null ? null : sizeText(dataset.bytes)].filter((part): part is string => part !== null && part !== '').join(' · ');
+  const lastEntry = lastRunOf(page.runs, dataset.id)?.datasets.find((one) => one.id === dataset.id);
+  const stopped = CAN_RUN.has(status) && lastEntry?.state === 'cancelled';
   return {
     id: dataset.id,
     title: sourceTitleOf(dataset),
-    kind: KIND_LABEL[dataset.kind] ?? 'Source',
+    kind: kindLabel,
     age: ago === '' ? 'Not loaded yet' : `Refreshed ${ago}`,
-    facts: [shownWords(dataset.source.summary), dataset.rows === null ? null : shapeText(dataset.rows, dataset.columns), dataset.rows === null ? null : sizeText(dataset.bytes)].filter((part): part is string => part !== null && part !== '').join(' · '),
-    chip: status === 'query-changed' && dataset.kind === 'web' ? { ...STATUS_CHIP[status], label: 'Address changed' } : (STATUS_CHIP[status] ?? STATUS_CHIP['never-loaded']),
-    sentence: say(),
+    facts,
+    chip: stopped ? { label: 'Stopped', tone: 'muted' } : status === 'query-changed' && dataset.kind === 'web' ? { ...STATUS_CHIP[status], label: 'Address changed' } : (STATUS_CHIP[status] ?? STATUS_CHIP['never-loaded']),
+    sentence: stopped ? `Stopped.${showing}` : say(),
     extra: extraOf(),
     notes,
     problem: lost || input.runs && (status === 'failed' || status === 'unreadable' || status === 'held' || status === 'changed-outside'),

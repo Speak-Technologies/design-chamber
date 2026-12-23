@@ -4,6 +4,7 @@
 
 import { chartPalette, systemTokensOfCss, type ChartPalette, type PaletteHostTokens } from '../../shared/data/scene/palette.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
+import type { DatasetStatus } from '../../shared/api.ts';
 import type { TextNode } from '../../shared/data/types.ts';
 import type { PlannedPart, ViewPlan } from '../../shared/data/view-plan.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
@@ -90,11 +91,12 @@ export const viewStatus = (plan: ViewPlan): string => {
 /** A part's own As of, only when its data is from another time than the page's (the header says the page's). */
 export const partAsOf = (part: Pick<PlannedPart, 'asOf'>, header: ViewPlan['header']): string | null => (part.asOf !== null && part.asOf !== header.asOf ? part.asOf : null);
 
-export type PartAction = 'retry' | 'ask' | 'reset-filters' | 'show-rows';
+export type PartAction = 'retry' | 'ask' | 'review' | 'reset-filters' | 'show-rows';
 
 export const PART_ACTION_LABEL: Record<PartAction, string> = {
   retry: 'Try again',
   ask: 'Ask the agent',
+  review: 'Review',
   'reset-filters': 'Reset filters',
   'show-rows': 'Show rows',
 };
@@ -114,6 +116,10 @@ export const partStateAction = (part: Pick<PlannedPart, 'state'>): PartAction | 
       return null;
   }
 };
+
+/** A part whose source was never loaded offers the Sources sheet first, so a look costs no chat turn. */
+export const partActionFor = (part: Pick<PlannedPart, 'state'>, datasetStatus: DatasetStatus | null): PartAction | null =>
+  part.state === 'empty' && datasetStatus === 'never-loaded' ? 'review' : partStateAction(part);
 
 export type PartMenuId = 'trace' | 'formula' | 'show-rows' | 'copy-link';
 

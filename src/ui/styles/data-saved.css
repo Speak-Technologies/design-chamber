@@ -57,6 +57,8 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  /* A focused row (one just added) scrolls clear of the sticky column names. */
+  scroll-padding-top: calc(var(--dc-s5) + var(--dc-s1));
 }
 
 /* Which rows of a long table are on show, with the way to the rest; and why a row just added is there. */
