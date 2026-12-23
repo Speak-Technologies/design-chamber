@@ -40,6 +40,7 @@ Then, in any chat:
 - **Whiteboards.** Mind maps, flows and notes that you and the agent both edit.
 - **Data pages.** Numbers, charts and tables, where you can ask where each number came from.
 - **Comments.** Pin a note to any element and send them all to the chat.
+- **Watching the agent build.** On a canvas, whiteboard or data page, what the agent saves appears step by step.
 - **Edits by hand.** Change text in place or tune colours and spacing with sliders.
 - **Versions.** Compare an earlier version of a design with the current one and restore it.
 - **Checks.** Before it says it is done, the agent can check for broken layouts, low contrast and missing files.
@@ -57,7 +58,7 @@ It follows your OpenChamber theme and also works in the OpenChamber phone app.
 
 **Look at data.** Start with `/data`, or add a CSV, TSV, JSON or XLSX file. The agent lays out a dashboard you can filter, present or export.
 
-![A data page with made-up store figures: four headline numbers, a line chart, a bar chart and a donut](docs/img/data-page.png)
+![A data page with made-up sales figures: a total, three headline numbers and a bar chart by week and region](docs/img/data-page.png)
 
 **Connect live sources.** A data page can fetch from a web address, or ask your agent to run a query with the tools it already has, such as a database or an MCP server. Nothing runs until you have read the address or query and approved it.
 
@@ -82,7 +83,7 @@ Claude makes [artifacts](https://support.claude.com/en/articles/17153992-what-ar
 | Comments and direct editing | Yes | Yes |
 | Design systems | Yes | Yes |
 | Sharing | Export a file and send it | Better: links, invites, working together |
-| Version history | Compare and restore | Yes for dashboards. [Not yet for Claude Design](https://support.claude.com/en/articles/14604416) |
+| Version history | Compare and restore | Yes for dashboards. [Not yet for designs and mockups](https://support.claude.com/en/articles/14604416) |
 | Live data | Web addresses and queries through your agent | [Data warehouses and connected apps](https://support.claude.com/en/articles/17454700), paid plans |
 | Export | HTML, ZIP, PNG, PDF, PowerPoint | Those and more, plus sending to tools such as Canva |
 | Cost | Free and open source. You pay for your model | Included in Claude plans, with a free tier |
