@@ -321,26 +321,26 @@ export const createGuard = (deps: GuardDeps): Guard => {
       if (adapter === undefined) continue;
       const read = await readNow(item, name, adapter).catch(() => null);
       const merged = read === null ? null : adapter.apply(read.text, edits);
-      if (addEntries(state, name, [], merged === null ? adapter.lose(edits) : [...merged.kept, ...merged.lost])) changed = true;
+      if (addEntries(state, name, [], merged === null || merged.unread === true ? adapter.lose(edits) : [...merged.kept, ...merged.lost])) changed = true;
     }
     await save(item, state, from);
     if (changed) hub.emit({ slug: item.slug, kind: 'kept' });
   };
 
   /**
-   * The way back if a put-back is ever wrong: Versions holds the file as the user last saved it before the guard writes
-   * over what the agent made of it. Once per content, on the versions chain; a version that can't be taken fails the try.
+   * The way back if a put-back is ever wrong, or can't be made: Versions holds the file as the user last saved it before
+   * the guard writes over what the agent made of it, and when something of the user's has no place in it or it does not
+   * open. Once per content, on the versions chain; a version that can't be taken fails the try.
    * Answers the merge it made to know whether the guard will write, so that it isn't made twice.
    */
   const keepLastSave = async (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter): Promise<{ was: string | null; merged: ReturnType<AnyAdapter['apply']> } | null> => {
     const last = state.saves.get(name);
     if (last === undefined || state.inVersions.has(last.sha)) return null;
     const read = await readNow(item, name, adapter);
-    if (read === null) return null;
-    const made = { was: read.was, merged: adapter.apply(read.text, state.held.get(name) ?? []) };
-    if (made.merged.text === null) return made;
-    // On top of the user's own save the first put-back's version holds it already.
-    if (read.was !== last.sha || state.versioned) await deps.versions(item).snapshot(item.slug, 'user-edit', { instead: new Map([[name, last.bytes]]) });
+    const made = read === null ? null : { was: read.was, merged: adapter.apply(read.text, state.held.get(name) ?? []) };
+    // Everything of the user's is in the agent's file.
+    if (made !== null && made.merged.text === null && made.merged.lost.length === 0 && made.merged.unread !== true) return made;
+    await deps.versions(item).snapshot(item.slug, 'user-edit', { instead: new Map([[name, last.bytes]]) });
     state.inVersions.add(last.sha);
     state.saves.delete(name);
     return made;
@@ -349,8 +349,9 @@ export const createGuard = (deps: GuardDeps): Guard => {
   /**
    * The user's changes back into one file. 'changed': someone wrote in between, so nothing was written; their save comes
    * through the watcher and is the next try. Throws only what the disk or the versions refused.
+   * `last`: the turn is over, so what is held for a file that does not open is lost. Before that the agent may be half way.
    */
-  const putBack = async (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter, from: number, landed: (sha: string) => void): Promise<'nothing' | 'written' | 'changed'> => {
+  const putBack = async (item: GuardItem, state: GuardState, name: string, adapter: AnyAdapter, from: number, landed: (sha: string) => void, last: boolean): Promise<'nothing' | 'written' | 'changed'> => {
     let merged: ReturnType<AnyAdapter['apply']> = { text: null, kept: [], lost: [] };
     let sha = '';
     let was: string | null = null;
@@ -363,6 +364,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
         precheck: async () => {
           const held = state.held.get(name);
           const read = held === undefined || from !== generation || disposed ? null : await readNow(item, name, adapter);
+          if (held !== undefined && read === null && from === generation && !disposed) merged = { ...merged, unread: true };
           if (held === undefined || read === null) throw new Settled('nothing');
           merged = made !== null && made.was === read.was ? made.merged : adapter.apply(read.text, held);
           was = read.was;
@@ -398,7 +400,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
         log.info('guard.stopped', { slug: item.slug, putBacks: state.putBacks });
       }
     }
-    if (addEntries(state, name, merged.kept, merged.lost)) told = true;
+    if (addEntries(state, name, merged.kept, merged.unread === true && last ? adapter.lose(state.held.get(name) ?? []) : merged.lost)) told = true;
     if (told || outcome === 'written') await save(item, state, from);
     if (told) hub.emit({ slug: item.slug, kind: 'kept' });
     return outcome;
@@ -411,7 +413,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
     const key = fileKey(item.slug, name);
     let outcome: 'nothing' | 'written' | 'changed' | 'failed';
     try {
-      outcome = await putBack(item, state, found.name, found.adapter, from, landed);
+      outcome = await putBack(item, state, found.name, found.adapter, from, landed, last);
     } catch (error) {
       log.warn('guard.put-back-failed', { slug: item.slug, code: codeOf(error) });
       outcome = 'failed';
@@ -642,6 +644,14 @@ export const createGuard = (deps: GuardDeps): Guard => {
           }
           if (edits.length === 0) state.held.delete(found.name);
           else state.held.set(found.name, edits);
+          // Saved on top of an agent's save nobody looked at: the user's save before it is in no file any more.
+          const earlier = state.saves.get(found.name);
+          if (hides && earlier !== undefined && saved.base !== earlier.sha) {
+            await deps.versions(item).snapshot(slug, 'user-edit', { instead: new Map([[found.name, earlier.bytes]]) }).then(
+              () => state.inVersions.add(earlier.sha),
+              (error: unknown) => log.warn('guard.version-not-kept', { slug, code: codeOf(error) }),
+            );
+          }
           if (edits.length > 0 && !state.inVersions.has(saved.sha)) state.saves.set(found.name, saved);
           else state.saves.delete(found.name);
           await save(item, state, from);
