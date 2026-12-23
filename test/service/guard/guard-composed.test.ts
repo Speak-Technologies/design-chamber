@@ -347,3 +347,25 @@ test('a turn that ended before the service stopped protects nothing after it', {
   assert.equal(await rig.text(), boardOf([note('st_1', 'Agent')]));
   assert.ok(!(await readdir(path.join(rig.dir, '.chamber'))).some((name) => name.startsWith('held')));
 });
+
+test('Use the agent’s always saves a version with the user’s words first, however new the last one is', { timeout: 30_000 }, async (t) => {
+  const rig = await start(t, await scratch(t));
+  const versions = ensureArtifactVersions(rig.service.ctx);
+  const ids = async (): Promise<string[]> => (await versions.list('ideas')).versions.map((one) => one.id);
+  await rig.turn('turn-started');
+  await rig.user([{ op: 'set', id: 'st_1', props: { text: 'Only the user wrote this' } }]);
+  await rig.agent([note('st_1', 'Agent'), ...FIRST.slice(1)]);
+  await until('the list', async () => (await rig.kept()).entries.length === 1);
+  const [entry] = (await rig.kept()).entries;
+  assert.ok(entry !== undefined);
+  const mine = await rig.text();
+  assert.match(mine, /Only the user wrote this/);
+
+  const had = new Set(await ids());
+  assert.equal((await rig.act({ id: entry.id, action: 'use-agents' })).status, 200);
+  assert.ok(!(await rig.text()).includes('Only the user wrote this'));
+  const added = (await ids()).filter((id) => !had.has(id));
+  assert.equal(added.length, 1, 'a version of its own');
+  await versions.restore('ideas', added[0] ?? '');
+  assert.equal(await rig.text(), mine, 'and restoring it brings the words back');
+});

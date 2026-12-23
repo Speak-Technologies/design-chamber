@@ -855,6 +855,8 @@ export type WrittenFile = readonly [rel: string, bytes: Uint8Array | null];
 export type UserEditSteps<P, R> = {
   /** The op's stale sentence, answered when the version cannot be saved because the design keeps changing (§2.8 `torn`). */
   staleMessage: string;
+  /** A version of its own, also within `USER_EDIT_COALESCE_MS` of the last hand edit: this one takes the user's own words away. */
+  ownVersion?: true;
   /** Reads, stale checks and plans; writes nothing. A throw here takes no version. */
   precheck: () => Promise<P>;
   /**
@@ -1461,7 +1463,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     let version: VersionEntry | null = null;
     let coalesced = false;
     let unversioned = false;
-    if (reason === 'user-edit' && last !== undefined && env.now() - last.at <= USER_EDIT_COALESCE_MS && last.afterTree === tree.treeHash) {
+    if (reason === 'user-edit' && steps.ownVersion !== true && last !== undefined && env.now() - last.at <= USER_EDIT_COALESCE_MS && last.afterTree === tree.treeHash) {
       coalesced = true;
     } else {
       try {

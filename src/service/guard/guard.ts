@@ -519,6 +519,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
     let before = '';
     let hides = false;
     const result = await deps.versions(item).userEdit<{ read: Read; bytes: Buffer }, Buffer>(item.slug, 'user-edit', {
+      // There is no Undo for this, so the way back is a version that holds what the user wrote.
+      ownVersion: true,
       staleMessage: KEPT_CHANGED_MESSAGE,
       precheck: async () => {
         const read = from === generation ? await readNow(item, found.name, found.adapter) : null;
