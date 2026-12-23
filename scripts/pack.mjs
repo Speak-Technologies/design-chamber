@@ -13,8 +13,8 @@ import { crc32, deflateRawSync } from 'node:zlib';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // The same list is the install tree .github/workflows/release.yml commits to the `release` branch
-// (test/package-tree.test.ts keeps the two equal).
-const INCLUDE = ['package.json', 'dist', 'rules', 'LICENSE', 'THIRD-PARTY.md', 'README.md'];
+// (test/package-tree.test.ts keeps them equal).
+import { INCLUDE } from './install-tree.mjs';
 
 // Desktop cruft a macOS or Windows checkout may hold; never part of the extension.
 const OS_CRUFT = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);

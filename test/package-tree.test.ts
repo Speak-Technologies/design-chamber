@@ -7,6 +7,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { INCLUDE } from '../scripts/install-tree.mjs';
 import { BOARD_FACES } from '../src/shared/board/fonts/faces.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -139,18 +140,15 @@ test('release.yml refuses a tag that does not match package.json, before it buil
   for (const line of lines) assert.match(line.trim(), /^(?:TAG:|name:)/, `ref_name outside an env value: ${line.trim()}`);
 });
 
-test('release.yml installs the same files scripts/pack.mjs zips', () => {
-  const pack = /const INCLUDE = \[([^\]]+)\]/.exec(read('scripts/pack.mjs'))?.[1];
-  assert.ok(pack, 'INCLUDE not found in scripts/pack.mjs');
-  const packed = [...pack.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+test('release.yml installs the same files scripts/pack.mjs zips, and pack.mjs reads the list from install-tree.mjs', () => {
   const copied = /for item in ([^;]+);/.exec(releaseYml())?.[1]?.trim().split(/\s+/);
-  assert.deepEqual(copied, packed);
+  assert.deepEqual(copied, [...INCLUDE]);
+  assert.match(read('scripts/pack.mjs'), /import \{ INCLUDE \} from '\.\/install-tree\.mjs';/);
+  assert.doesNotMatch(read('scripts/pack.mjs'), /const INCLUDE\b/, 'pack.mjs must not keep a list of its own');
 });
 
 test('the install tree carries THIRD-PARTY.md, so the font and emoji licence notices ship with the files they cover', () => {
-  const pack = /const INCLUDE = \[([^\]]+)\]/.exec(read('scripts/pack.mjs'))?.[1] ?? '';
-  const packed = [...pack.matchAll(/'([^']+)'/g)].map((match) => match[1]);
-  assert.ok(packed.includes('THIRD-PARTY.md'), 'scripts/pack.mjs INCLUDE lacks THIRD-PARTY.md');
+  assert.ok(INCLUDE.includes('THIRD-PARTY.md'), 'scripts/install-tree.mjs INCLUDE lacks THIRD-PARTY.md');
   const copied = /for item in ([^;]+);/.exec(releaseYml())?.[1]?.trim().split(/\s+/) ?? [];
   assert.ok(copied.includes('THIRD-PARTY.md'), 'release.yml install tree lacks THIRD-PARTY.md');
   const notice = read('THIRD-PARTY.md');
