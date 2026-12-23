@@ -270,10 +270,16 @@ The open board's own unsaved edits need the same answer, so `openBoardDoc` gains
 in the agent's copy is found by structure (`src/shared/watch/place-splice.ts`), never by the characters around it: in repeated cards and rules those are the
 same everywhere. A value belongs to a block: the smallest part of the page around it, or its CSS rule.
 
-- The block stands there once and is the same but for what the user holds: the value has one place. A block with an id of its own, or the only one of its tag in
-  the body, needs no more. One of several cards also needs two texts or attributes no other has and one of the two neighbours it had, or one such text and both neighbours. One of several rules
-  needs a selector no other rule has, and both neighbours, one of them unchanged.
-- The agent changed the rest of the block: three of its texts (or declarations) must still name one block, and the value's own part must stand in it once.
+- **A rule is its selector.** The one rule with that selector in its scope (its media block) is the user's rule, whatever changed in it or beside it, and the
+  value is found by its property.
+- **The block stands there once, the same but for what the user holds.** With an id of its own, or as the only one of its tag in the body, it needs no more.
+  One of several cards also needs two texts or attributes that no other has and the user didn't type, or one of those with everything in the same parent unchanged.
+- **The agent changed the block, but its home is there:** the nearest part around the value with a name of its own (a tag with a class or an id, or the only one of
+  its tag, such as `nav`). More than half of its other texts and attributes still stand, and a part next to it is the same; with exactly half, both are. In it the
+  smallest element with the value fits one place, and is the same one of its kind from either end, or beside one it was beside.
+- **Or three of the block's texts** still name one block, and the value's own part stands in it once.
+- A name (a selector, a tag with its class) that stood twice in any copy seen while something is held names nothing for the rest of the turn. Those names are kept
+  in `held.json` with the edits (`twins`).
 - One place, and a text the value has had stands there: ours goes back. Our words are there already: nothing to do.
 - No place, two places, or anything else in that place: **lost**. Never guess. A value that could have stood in two places once is not put back later in the turn.
 - Our words are in the file but not in a place we know: nothing is written, and the user's last save goes to Versions.

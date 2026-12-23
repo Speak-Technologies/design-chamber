@@ -4,15 +4,17 @@
 // A value belongs to a block: the smallest element around it that is a part of the page of its own (it stands right in
 // the page's body or main, or has two more texts in it), or its CSS rule. The place in the other copy is certain when
 //   - the whole block stands there once, and stood once in the file it was taken from: the same tags, attributes and
-//     texts, with any spacing, where a value the user holds may be any text it has had. Where it is one of several of its
-//     kind (cards, rules) more is asked: a card has texts or attributes no other has, in both files, that the user didn't
-//     type, and nothing they typed in it stands in another; with two of those it is next to one of the two it was next
-//     to, with one it is between both. A rule is the only one with its selector, stands between the same two, and one
-//     of those is unchanged; or
+//     texts, with any spacing, where a value the user holds may be any text it has had. A card, one of several of its
+//     kind, also needs texts or attributes no other has, in both files, that the user didn't type, and nothing they typed
+//     in it may stand in another: two of those, or one with all that stands beside it whole; or
 //   - the agent changed something else in the block, three of its other texts still stand in one block of that kind and
 //     nowhere else, and the block's own part with the value in it stands there once, whole; or
-//   - it is a declaration of the one rule with that selector: a custom property by its name, another one when three
-//     other declarations of the rule, and more than half of them, are as they were.
+//   - the agent changed what is around it, but the nearest part of the page with a name of its own (a tag with a class or
+//     an id, or the only one of its tag) still has more than half of its other texts and a neighbour it had, or half and
+//     both, and in it the smallest element with the value stands once, as the same one of its kind or beside one it was
+//     beside; or
+//   - it is a declaration of the one rule with that selector, by its property.
+// A name that stood twice in any copy of the file seen while the value is held (`twins`) names nothing from then on.
 // Everything the value is remembered by must name the same place. Anything else is null, never a guess. Pure.
 
 import { readRules, cssRegionsOf } from '../css-edit.ts';
@@ -25,15 +27,23 @@ export type Holding = Place & { known: readonly string[] };
 /** A stretch of source: what is written as such, null for the value itself, or the texts another held value has had (the user's last). */
 type Part = string | null | string[];
 export type Mark =
-  | { by: 'block'; in: string; parts: Part[]; signs: string[]; olds: string[]; alone: boolean; prev: Part[] | null; next: Part[] | null; beside?: (Part[] | null)[] }
+  | { by: 'block'; in: string; parts: Part[]; signs: string[]; olds: string[]; alone: boolean; prev: Part[] | null; next: Part[] | null; row?: Part[] | null }
+  | { by: 'home'; name: string; signs: string[]; beside: (Part[] | null)[]; parts: Part[]; nth: [number, number]; prev: Part[] | null; next: Part[] | null }
   | { by: 'texts'; tag: string; texts: string[]; parts: Part[] }
-  | { by: 'name'; in: string; selector: string; prop: string; others: string[] };
+  | { by: 'name'; in: string; selector: string; prop: string };
 
 /** A block longer than this is not remembered: its value is then lost when the agent saves over it. */
 const BLOCK_CHARS_MAX = 6_000;
 const PARTS_MAX = 101;
+/** Nor is a longer part of the page looked through for it. */
+const HOME_CHARS_MAX = 4 * BLOCK_CHARS_MAX;
 const TEXTS_MIN = 2;
 const VOUCH_MIN = 3;
+/** A longer name (a list of classes, a selector) is not used as one. */
+const NAME_CHARS_MAX = 300;
+/** The names that stand twice in one file; past it none is believed. */
+const TWINS_MAX = 1_000;
+const ALL_TWINS = '*';
 const TEXTS_KEPT = 24;
 const TEXT_CHARS_MAX = 200;
 /** Characters compared for one file, so a held.json someone else wrote can't keep the service busy. */
@@ -173,6 +183,29 @@ const hasTwin = (text: string, blocks: readonly Block[], scope: string | null, p
   });
 };
 
+/** What an element is called: its tag with its class and id. */
+const nameOf = (text: string, block: Block): string => {
+  const tag = text.slice(block.start, text.indexOf('>', block.start) + 1);
+  return [block.tag, ...[...tag.matchAll(/\s(?:class|id)\s*=\s*(?:"[^"]*"|'[^']*')/gi)].map(([all]) => all.replace(/\s+/g, ' ').trim())].join(' ');
+};
+const named: WeakMap<readonly Block[], Map<string, Block | null>> = new WeakMap();
+/** The elements by name; null for a name two have. A bare tag is a name only when no other element has the tag at all. */
+const byName = (text: string, elements: readonly Block[]): Map<string, Block | null> => {
+  const known = named.get(elements);
+  if (known !== undefined) return known;
+  const map = new Map<string, Block | null>();
+  const tags = new Map<string, number>();
+  for (const one of elements) {
+    const name = nameOf(text, one);
+    tags.set(one.tag, (tags.get(one.tag) ?? 0) + 1);
+    if (name !== one.tag) map.set(name, map.has(name) ? null : one);
+  }
+  for (const one of elements) if (nameOf(text, one) === one.tag || (tags.get(one.tag) ?? 0) > 1) map.set(one.tag, tags.get(one.tag) === 1 ? one : null);
+  named.set(elements, map);
+  return map;
+};
+const isTwin = (twins: ReadonlySet<string>, name: string): boolean => twins.has(ALL_TWINS) || twins.has(name);
+const homeName = (name: string): string => `home | ${name}`;
 const plain = (words: string): string => words.replace(/\s+/g, ' ').trim();
 const within = (inner: Place, outer: Place): boolean => inner.start >= outer.start && inner.end <= outer.end;
 /** The texts between the tags of `[start, end)`, but for what stands in `holes`. */
@@ -209,7 +242,6 @@ const isSame = (text: string, block: Block | null, parts: readonly Part[] | null
   const head = headOf(text, block);
   return readParts(text, head.start, head.end, parts, [], work) !== null;
 };
-const isAlike = (text: string, block: Block | null, parts: readonly Part[] | null, work: Work): boolean => (block === null && parts === null) || isSame(text, block, parts, work);
 /** One of several of its kind: another rule, or an element with the same tag in the same parent. */
 const hasKin = (block: Block): boolean => {
   if (block.kind === 'rule') return block.prev !== null || block.next !== null;
@@ -258,7 +290,6 @@ const declarationsOf = (text: string, rule: Block): Declaration[] | null => {
   }
   return out;
 };
-const isOwn = (prop: string): boolean => prop.startsWith('--');
 /** The one rule with this selector. */
 const ruleOf = (rules: readonly Block[], scope: string, selector: string): Block | null => {
   const found = rules.filter((rule) => rule.selector === selector && scopeOf(rule) === scope);
@@ -293,43 +324,82 @@ const oldsOf = (text: string, block: Block, value: Holding, others: readonly Hol
   for (const one of [value, ...others]) if (within(one, block)) now.set(plain(text.slice(one.start, one.end)), 1);
   return [...value.known.slice(0, -1), ...others.flatMap((one) => (within(one, block) ? one.known.slice(0, 1) : []))].map(plain).filter((old) => old.length > 1 && old.length <= TEXT_CHARS_MAX && (textCounts(text).get(old) ?? 0) === (now.get(old) ?? 0));
 };
-const blockMark = (text: string, block: Block, parts: Part[], value: Holding, others: readonly Holding[], elsewhere = block.kind === 'rule' ? new Set<string>() : signsElsewhere(text, block, others)): Mark => ({ by: 'block', in: scopeOf(block), parts, alone: isAlone(text, block), olds: block.kind === 'rule' ? [] : oldsOf(text, block, value, others).filter((one) => !elsewhere.has(one)), signs: block.kind === 'rule' ? [] : [...new Set(signsOf(text, block, [value, ...others]))].filter((one) => one.length <= TEXT_CHARS_MAX && textCounts(text).get(one) === 1 && !elsewhere.has(one)).slice(0, TEXTS_KEPT), prev: partsOfHead(text, block.prev, others), next: partsOfHead(text, block.next, others), ...(block.kind === 'rule' ? { beside: [block.prev, block.next].map((one) => (one === null ? null : partsOf(text, one, null, others))) } : {}) });
+const blockMark = (text: string, block: Block, parts: Part[], value: Holding, others: readonly Holding[]): Mark => {
+  const head = { by: 'block' as const, in: scopeOf(block), parts, alone: isAlone(text, block), prev: partsOfHead(text, block.prev, others), next: partsOfHead(text, block.next, others) };
+  if (block.kind === 'rule') return { ...head, olds: [], signs: [] };
+  const elsewhere = signsElsewhere(text, block, others);
+  const signs = [...new Set(signsOf(text, block, [value, ...others]))].filter((one) => one.length <= TEXT_CHARS_MAX && textCounts(text).get(one) === 1 && !elsewhere.has(one)).slice(0, TEXTS_KEPT);
+  const olds = oldsOf(text, block, value, others).filter((one) => !elsewhere.has(one));
+  return { ...head, olds, signs, ...(signs.length > 1 || block.parent === null ? {} : { row: partsOf(text, block.parent, null, [value, ...others]) }) };
+};
 
-/** The selectors that stand in a copy more than once: from then on they name no rule. */
-export const twinRules = (text: string, css: boolean): string[] => {
+/** The names that stand in a copy more than once, with those of the copies before it: from then on they name nothing. */
+export const twinNames = (before: readonly string[], text: string, css: boolean): Set<string> => {
   const seen = new Set<string>();
   const twice = new Set<string>();
-  for (const rule of outlineOf(text, css).rules) (seen.has(ruleName(rule)) ? twice : seen).add(ruleName(rule));
-  return [...twice];
+  const { elements, rules } = outlineOf(text, css);
+  for (const rule of rules) (seen.has(ruleName(rule)) ? twice : seen).add(ruleName(rule));
+  for (const [name, one] of byName(text, elements)) if (one === null) twice.add(homeName(name));
+  const all = new Set([...before, ...[...twice].filter((name) => name.length <= NAME_CHARS_MAX)]);
+  return all.has(ALL_TWINS) || all.size > TWINS_MAX ? new Set([ALL_TWINS]) : all;
 };
 const ruleName = (rule: Block): string => `${scopeOf(rule)} | ${rule.selector}`;
+const isNamed = (rules: readonly Block[], rule: Block, twins: ReadonlySet<string>): boolean => ruleName(rule).length <= NAME_CHARS_MAX && !isTwin(twins, ruleName(rule)) && ruleOf(rules, scopeOf(rule), rule.selector) !== null;
+
+/** Which of its kind among its siblings: from the first, and from the last. */
+const nthOf = (block: Block): [number, number] => {
+  let [first, last] = [0, 0];
+  for (let one = block.prev; one !== null; one = one.prev) if (one.tag === block.tag) first += 1;
+  for (let one = block.next; one !== null; one = one.next) if (one.tag === block.tag) last += 1;
+  return [first, last];
+};
+/** The smallest element with the value that stands once in the nearest part of the page with a name of its own. */
+const homeMark = (text: string, elements: readonly Block[], owner: Block | null, value: Holding, others: readonly Holding[], twins: ReadonlySet<string>, work: Work): Mark | null => {
+  const holes = [value, ...others];
+  for (let part = owner; part !== null && !FRAMES.has(part.tag); part = part.parent) {
+    const parts = partsOf(text, part, value, others);
+    if (parts === null) return null;
+    for (let home = part.parent; home !== null && !FRAMES.has(home.tag) && home.end - home.start <= HOME_CHARS_MAX; home = home.parent) {
+      const here = home;
+      const name = nameOf(text, here);
+      const inner = text.indexOf('>', here.start);
+      if (name.length > NAME_CHARS_MAX || isTwin(twins, homeName(name)) || byName(text, elements).get(name) !== here || holes.some((hole) => hole.start < inner && hole.end > here.start)) continue;
+      if (hasTwin(text, elements.filter((one) => one !== here && within(one, here)), null, parts, value, others, work)) break;
+      const elsewhere = signsElsewhere(text, here, others);
+      const own = new Set(signsOf(text, part, []));
+      const signs = [...new Set(signsOf(text, here, holes))].filter((one) => one.length <= TEXT_CHARS_MAX && textCounts(text).get(one) === 1 && !elsewhere.has(one) && !own.has(one) && !name.includes(one)).slice(0, TEXTS_KEPT);
+      if (signs.length > 0) return { by: 'home', name, signs, beside: [partsOfHead(text, here.prev, others), partsOfHead(text, here.next, others)], parts, nth: nthOf(part), prev: partsOfHead(text, part.prev, others), next: partsOfHead(text, part.next, others) };
+      break;
+    }
+  }
+  return null;
+};
 
 /**
  * What tells `[start, end)` from everything else in its own file; none when nothing does. `others`: what else is held.
- * `twins`: selectors another copy has more than once.
+ * `twins`: the names another copy has more than once.
  */
 export const marksOf = (text: string, css: boolean, value: Holding, others: readonly Holding[], twins: ReadonlySet<string> = new Set()): Mark[] => {
   const { elements, rules } = outlineOf(text, css);
   const work: Work = { left: BUDGET };
   const rule = rules.find((one) => one.start < value.start && value.end < one.end);
   if (rule !== undefined) {
-    if (twins.has(ruleName(rule))) return [];
+    if (!isNamed(rules, rule, twins)) return [];
     const marks: Mark[] = [];
     const parts = partsOf(text, rule, value, others);
-    if (parts !== null && ruleOf(rules, scopeOf(rule), rule.selector) !== null && !hasTwin(text, rules, scopeOf(rule), parts, value, others, work)) marks.push(blockMark(text, rule, parts, value, others));
+    if (parts !== null && !hasTwin(text, rules, scopeOf(rule), parts, value, others, work)) marks.push(blockMark(text, rule, parts, value, others));
     const all = declarationsOf(text, rule) ?? [];
     const own = all.find((one) => one.start === value.start && one.end === value.end);
-    if (own !== undefined && all.filter((one) => one.prop === own.prop).length === 1 && ruleOf(rules, scopeOf(rule), rule.selector) !== null) {
-      const rest = all.filter((one) => one !== own && !others.some((other) => other.start < one.end && other.end > one.start)).map((one) => one.words);
-      if (isOwn(own.prop) || rest.length >= VOUCH_MIN) marks.push({ by: 'name', in: scopeOf(rule), selector: rule.selector, prop: own.prop, others: isOwn(own.prop) ? [] : rest.slice(0, TEXTS_KEPT) });
-    }
+    if (own !== undefined && all.filter((one) => one.prop === own.prop).length === 1) marks.push({ by: 'name', in: scopeOf(rule), selector: rule.selector, prop: own.prop });
     return marks;
   }
   let owner: Block | null = null;
   for (const one of elements) if (within(value, one) && (one.start < value.start || value.end < one.end)) owner = one; // The last that holds it is the smallest.
   const holes = [value, ...others];
+  const home = homeMark(text, elements, owner, value, others, twins, work);
+  const homes = home === null ? [] : [home];
   for (let block = owner, part: Block | null = null; block !== null && !FRAMES.has(block.tag); part = block, block = block.parent) {
-    if (block.end - block.start > 4 * BLOCK_CHARS_MAX) return [];
+    if (block.end - block.start > HOME_CHARS_MAX) return homes;
     const texts = textsOf(text, block, holes);
     if (!FRAMES.has(block.parent?.tag ?? '') && texts.length < TEXTS_MIN) continue;
     const marks: Mark[] = [];
@@ -341,9 +411,9 @@ export const marksOf = (text: string, css: boolean, value: Holding, others: read
       const vouch = [...new Set(texts.filter((one) => one.length <= TEXT_CHARS_MAX))].filter((one) => textCounts(text).get(one) === 1 && !textsOf(text, part, holes).includes(one));
       if (vouch.length >= VOUCH_MIN && !hasTwin(text, elements.filter((one) => within(one, here)), null, inner, value, others, work)) marks.push({ by: 'texts', tag: block.tag, texts: vouch.slice(0, TEXTS_KEPT), parts: inner });
     }
-    if (marks.length > 0) return marks;
+    if (marks.length > 0) return [...marks, ...homes];
   }
-  return [];
+  return homes;
 };
 
 const counts: { text: string; map: Map<string, number> }[] = [];
@@ -359,24 +429,15 @@ const textCounts = (text: string): Map<string, number> => {
 
 /** `sure`: more than the user's own words tells this place from the others. `beside`: if not, it still has a neighbour it had. */
 export type Found = Place & { sure: boolean; beside?: boolean };
-/** Where one mark finds the value; 'two' when it could be more than one place. */
-const findMark = (text: string, css: boolean, mark: Mark, known: readonly string[], mine: string | undefined, work: Work): Found | 'two' | null => {
+/** Where one mark finds the value; 'two' when it could be more than one place, 'maybe' when only another mark can say. */
+const findMark = (text: string, css: boolean, mark: Mark, known: readonly string[], mine: string | undefined, twins: ReadonlySet<string>, work: Work): Found | 'two' | 'maybe' | null => {
   const { elements, rules } = outlineOf(text, css);
   if (mark.by === 'block') {
     const found = standing(text, mark.in.startsWith('rule ') ? rules : elements, mark.in, mark.parts, known, work);
     const [one] = found;
     if (found.length > 1) return 'two';
     if (one === undefined) return null;
-    if (one.block.kind === 'rule' && rules.filter((other) => other.selector === one.block.selector && scopeOf(other) === mark.in).length > 1) return 'two';
-    if (one.block.kind === 'rule') {
-      const { prev, next } = one.block;
-      if (!hasKin(one.block) && mark.prev === null && mark.next === null) return { ...one, sure: true };
-      // A text the user typed is no proof: the agent can have written the same in another rule.
-      const first = mark.parts.map((part) => (Array.isArray(part) ? part.slice(0, 1) : part));
-      if (readParts(text, one.block.start, one.block.end, first, known, work) === null) return null;
-      const same = [prev, next].some((rule, n) => rule !== null && mark.beside?.[n] != null && readParts(text, rule.start, rule.end, mark.beside[n] ?? [], [], work) !== null);
-      return same && isAlike(text, prev, mark.prev, work) && isAlike(text, next, mark.next, work) ? { ...one, sure: true } : null;
-    }
+    if (one.block.kind === 'rule') return isNamed(rules, one.block, twins) ? { ...one, sure: true } : 'two';
     if (mark.signs.some((sign) => textCounts(text).get(sign) !== 1)) return 'two';
     if (mark.alone && isAlone(text, one.block)) return { ...one, sure: true };
     const here = new Set(signsOf(text, one.block, []));
@@ -387,15 +448,32 @@ const findMark = (text: string, css: boolean, mark: Mark, known: readonly string
     const beside = isSame(text, one.block.prev, mark.prev, work) || isSame(text, one.block.next, mark.next, work);
     if (text.slice(one.start, one.end) === mine) return { ...one, sure, beside };
     if (!sure) return null;
-    // One sign can be chance: then both of its neighbours have to be the ones it had.
-    return (signs > 1 && beside) || (isAlike(text, one.block.prev, mark.prev, work) && isAlike(text, one.block.next, mark.next, work)) ? { ...one, sure } : 'two';
+    // One sign can be chance: then everything in the same parent has to be as it was.
+    const row = one.block.parent;
+    return signs > 1 || (row !== null && mark.row != null && readParts(text, row.start, row.end, mark.row, [], work) !== null) ? { ...one, sure } : 'maybe';
   }
   if (mark.by === 'name') {
     const rule = ruleOf(rules, mark.in, mark.selector);
     const all = rule === null ? null : declarationsOf(text, rule);
     const own = all?.filter((one) => one.prop === mark.prop) ?? [];
-    const same = mark.others.filter((one) => all?.some((other) => other.words === one) === true).length;
-    return own.length !== 1 || (!isOwn(mark.prop) && (same < VOUCH_MIN || same * 2 <= mark.others.length)) || own[0] === undefined ? null : { ...own[0], sure: true };
+    return rule === null || !isNamed(rules, rule, twins) || own.length !== 1 || own[0] === undefined ? null : { ...own[0], sure: true };
+  }
+  if (mark.by === 'home') {
+    const home = byName(text, elements).get(mark.name);
+    if (home == null || isTwin(twins, homeName(mark.name)) || home.end - home.start > 2 * HOME_CHARS_MAX) return null;
+    work.left -= home.end - home.start;
+    const stand = new Set(signsOf(text, home, []));
+    const same = mark.signs.filter((one) => stand.has(one) && textCounts(text).get(one) === 1).length;
+    // Another part can take its name: one it stood next to says that it is this one, and with only half of its texts left, both.
+    const sides = [isSame(text, home.prev, mark.beside[0] ?? null, work), isSame(text, home.next, mark.beside[1] ?? null, work)].filter(Boolean).length;
+    if (sides === 0 || same * 2 < mark.signs.length || (same * 2 === mark.signs.length && sides < 2)) return null;
+    const found = standing(text, elements.filter((one) => one !== home && within(one, home)), null, mark.parts, known, work);
+    const [one] = found;
+    if (found.length > 1) return 'two';
+    if (one === undefined) return null;
+    // The same words in another line of it can be the agent's own: it is still the same one from either end, or beside one it was beside.
+    const nth = nthOf(one.block);
+    return nth[0] === mark.nth[0] || nth[1] === mark.nth[1] || isSame(text, one.block.prev, mark.prev, work) || isSame(text, one.block.next, mark.next, work) ? { ...one, sure: true } : null;
   }
   // The texts of the block that still stand once: all of them in one block of its kind.
   const here = mark.texts.filter((one) => textCounts(text).get(one) === 1);
@@ -412,20 +490,27 @@ const findMark = (text: string, css: boolean, mark: Mark, known: readonly string
 export const stillTrue = (text: string, css: boolean, marks: readonly Mark[], value: Holding, others: readonly Holding[]): Mark[] => {
   const { elements, rules } = outlineOf(text, css);
   const work: Work = { left: BUDGET };
-  return marks.filter((mark) => mark.by === 'name' || !hasTwin(text, mark.by === 'block' && mark.in.startsWith('rule ') ? rules : elements, mark.by === 'block' ? mark.in : null, mark.parts, value, others, work));
+  return marks.filter((mark) => {
+    if (mark.by === 'name') return true;
+    const home = mark.by === 'home' ? (byName(text, elements).get(mark.name) ?? null) : null;
+    if (mark.by === 'home') return home !== null && !hasTwin(text, elements.filter((one) => one !== home && within(one, home)), null, mark.parts, value, others, work);
+    return !hasTwin(text, mark.by === 'block' && mark.in.startsWith('rule ') ? rules : elements, mark.by === 'block' ? mark.in : null, mark.parts, value, others, work);
+  });
 };
 
 /** The one place all the marks that say something name; 'two' when they name more. */
-export const placeOf = (text: string, css: boolean, marks: readonly Mark[], known: readonly string[], work: Work = { left: BUDGET }): Found | 'two' | null => {
+export const placeOf = (text: string, css: boolean, marks: readonly Mark[], known: readonly string[], twins: ReadonlySet<string> = new Set(), work: Work = { left: BUDGET }): Found | 'two' | null => {
   const texts = longestFirst(known);
   let place: Found | null = null;
+  let maybe = false;
   for (const mark of marks) {
-    const one = findMark(text, css, mark, texts, known.at(-1), work);
+    const one = findMark(text, css, mark, texts, known.at(-1), twins, work);
     if (work.left < 0) return null;
-    if (one === 'two' || (one !== null && place !== null && (one.start !== place.start || one.end !== place.end))) return 'two';
-    if (one !== null) place = { start: one.start, end: one.end, sure: one.sure || (place as Found | null)?.sure === true, beside: one.beside === true || (place as Found | null)?.beside === true };
+    if (one === 'maybe') maybe = true;
+    else if (one === 'two' || (one !== null && place !== null && (one.start !== place.start || one.end !== place.end))) return 'two';
+    else if (one !== null) place = { start: one.start, end: one.end, sure: one.sure || (place as Found | null)?.sure === true, beside: one.beside === true || (place as Found | null)?.beside === true };
   }
-  return place;
+  return place === null && maybe ? 'two' : place;
 };
 
 /** What a value is written after, without spaces: the end of a tag, `href="`, `color:`. Empty: nothing names it. */

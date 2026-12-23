@@ -103,7 +103,7 @@ const fold = (held: readonly SavedEdit[], next: SavedEdit): SavedEdit[] => {
 const draftOf = (edit: SavedEdit, undo: JsonValue | null): KeptDraft => {
   const row = edit.want?.mine ?? edit.want?.past.find((one) => one !== null) ?? null;
   const words = row === null ? '' : Object.values(row.values).filter((value) => value !== null && value !== '').map(String).join(', ');
-  return { key: `row:${edit.want?.id ?? ''}`, what: { kind: 'text', where: '', words }, undo };
+  return { key: `row:${edit.want?.id ?? ''}`, what: { kind: 'text', where: '', words, ...(edit.want?.mine === null ? { removed: true as const } : {}) }, undo };
 };
 
 const apply = (theirs: string, held: readonly SavedEdit[]): OwnedApply => {

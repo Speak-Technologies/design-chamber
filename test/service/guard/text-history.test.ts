@@ -103,7 +103,7 @@ for (const [name, kind] of [['screen', htmlKind], ['tokens.css', cssKind]] as co
       putBacks += result.putBacks;
       lost += result.lost;
     }
-    // Cards that differ in one text are mostly not sure enough to write into: 155 put-backs in 400 histories, 418 when it went by the characters around them.
+    // Cards that differ in one text are mostly not sure enough to write into: 174 put-backs in 400 histories, 418 when it went by the characters around them.
     assert.ok(putBacks > (SEEDS - FROM) / 4, `the guard worked: ${putBacks} put-backs, ${lost} lost`);
   });
 }
@@ -198,9 +198,12 @@ test('two declarations of one rule, a new attribute, and one token of two themes
   const rule = save([], css, 'margin: 0', 'margin: 8px', cssAdapter);
   const other = (text: string): string => text.replace(/red;\n}\n$/, 'blue;\n}\n');
   assert.equal(cssAdapter.apply(other(css), rule.held).text, other(rule.after));
-  // Neither of the rules beside it is as it was: not sure enough.
-  const unsure = cssAdapter.apply(other(css).replace('red', 'green'), rule.held);
-  assert.deepEqual([unsure.text, unsure.lost.length], [null, 1]);
+  // The rules beside it say nothing: it is the only one with its name. With two of them, neither is sure.
+  const green = other(css).replace('red', 'green');
+  assert.equal(cssAdapter.apply(green, rule.held).text, green.replace('margin: 0', 'margin: 8px'));
+  const twice = cssAdapter.apply(`${green}.card {\n  margin: 0;\n}\n`, rule.held);
+  assert.deepEqual([twice.text, twice.lost.length], [null, 1]);
+  assert.equal(cssAdapter.apply(green, twice.held as typeof rule.held).text, null, 'nor is it in a later copy with one');
   const attribute = save([], HOME, '<h1>', '<h1 style="color: blue">');
   assert.equal(htmlAdapter.apply(HOME.replace('Plan Four', 'Agent'), attribute.held).text, attribute.after.replace('Plan Four', 'Agent'));
   const themes = ':root {\n  --accent: red;\n}\n.dark {\n  --accent: red;\n}\n';

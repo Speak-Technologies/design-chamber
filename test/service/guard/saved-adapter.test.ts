@@ -28,6 +28,7 @@ test('a cell, a new row and a deleted row go back into an older copy; the rest i
   assert.equal(text, file([row(1, { goal: 10, note: 'agent' }), row(3, { goal: 3 }), row(4, { goal: 4 })], { agentNote: 'x' }));
   assert.deepEqual([kept.length, lost.length], [3, 0]);
   const back = kept.find((draft) => draft.key === `row:${idOf(2)}`);
+  assert.deepEqual(kept.map((draft) => [draft.key, draft.what.removed]).sort(), [1, 2, 3].map((n) => [`row:${idOf(n)}`, n === 2 ? true : undefined]), 'a deleted row is said as removed');
   assert.deepEqual(rowsOf(savedAdapter.useAgents(text ?? '', back?.undo ?? null) ?? '').map((one) => one.id), [1, 2, 3, 4].map(idOf));
 });
 

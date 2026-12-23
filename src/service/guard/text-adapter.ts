@@ -14,7 +14,7 @@ import { ENTRY_FILE } from '../../shared/design-json.ts';
 import { EDIT_ID_PATTERN, SCREEN_ID_PATTERN, SOURCE_TEXT_MAX } from '../../shared/limits.ts';
 import { decodeTextHead } from '../../shared/source-edit.ts';
 import type { JsonValue, KeptEntry } from '../../shared/types.ts';
-import { marksOf, nearOf, placeOf, standsAfter, stillTrue, twinRules, workOfPass, type Found, type Holding, type Mark, type Place, type Work } from '../../shared/watch/place-splice.ts';
+import { marksOf, nearOf, placeOf, standsAfter, stillTrue, twinNames, workOfPass, type Found, type Holding, type Mark, type Place, type Work } from '../../shared/watch/place-splice.ts';
 import type { KeptDraft } from './board-adapter.ts';
 import { addFile, asJson, filesBlob, isObj, owed, ownedSha, readFiles, withFiles, type Owned, type OwnedAdapter, type OwnedApply } from './owned.ts';
 
@@ -45,7 +45,7 @@ export type TextWant = {
 };
 /** One write: `runs` are the changed stretches in `after`, ascending, and the text each replaced. */
 export type TextStep = { after: string; runs: readonly { start: number; end: number; was: string }[] };
-/** `twins`, on the first edit: the selectors a copy of the file had more than once. */
+/** `twins`, on the first edit: the selectors and the names of elements a copy of the file had more than once. */
 export type TextEdit = Owned & { twins?: string[]; want: TextWant | null; save?: { steps: readonly TextStep[]; where: string } };
 
 const screenOf = (rel: string): boolean => {
@@ -152,7 +152,7 @@ const countOf = (text: string, part: string): number => {
   return count;
 };
 
-const locate = (text: string, sha: string, want: TextWant, css: boolean, work: Work): Found | 'two' | null => (want.pos !== null && want.pos.sha === sha ? { start: want.pos.start, end: want.pos.end, sure: true } : placeOf(text, css, want.marks, knownOf(want), work));
+const locate = (text: string, sha: string, want: TextWant, css: boolean, twins: ReadonlySet<string>, work: Work): Found | 'two' | null => (want.pos !== null && want.pos.sha === sha ? { start: want.pos.start, end: want.pos.end, sure: true } : placeOf(text, css, want.marks, knownOf(want), twins, work));
 
 type Seen = { edit: TextEdit; want: TextWant; at: Place };
 /** The edits with what one more copy of the file tells about where each stands; all of them at once, as one block can hold several. */
@@ -194,7 +194,7 @@ const foldStep = (held: readonly TextEdit[], step: TextStep, next: TextEdit, whe
   // there now: it keeps its own line.
   const work = workOfPass();
   const placed = held.map((edit) => {
-    const at = edit.want === null ? null : locate(before, wasSha, edit.want, css, work);
+    const at = edit.want === null ? null : locate(before, wasSha, edit.want, css, twins, work);
     return { edit, at: at !== null && at !== 'two' && at.sure && before.slice(at.start, at.end) === edit.want?.mine ? at : null };
   });
   const changes = joinUnder(changesOf(before, step, css), placed.flatMap(({ at }) => (at === null ? [] : [at])));
@@ -244,7 +244,7 @@ const foldStep = (held: readonly TextEdit[], step: TextStep, next: TextEdit, whe
   });
 };
 
-const twinsIn = (held: readonly TextEdit[], text: string, css: boolean): Set<string> => new Set([...held.flatMap((edit) => edit.twins ?? []), ...twinRules(text, css)].slice(-200));
+const twinsIn = (held: readonly TextEdit[], text: string, css: boolean): Set<string> => twinNames(held.flatMap((edit) => edit.twins ?? []), text, css);
 const withTwins = (held: readonly TextEdit[], twins: ReadonlySet<string>): TextEdit[] =>
   held.map(({ twins: _old, ...edit }, n) => (n === 0 && twins.size > 0 ? { ...edit, twins: [...twins] } : edit));
 
@@ -273,6 +273,7 @@ const apply = (theirs: string, held: readonly TextEdit[], css: boolean): OwnedAp
   const met = new Map<string, Place | null>();
   const lost = new Set<string>();
   const doubted = new Set<string>();
+  const twins = twinsIn(held, theirs, css);
   const work = workOfPass();
   let squeezed: string | null = null;
   let puts: { edit: TextEdit; want: TextWant; at: Place }[] = [];
@@ -281,7 +282,7 @@ const apply = (theirs: string, held: readonly TextEdit[], css: boolean): OwnedAp
   for (const edit of held) {
     const { want } = edit;
     if (want === null) continue;
-    const found = locate(theirs, sha, want, css, work);
+    const found = locate(theirs, sha, want, css, twins, work);
     // More than one place it could be: no later copy makes that sure again.
     if (found === 'two') doubted.add(edit.id);
     const at = found === 'two' ? null : found;
@@ -327,7 +328,6 @@ const apply = (theirs: string, held: readonly TextEdit[], css: boolean): OwnedAp
     const shift = write ? puts.reduce((sum, put) => (put.at.end <= at.start ? sum + put.want.mine.length - (put.at.end - put.at.start) : sum), 0) : 0;
     return { start: at.start + shift, end: at.end + shift };
   };
-  const twins = twinsIn(held, theirs, css);
   const byId = learn(now.text, now.sha, css, held.flatMap((edit): Seen[] => {
     const place = met.get(edit.id);
     const range = write && landed.has(edit.id) ? landed.get(edit.id) : place == null ? undefined : shifted(place);
@@ -348,16 +348,20 @@ const apply = (theirs: string, held: readonly TextEdit[], css: boolean): OwnedAp
 
 const isText = (value: unknown): value is string => typeof value === 'string' && value.length <= SOURCE_TEXT_MAX;
 const isShort = (value: unknown): value is string => typeof value === 'string' && value.length <= 10_000;
-const isShortList = (value: unknown): value is string[] => Array.isArray(value) && value.length <= 200 && value.every(isShort);
+const isShortList = (value: unknown, max = 200): value is string[] => Array.isArray(value) && value.length <= max && value.every(isShort);
 const readParts = (value: unknown, own = 1): (string | null | string[])[] | null =>
   Array.isArray(value) && value.length <= 200 && value.filter((one) => one === null).length === own && value.every((one) => one === null || isShort(one) || isShortList(one)) ? (value as (string | null | string[])[]) : null; // Safe: just checked.
 const readMark = (value: unknown): Mark | null => {
   if (!isObj(value)) return null;
   const parts = readParts(value.parts);
-  if (value.by === 'block') return isShort(value.in) && isShortList(value.signs) && isShortList(value.olds) && parts !== null ? { by: 'block', in: value.in, parts, signs: value.signs, olds: value.olds, alone: value.alone === true, prev: readParts(value.prev, 0), next: readParts(value.next, 0), ...(Array.isArray(value.beside) && value.beside.length === 2 ? { beside: value.beside.map((one) => readParts(one, 0)) } : {}) } : null;
+  if (value.by === 'block') return isShort(value.in) && isShortList(value.signs) && isShortList(value.olds) && parts !== null ? { by: 'block', in: value.in, parts, signs: value.signs, olds: value.olds, alone: value.alone === true, prev: readParts(value.prev, 0), next: readParts(value.next, 0), row: readParts(value.row, 0) } : null;
+  if (value.by === 'home') {
+    const [first, last] = Array.isArray(value.nth) ? (value.nth as unknown[]) : [];
+    return isShort(value.name) && isShortList(value.signs) && value.signs.length > 0 && parts !== null && Number.isSafeInteger(first) && Number.isSafeInteger(last) && Array.isArray(value.beside) && value.beside.length === 2 ? { by: 'home', name: value.name, signs: value.signs, beside: value.beside.map((one) => readParts(one, 0)), parts, nth: [Number(first), Number(last)], prev: readParts(value.prev, 0), next: readParts(value.next, 0) } : null;
+  }
   if (value.by === 'texts') return isShort(value.tag) && isShortList(value.texts) && parts !== null ? { by: 'texts', tag: value.tag, texts: value.texts, parts } : null;
-  if (value.by !== 'name' || !isShort(value.in) || !isShort(value.selector) || !isShort(value.prop) || !isShortList(value.others)) return null;
-  return { by: 'name', in: value.in, selector: value.selector, prop: value.prop, others: value.others };
+  if (value.by !== 'name' || !isShort(value.in) || !isShort(value.selector) || !isShort(value.prop)) return null;
+  return { by: 'name', in: value.in, selector: value.selector, prop: value.prop };
 };
 const readMarks = (value: unknown): Mark[] | null => {
   if (!Array.isArray(value) || value.length > 2 * MARKS_MAX) return null;
@@ -403,7 +407,7 @@ const adapterFor = (css: boolean): OwnedAdapter<TextEdit> => ({
     const files = readFiles(blob);
     if (!isObj(json) || files === null || typeof json.id !== 'string' || !EDIT_ID_PATTERN.test(json.id) || typeof json.at !== 'number') return null;
     const want = readWant(json.want);
-    return want === null ? null : { id: json.id, at: json.at, want, ...(isShortList(json.twins) ? { twins: json.twins } : {}), ...(files.length > 0 ? { files } : {}) };
+    return want === null ? null : { id: json.id, at: json.at, want, ...(json.twins === undefined ? {} : { twins: isShortList(json.twins, 1_000) ? json.twins : ['*'] }), ...(files.length > 0 ? { files } : {}) };
   },
   owed,
   paid: (held) => withFiles(held, []),

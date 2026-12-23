@@ -253,3 +253,68 @@ test("the user's words, moved by the agent while the old ones stand in their pla
   assert.ok((await rig.versions('shop', 'screens/home.html')).some((one) => one.includes('<h1>Mine alone</h1>')));
   assert.equal((await rig.kept('shop')).entries.length, 1, 'and it is listed');
 });
+
+const SHOP = `<!doctype html>
+<html>
+<head><link rel="stylesheet" href="../tokens.css"></head>
+<body>
+<nav class="top"><a href="menu.html">Menu</a><a href="pricing.html">Pricing</a><a href="about.html">About</a></nav>
+<section class="hero"><h1>Fresh fish</h1><p>Landed at six</p><a class="btn" href="order.html">Order now</a></section>
+<section class="plans">
+  <article class="card"><h3>Small</h3><p class="price">£12</p><a class="btn" href="order.html">Learn more</a></article>
+  <article class="card"><h3>Medium</h3><p class="price">£20</p><a class="btn" href="order.html">Learn more</a></article>
+  <article class="card"><h3>Large</h3><p class="price">£28</p><a class="btn" href="order.html">Learn more</a></article>
+</section>
+</body>
+</html>
+`;
+const DAILY: readonly (readonly [string, string, string, string, string, string])[] = [
+  ['a nav label, and the agent adds a nav link', 'a', 'Pricing', 'Prices', '</nav>', '<a href="blog.html">Blog</a></nav>'],
+  ['the hero heading, and the agent rewrites the hero text', 'h1', 'Fresh fish', 'Fresh from the sea', 'Landed at six', 'On your table by noon'],
+  ['a price, and the agent renames the card next to it', 'p', '£12', '£14', 'Medium', 'Regular'],
+  ['a price, and the agent adds a card after it', 'p', '£12', '£14', '  <article class="card"><h3>Medium', '  <article class="card"><h3>Duo</h3><p class="price">£16</p><a class="btn" href="order.html">Learn more</a></article>\n  <article class="card"><h3>Medium'],
+  ['a price, and the agent adds a badge to that card', 'p', '£20', '£22', '<h3>Medium</h3>', '<h3>Medium</h3><span class="badge">Popular</span>'],
+];
+for (const [name, tag, before, after, find, now] of DAILY)
+  test(`the user changes ${name}: both are in the file`, { timeout: 40_000 }, async (t) => {
+    const tmp = await scratch(t);
+    await writeFile(tmp.at('designs/shop/screens/home.html'), SHOP);
+    const rig = await start(t, tmp);
+    await rig.turn('turn-started');
+    await rig.words('home', tag, before, after);
+    const theirs = SHOP.replace(find, now);
+    assert.equal(await rig.agent('shop/screens/home.html', theirs), theirs.replace(`>${before}<`, `>${after}<`));
+    assert.deepEqual((await rig.kept('shop')).entries.map((entry) => [entry.state, entry.what.words]), [['kept', after]]);
+  });
+
+test('a nav label still goes back after the service stopped in the middle of the turn', { timeout: 60_000 }, async (t) => {
+  const tmp = await scratch(t);
+  await writeFile(tmp.at('designs/shop/screens/home.html'), SHOP);
+  const first = await start(t, tmp);
+  await first.turn('turn-started');
+  await first.words('home', 'a', 'Pricing', 'Prices');
+  assert.match(await first.text('shop/.chamber/held.json'), /"by":\s*"home"/, 'found by the nav it is in');
+  await first.stop();
+  const rig = await start(t, tmp);
+  const theirs = SHOP.replace('</nav>', '<a href="blog.html">Blog</a></nav>');
+  await rig.agent('shop/screens/home.html', theirs);
+  await until('the label is back', async () => (await rig.text('shop/screens/home.html')) === theirs.replace('>Pricing<', '>Prices<'));
+});
+
+test('a row whose delete the user undid stays, with the value they typed in it', { timeout: 40_000 }, async (t) => {
+  const tmp = await scratch(t);
+  await writeFile(tmp.at('designs/numbers/data.json'), withTargets());
+  const row = (id: string, region: string, goal: number) => ({ id, values: { region, goal }, updated: '2026-12-01T00:00:00.000Z' });
+  const old = `${JSON.stringify({ schema: 'design-chamber/saved@1', dataset: 'targets', rows: [row('s_aaaaaaaaaa', 'North', 1), row('s_bbbbbbbbbb', 'South', 2)] }, null, 2)}\n`;
+  await mkdir(tmp.at('designs/numbers/saved'));
+  await writeFile(tmp.at('designs/numbers/saved/targets.json'), old);
+  const rig = await start(t, tmp);
+  const rel = 'numbers/saved/targets.json';
+  const type = async (op: object): Promise<{ undoId: string | null }> => rig.call('PATCH', '/data/numbers/saved/targets', { baseSha: sha256(await rig.text(rel)), ops: [op] });
+  await rig.turn('turn-started');
+  await type({ op: 'set', row: 's_aaaaaaaaaa', column: 'goal', value: 777 });
+  const { undoId } = await type({ op: 'delete', row: 's_aaaaaaaaaa' });
+  await rig.call('POST', '/data/numbers/saved/targets/undo', { undoId });
+  const { rows } = JSON.parse(await rig.agent(rel, old.replace('South', 'Deep south'))) as { rows: { values: unknown }[] };
+  assert.deepEqual(rows.map((one) => one.values), [{ region: 'North', goal: 777 }, { region: 'Deep south', goal: 2 }]);
+});
