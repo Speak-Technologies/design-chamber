@@ -5,7 +5,7 @@ Design canvases, HTML pages and design systems, drawn inside OpenChamber. You as
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenChamber](https://img.shields.io/badge/openchamber-%E2%89%A5%202.8.0-4b5563)](#install)
 
-![A canvas wall in OpenChamber's dark theme: three screens (Home, Plans, Checkout) at Laptop and Phone sizes, numbered comment pins on the artboards, the Comments drawer with a Send 4 comments to chat button, and the ask bar along the bottom](docs/img/hero-wall-pins.png)
+![A canvas wall in OpenChamber's dark theme: three screens (Home, Plans, Checkout) at Laptop and Phone sizes, numbered comment pins on the artboards, and the Comments drawer with a Send 4 comments to chat button](docs/img/hero-wall-pins.png)
 
 ## What it is
 
@@ -68,7 +68,7 @@ The rail shows a compact list with search, All / Canvases / Pages tabs and a **S
 
 Screens are rows and device sizes are columns. The wall pans and zooms freely. **Edit** mode picks elements to comment on or change. **Play** mode lets you click through the prototype inside its artboard. In the rail the same wall fits to the panel width.
 
-![The compact viewer in the rail in light theme: two dashboard screens as artboards, a toolbar with Edit and Play, zoom controls and a Screen button, and the ask bar below](docs/img/rail-viewer-light.png)
+![The compact viewer in the rail in light theme: two dashboard screens as artboards, a toolbar with Edit and Play, zoom controls and a Screen button](docs/img/rail-viewer-light.png)
 
 **Screens and directions.** In Edit mode, a **⋯** menu on each screen offers Duplicate, Move up, Move down, Move to trash and **Try 3 directions…**. On the full-screen page you can drag screens to reorder them. When the agent makes variations of a screen, they show as a row (Current, A, B, C) and **Keep this one** picks the winner. A canvas holds up to 40 screens. Every one of these is a hand edit: a version is saved first and Undo is offered.
 
