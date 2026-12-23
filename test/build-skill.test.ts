@@ -319,18 +319,18 @@ describe('the build refuses, with one sentence and nothing written (playbook B.5
     ['a doc that names a doc that does not exist', { 'reference/choose.md': '# choose\n\nRead reference/nowhere.md.\n' }, /^build: the design-chamber skill's reference\/choose\.md names reference\/nowhere\.md, which was not built\.$/],
     ['a chooser that names a doc of a type that does not ship', { 'CHOOSER.md': `${SYNTHETIC_CHOOSER}- Video. Read reference/nowhere.md.\n` }, /^build: the design-chamber skill's SKILL\.md names reference\/nowhere\.md, which was not built\.$/],
     [
-      'the reference docs together over 145 000',
+      'the reference docs together over 146 000',
       Object.fromEntries([
         ...['choose', 'recipes-make', 'recipes-app', 'recipes-social', 'recipes-plan', 'recipes-flows', 'motion', 'see'].map((name) => [`reference/${name}.md`, `# ${name}\n\n${'a'.repeat(SKILL_REFERENCE_DOC_MAX - 100)}\n`]),
         ...['page', 'canvas', 'system', 'whiteboard', 'data'].map((name) => [`reference/${name}.md`, typeDoc(name, `${'a'.repeat(10_500)}\n`)]),
       ]),
-      /^build: the design-chamber skill's reference docs are \d+ characters together; the cap is 145000\.$/,
+      /^build: the design-chamber skill's reference docs are \d+ characters together; the cap is 146000\.$/,
     ],
   ];
 
   for (const [label, change, sentence] of cases) {
     test(label, async (t) => {
-      assert.equal(SKILL_REFERENCE_TOTAL_MAX, 145_000);
+      assert.equal(SKILL_REFERENCE_TOTAL_MAX, 146_000);
       const packageRoot = await syntheticRules(t, change);
       const distDir = await distWith(t, []);
       // Everything shipped is the largest build, so a size or total cap that bites bites here.

@@ -43,7 +43,7 @@ This build ships every type: page, canvas, design system, whiteboard and data pa
 
 ## Sizes
 
-Measured on the source files, in characters. Each guide stays under the 12,000 cap, and all of them together under 145,000 (raised from 130,000 for the motion code). The total can be large because an agent opens about five files for one job; the cap per file is the one that protects it.
+Measured on the source files, in characters. Each guide stays under the 12,000 cap, and all of them together under 146,000 (raised from 130,000 for the motion code, then by 1,000 when the data pages and the canvas tools met). The total can be large because an agent opens about five files for one job; the cap per file is the one that protects it.
 
 | File | With nothing shipped | With every type shipped |
 |---|---|---|
@@ -68,7 +68,7 @@ Measured on the source files, in characters. Each guide stays under the 12,000 c
 | `recipes-flows.md` | not shipped | 10,477 |
 | `data.md` | not shipped | 9,833 |
 | `data-show.md` | not shipped | 2,517 |
-| **All reference docs** (cap 145,000) | 105,575 | 143,538 |
+| **All reference docs** (cap 146,000) | 105,575 | 145,608 |
 | SKILL.md (cap 19,000) | 18,684 | 18,972 |
 
 ## Making a video
