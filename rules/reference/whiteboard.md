@@ -51,7 +51,7 @@ Minimal `board.json`:
 ## Write order
 1. `artifact.json`.
 2. Pictures and video into `assets/`, each under a new name.
-3. `board.json` when making something new: save in 2 to 4 passes, each one whole and valid. Sections and titles first, then what is in them, then arrows; but a flow's arrows go in the same pass as its boxes. Small changes: one save. Never wait, split or slow down just for show.
+3. `board.json` when making something new: save in 2 to 4 passes, each one whole and valid. Sections and titles, then what is in them, then arrows (a flow's with its boxes). Small changes: one save. Never wait, split or slow down just for show.
 4. `dc check <slug>`, then look at the pictures.
 
 ## Layout

@@ -1349,3 +1349,21 @@ describe('what the agent’s notice counts', () => {
     doc.dispose();
   });
 });
+
+describe('the agent changes only the board’s settings', () => {
+  test('there is a notice with Undo, and Undo takes the setting back', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    rig.agent(serializeBoard({ ...START, settings: { grid: 'lines' } }));
+    await rig.deliver();
+    const notice = doc.state().notices.find((entry) => entry.kind === 'agent-change');
+    // Mutation: leave `diff.board` out of what makes the notice: there is none, and nothing to undo it with.
+    assert.ok(notice?.kind === 'agent-change');
+    assert.deepEqual([notice.count, notice.undoable], [0, true]);
+    assert.equal(doc.undoAgentChange(notice.id).ok, true);
+    await rig.drain(doc);
+    assert.equal(rig.file().settings?.grid, undefined);
+    assert.deepEqual(kinds(doc.state().notices), ['agent-undone']);
+    doc.dispose();
+  });
+});

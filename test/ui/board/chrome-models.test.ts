@@ -590,3 +590,11 @@ test('a notice about new items says added, not changed', () => {
   assert.equal(notice(5, 4), 'The agent added 4 items and changed 1 on Ideas');
   assert.equal(notice(3, 0), 'The agent changed 3 items on Ideas');
 });
+
+test('a change to the settings alone says so, with Undo and no Show, in the board’s words and the drawings’', () => {
+  const notice: ChromeNotice = { kind: 'agent-change', id: 'n', count: 0, pageId: 'p', pageTitle: 'Ideas', clashes: [], undoable: true, prunedUndo: false };
+  assert.equal(noticeView(notice).text, 'The agent changed the board’s settings');
+  assert.deepEqual(noticeView(notice).actions.map((action) => action.label), ['Undo']);
+  assert.equal(noticeView(notice, undefined, DRAWINGS_WORDS).text, 'The agent changed the drawings’ settings');
+  assert.equal(noticeView({ kind: 'agent-undone', id: 'n', count: 0 }).text, 'The agent’s change to the board’s settings is undone.');
+});

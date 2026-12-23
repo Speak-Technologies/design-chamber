@@ -801,7 +801,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       for (const ref of [...diff.topics.added, ...diff.topics.removed, ...diff.topics.changed]) still.delete(ref.map);
       const seen = summary.pages.map((entry) => ({ page: entry.page, ids: entry.ids.filter((id) => !still.has(id)) })).filter((entry) => entry.ids.length > 0);
       let record = records.find((entry): entry is AgentRecord => entry.kind === 'agent');
-      if (record === undefined && (seen.length > 0 || summary.pageChanges > 0 || clashes.length > 0)) {
+      if (record === undefined && (seen.length > 0 || summary.pageChanges > 0 || diff.board.length > 0 || clashes.length > 0)) {
         record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), titles: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false, undoGone: false, redo: [] };
         addNotice(record);
       }
@@ -1416,7 +1416,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // What this undo took away, to bring back with Redo: the newest undo's ops go first.
       if (outcome.inverse !== undefined) record.redo = [...outcome.inverse, ...record.redo];
       if (scope !== null) for (const set of record.pages.values()) for (const id of scope) set.delete(id);
-      if (record.inverse.length === 0) {
+      // What is left may be only places nobody can see (`unseenMoves`): then all there was to tell of is undone.
+      const told = record.pageChanges > 0 || [...record.pages.values()].some((set) => set.size > 0) || record.inverse.some((op) => op.op === 'board-set');
+      if (record.inverse.length === 0 || !told) {
         dropNotices((entry) => entry === record);
         addNotice({ kind: 'plain', notice: { kind: 'agent-undone', id: record.id, count: scope === null ? count : scope.size }, redo: record.redo });
       }

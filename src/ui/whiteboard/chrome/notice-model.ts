@@ -134,6 +134,8 @@ export type NoticeWords = {
   readOnly: string;
   opensAgain: string;
   newer: string;
+  /** What the agent changed when it changed no item. */
+  settings: string;
 };
 export const BOARD_WORDS: NoticeWords = {
   here: 'this board',
@@ -146,6 +148,7 @@ export const BOARD_WORDS: NoticeWords = {
   readOnly: 'The board is read only until the file is fixed.',
   opensAgain: 'The board opens again once the file reads.',
   newer: 'This board was made by a newer Design Chamber. You can look at it here, but not change it.',
+  settings: 'the board’s settings',
 };
 export const DRAWINGS_WORDS: NoticeWords = {
   here: 'this wall',
@@ -158,6 +161,7 @@ export const DRAWINGS_WORDS: NoticeWords = {
   readOnly: 'The drawings are read only until the file is fixed.',
   opensAgain: 'The drawings show again once the file reads.',
   newer: 'These drawings were made by a newer Design Chamber. You can look at them here, but not change them.',
+  settings: 'the drawings’ settings',
 };
 
 /** `pages`: the board's pages now; an agent change on a page that is gone says the page was removed. */
@@ -174,8 +178,10 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[], wor
       const title = shortText(notice.pageTitle) || words.here;
       const added = Math.min(notice.added ?? 0, notice.count);
       const what = added === 0 ? `changed ${plural(notice.count, 'item')}` : added === notice.count ? `added ${plural(added, 'item')}` : `added ${plural(added, 'item')} and changed ${notice.count - added}`;
-      const text = `The agent ${what} on ${title}`;
-      const actions: NoticeAction[] = [{ id: 'show', label: 'Show', describe: 'Show the items the agent changed' }];
+      // No item and no page: only the file's settings changed, and there is nothing to show.
+      const onlySettings = notice.count === 0 && notice.clashes.length === 0;
+      const text = onlySettings ? `The agent changed ${words.settings}` : `The agent ${what} on ${title}`;
+      const actions: NoticeAction[] = onlySettings ? [] : [{ id: 'show', label: 'Show', describe: 'Show the items the agent changed' }];
       if (notice.undoable) actions.push({ id: 'undo', label: 'Undo', describe: 'Undo the agent’s changes' });
       const lines: string[] = [];
       if (notice.clashes.length > 0) lines.push(agentClashSentence(notice.clashes.length, notice.count));
@@ -185,9 +191,10 @@ export const noticeView = (notice: BandNotice, pages?: readonly PageEntry[], wor
     }
     case 'agent-undone': {
       // A sentence of what is now, and Redo, the opposite of the Undo that led here (never Undo on an undo).
-      const what = plural(notice.count, 'item');
-      const text = `The agent’s changes to ${what} are undone.`;
-      return { id: notice.id, tone: 'info', text, detail: null, actions: [{ id: 'redo-agent', label: 'Redo', describe: `Redo the agent’s changes to ${what}` }], clashes: [], announce: text };
+      const what = notice.count === 0 ? words.settings : plural(notice.count, 'item');
+      const [change, is] = notice.count === 0 ? ['change', 'is'] : ['changes', 'are'];
+      const text = `The agent’s ${change} to ${what} ${is} undone.`;
+      return { id: notice.id, tone: 'info', text, detail: null, actions: [{ id: 'redo-agent', label: 'Redo', describe: `Redo the agent’s ${change} to ${what}` }], clashes: [], announce: text };
     }
     case 'other-view': {
       const text = otherViewSentence(notice.clashes.length);
