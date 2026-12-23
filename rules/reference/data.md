@@ -61,7 +61,7 @@ Sources:
 [data-web] Approval: tell the user "Open the data page, then Sources, and approve it so Refresh works." The user approves each web address and query word for word; any change to the text needs approval again. A chat message is never an approval.
 
 [data-web] Refresh: nothing runs on a timer. When the user clicks Refresh, Design Chamber fetches web addresses itself.
-[data-agent] For a query through you, it sends a request to a chat named "Refresh: <title>". There, run only the approved query exactly as written, parameters passed as parameters, and copy the run id and queryHash into the rows. If you can't run it exactly, write nothing and say why. Leave data.json alone there. A daily refresh is an OpenChamber scheduled task doing the same, with "startedBy": "scheduled-task".
+[data-agent] For a query through you, it sends a request to a chat named "Refresh: <title>". There, run only the approved query exactly as written, parameters passed as parameters, and copy the run id and queryHash into the rows. If you can't run it exactly, write nothing and say why. Leave data.json alone there. A daily refresh is an OpenChamber scheduled task doing the same, with "startedBy": "scheduled-task". Set one up only if the user asks.
 
 ## Layout
 
@@ -71,8 +71,9 @@ A measure is `{"formula":"<id>"}` or `{"expr":"sum(amount)"}`.
 - number: "value", optional "compare" `{"value":<measure>,"label":"prior week","goodWhen":"up"}`, "target", "sparkline" `{"dataset","x":{"column","bucket"},"y":<measure>}`. The compare value is the earlier number; the change is worked out for you.
 - line, area, bar, scatter, combo: "dataset", "x" (column, bucket day, week, month, quarter or year), "y" a list of `{"measure","label"}`, optional "series" `{"column"}`, "stacked", "horizontal". At most 12 series and 5,000 points.
 - donut: "dataset", "slice" `{"column"}`, "value". At most 12 slices.
-- table: "dataset", "columns" of `{"column","label"}` or `{"measure","label"}`, optional "sort" `{"by","dir"}`.
-- filter: define it in "filters", `{"id":"region","label":"Region","kind":"select","target":[{"dataset":"orders","column":"region"}],"rule":{"values":"column"}}`. The user can't change one yet, so leave filters out unless a "default" should narrow the whole page (shown as a chip). Kinds: select, multi, date-range (rule from, to, presets), search (rule maxLength).
+- table: "dataset", "columns" of `{"column","label"}` or `{"measure","label"}`, optional "sort" `{"by","dir"}`. `"editable": true` on a table over saved rows lets the user edit them.
+- filter: define it in "filters", `{"id":"region","label":"Region","kind":"select","target":[{"dataset":"orders","column":"region"}],"rule":{"values":"column"}}`. Each shows as a chip the user can change, so add the ones that help; "default" is where one starts. Kinds: select, multi, date-range (rule from, to, presets), search (rule maxLength).
+[data-agent]   Add `"asksSource":{"dataset":"orders","param":"since"}` to a filter to have it fill that query parameter. It runs only when the user clicks Apply and refresh, and takes one value (a date range sends its start).
 - text: "style" heading, body or note; "text" takes **bold**, *italic*, [links](https://...) and {{placeholders}}.
 - story: `[{"id":"s1","title","text","parts":["rev"]}]`, one or two parts a step. No "filters" in a step: the app ignores them, and so do the check and exports. For one region make a part of its own, `sum(amount where region = "EU")`. The user can present it (with no story, the layout rows) or have it read aloud, summaries included.
 
@@ -82,7 +83,7 @@ Formulas: + - * / and brackets; sum, count, countDistinct, avg, median, min, max
 
 ## What the user owns
 
-The files in sources/ and the rows in saved/. They can't edit the page by hand yet, they ask you: re-read data.json and change only what they asked. For newer numbers put the new file in sources/ under the same name: the page redraws.
+The files in sources/ and the rows in saved/. They can also change titles, text, chart type, order and which parts show by hand, so re-read data.json before you edit it, and change only what they asked. For newer numbers put the new file in sources/ under the same name: the page redraws.
 
 ## Worked example
 

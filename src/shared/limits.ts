@@ -1215,7 +1215,7 @@ export const DATA_CHECK_COMPUTE_MS = 20_000;
 export const DATA_CHECK_RENDER_BUDGET_MS = 60_000;
 export const DATA_CHECK_THEME_BYTES_MAX = 2_048;
 /** `rules/reference/data.md`. */
-export const DATA_GUIDE_TEXT_MAX = 10_400;
+export const DATA_GUIDE_TEXT_MAX = 10_800;
 
 // ---- end Phase 4: Data ----
 

@@ -73,7 +73,10 @@ The builder skill now teaches how complete a system should be and how the agent 
 public web addresses and queries through the agent. Lines marked `[data-web]` or `[data-agent]` are built in only when
 `DATA_SOURCE_KINDS_SHIPPED` holds that kind, and both are in it now. The guide says how a query's changing values are
 declared (`params`), that a parameter's default is part of what the user approves, that a certified query still needs
-approval, and how rows are written to `incoming/`. Its cap went from 10,000 to 10,400 characters
+approval, and how rows are written to `incoming/`. It also says to add filters the user can change, to link one to a query
+parameter with `asksSource` (it waits for Apply and refresh), to mark a table over saved rows `"editable": true`, to
+re-read `data.json` before editing because the user can change the page by hand, and to set up a daily refresh task only
+if the user asks. Story steps still take no filters. Its cap went from 10,000 to 10,800 characters
 (`DATA_GUIDE_TEXT_MAX`) so nothing had to be cut. The `/data` chip names the same sources and asks the agent to say which
 queries need approval.
 
