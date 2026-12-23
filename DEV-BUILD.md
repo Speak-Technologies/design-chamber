@@ -1,12 +1,12 @@
-# Dev build 12 (version 0.11.0-dev.12)
+# Dev build 13 (version 0.11.0-dev.13)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/dev at 3871bf5e842549acc4b6b6c2e632ac1e5add00a3
+- Source: origin/dev at eb7ba41cf77ff85d3887d913410bdff00b476dd9
 - Merged on top: nothing
-- Built: 2026-12-23T11:43:46.203Z
+- Built: 2026-12-23T13:28:39.967Z
 - Node: v26.13.0
-- CI when it was built: typecheck, build and SDK package check passed; full test suite passed in CI on Ubuntu, Windows and Fedora
+- CI when it was built: typecheck, build and SDK package check passed; full suite passed in CI on Ubuntu, Windows, Fedora and macOS
 
 ## Go back to the release
 
@@ -18,8 +18,19 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
+eb7ba41c Merge pull request #82 from Speak-Technologies/ci/macos
+5e9da5d3 test(macos): the change-time test writes until the file's change time is past the watch's start; one ENOSPC and the default board time everywhere but macOS
+88a66664 Merge dev (PR #83) into ci/macos: both sides kept
+8b5c9a46 Merge fix/guard-put-back into ci/macos: the review's test repair and KI-605
+05649ce4 test(data): the refresh tests wait for a run to say it failed, not 15 ms: the history line is written to the disk first, and a busy machine takes longer
 3871bf5e Merge pull request #83 from Speak-Technologies/fix/blank-board-writing
+b3733b40 test(watch): the Mac change-time test sets the time back exactly, so it can fail; KI-605, many broken saves in a row are told late
+bf445dbe Merge fix/guard-put-back into ci/macos: Mac CI checks the watcher and guard fixes too
+69e75951 fix(watch): on macOS a file written before the watch began is not told as the agent's save; tests: the watcher tests wait until the platform's watch is live, and the refresh test for the run's end
+a7e7729c test(macos): five tests corrected for the Mac: Chrome's half-scale thumbnails, the 80 character problem value, a late folder event, board time on a slow machine, and swipes that carry the finger's own times
+92a88e72 fix(watch): no view is told of a board caught half written before the user's edit is back in it; the guard looks again until the file is whole
 1c21c6c8 docs: log three rough edges the user found (KI-602 to KI-604)
+db4c89c5 ci(macos): run the whole suite on macOS too; three tests that assumed Linux corrected; docs say macOS is in CI
 9d10f99c docs: a new blank whiteboard does not read as the agent writing
 f3116116 docs: bring the Where we are line in AGENTS.md up to date
 64a9d2ce fix(watch): a blank whiteboard the user just made no longer reads as the agent writing
@@ -37,15 +48,4 @@ f77a64bc Merge feat/watch-guard2 (51a4db3d: the guard for screens, stylesheets, 
 3690fd71 docs(watch): KI-599, a turn's version named "Before your edits" after a lost board change
 51a4db3d fix(watch): a value in a card, row or list item goes back only while that row still has its own name, so a price the agent moved to another row is never written over
 4b3da3db fix(watch): a board change that can't go back is always in Versions, and a board that doesn't open at the turn's end lists what was held as lost (KI-590)
-626f4808 docs(watch): KI-594 (designs folder compared as written with a project's path behind a link) and KI-595 (the minimap clips Ask the agent at 1000 px)
-152998e1 Merge origin/dev (33dbe810: data pages, and the data approvals' path fix for linked and short-name folders) into feat/watch-live
-33dbe810 Merge pull request #80 from Speak-Technologies/feat/data-steps
-739ca5b9 fix(watch): a value in a long list or table whose rows differ by one word goes back again, by the eight rows on each side of it
-2f2dd43c fix(watch): the guard puts common edits back again: a rule is its selector, a value is found by the named part it is in, and a deleted row is said as removed
-ecb7d9a3 fix(data): approvals, the library list and Undo work when the designs or settings folder is reached through a link or a Windows short name; links inside those folders are still refused
-41eaf8c8 fix(watch): on the full-screen canvas the drawings notice sits above the toolbar, as in the rail, so it covers nothing of the watch bar or Kept (a watch-canvas check at 1400 and 1000 px)
-f01c09de test(watch): the drawings walk looks for the drawings step after the screen, not the bar's earlier words
-a2f59e92 fix(data): a filter's own default the data doesn't take is refused like a step value: no chip or export header names it, and dc check reports it when the source has rows
-95e07ac9 fix(merge): the data guide's cap is 11,000: data pages and Watch both added to it (10,970 characters); the Watch doc says what happens to drawings
-d45b8a56 Merge feat/data-steps (a3754aec, with origin/dev e3720380) into feat/watch-live
 ```

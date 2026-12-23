@@ -40839,8 +40839,11 @@ var startWatcher = (options) => {
   const sweepTicks = Math.max(1, Math.floor(options.sweepTicks ?? SWEEP_TICKS));
   const fingerprint = options.fingerprint ?? ((dir, { nested }) => takeFingerprint(dir, void 0, nested));
   const watchImpl = options.watchImpl ?? (process.platform === "linux" ? linuxRecursiveWatch : fsWatch2);
+  const tellsHistory = options.tellsHistory ?? process.platform === "darwin";
   let stopped = false;
   let currentRoot = settings.root();
+  let began = Date.now() + 1;
+  let baseline = /* @__PURE__ */ new Map();
   let watcher = null;
   let watchErrorLogged = false;
   let pollOnly = false;
@@ -40908,6 +40911,7 @@ var startWatcher = (options) => {
     knownSystems = listing.systems;
     for (const slug of knownSlugs) fingerprints.set(slug, await fingerprint(path24.join(root, slug), { nested: true }));
     for (const id2 of knownSystems) fingerprints.set(systemKey(id2), await fingerprint(systemDirOf(root, id2), { nested: true }));
+    if (root === currentRoot) baseline = new Map(fingerprints);
   };
   const systemDirOf = (root, id2) => path24.join(root, SYSTEMS_DIR, id2);
   const readSystems = async (root) => {
@@ -40980,6 +40984,15 @@ var startWatcher = (options) => {
       if (ours && !theirs) files2.delete(folder);
     }
   };
+  const dropHistory = async (key, dir, files2, now) => {
+    if (!tellsHistory) return;
+    for (const rel of [...files2]) {
+      const value = now.get(rel);
+      if (value === void 0 || rel.endsWith("/") || baseline.get(key)?.get(rel) !== value) continue;
+      const changed = await stat9(path24.join(dir, rel)).then((info) => info.ctimeMs, () => Infinity);
+      if (changed < began && changed % 1e3 !== 0) files2.delete(rel);
+    }
+  };
   const flushSlug = async (slug, files2) => {
     if (stopped) return;
     const dir = path24.join(currentRoot, slug);
@@ -40999,6 +41012,7 @@ var startWatcher = (options) => {
     const next = await fingerprint(dir, { nested: true });
     fingerprints.set(slug, next);
     if (previous !== void 0) for (const key of diffFingerprints(previous, next)) files2.add(key);
+    await dropHistory(slug, dir, files2, next);
     const hasReferences = takeReferences(files2);
     if (takeIncoming(new Set(files2)) && await isDataPage(dir, slug)) {
       takeIncoming(files2);
@@ -41037,6 +41051,7 @@ var startWatcher = (options) => {
     const next = await fingerprint(dir, { nested: true });
     fingerprints.set(key, next);
     if (previous !== void 0) for (const changed of diffFingerprints(previous, next)) files2.add(changed);
+    await dropHistory(key, dir, files2, next);
     await dropEchoes(systemSelfWritesKey(id2), dir, files2);
     const hasChecks = files2.delete(CHECK_REPORT);
     const rest = [...files2].sort();
@@ -41157,6 +41172,8 @@ var startWatcher = (options) => {
     knownSystems = /* @__PURE__ */ new Set();
     knownLoose = "";
     fingerprints.clear();
+    baseline = /* @__PURE__ */ new Map();
+    began = Date.now() + 1;
     sweepCursor = 0;
     hub.emit({ slug: null, kind: "root" });
     startFsWatch();
@@ -61230,6 +61247,7 @@ var KEPT_CHANGED_MESSAGE = "That part has changed since.";
 var KEPT_BODY_MESSAGE = "The request is not valid.";
 var BUSY_RETRY_MS2 = [40, 80, 120];
 var RETRY_MS = 1e3;
+var HALF_LOOK_MS = 40;
 var FINISH_MS_MAX = 1e4;
 var LAST_TRIES_MAX = 3;
 var AGENT_SAVES_MAX = 1e3;
@@ -61266,6 +61284,7 @@ var createGuard = (deps) => {
   const tries = /* @__PURE__ */ new Map();
   const retries = /* @__PURE__ */ new Map();
   const known = /* @__PURE__ */ new Map();
+  const half = /* @__PURE__ */ new Set();
   const owing = /* @__PURE__ */ new Map();
   const warned = /* @__PURE__ */ new Set();
   let generation = 0;
@@ -61493,6 +61512,7 @@ var createGuard = (deps) => {
       outcome = error.outcome;
     }
     if (outcome === "changed") return outcome;
+    if (merged.unread === true && was !== null) half.add(fileKey2(item2.slug, name));
     if (merged.held !== void 0 && state.held.has(name)) state.held.set(name, merged.held);
     const gone2 = merged.unread === true && last2 && adapter.owed === void 0;
     if (merged.unread === true && !gone2) return outcome;
@@ -61774,9 +61794,11 @@ var createGuard = (deps) => {
       const from = generation;
       let late = false;
       let timer = null;
-      const work2 = quietly(
+      const keys = names.map((name) => fileKey2(slug, name));
+      const look = () => quietly(
         slug,
         chained(slug, async () => {
+          for (const key of keys) half.delete(key);
           if (!states.has(slug) && !await deps.peek(slug)) {
             if (from === generation) states.set(slug, null);
             return;
@@ -61786,6 +61808,13 @@ var createGuard = (deps) => {
           });
         })
       );
+      const work2 = (async () => {
+        await look();
+        while (!late && !disposed && from === generation && keys.some((key) => half.has(key))) {
+          await delay3(HALF_LOOK_MS);
+          if (!late) await look();
+        }
+      })();
       const limit = new Promise((resolve) => {
         timer = setTimeout(() => {
           late = true;
@@ -61933,6 +61962,7 @@ var createGuard = (deps) => {
       states.delete(slug);
       agentSaves.delete(slug);
       for (const key of [...known.keys()]) if (key.startsWith(`${slug}\0`)) known.delete(key);
+      for (const key of [...half]) if (key.startsWith(`${slug}\0`)) half.delete(key);
       stopOwing(slug);
     },
     reset() {
@@ -61941,6 +61971,7 @@ var createGuard = (deps) => {
       agentSaves.clear();
       tries.clear();
       known.clear();
+      half.clear();
       for (const slug of [...owing.keys()]) stopOwing(slug);
       for (const timer of retries.values()) clearTimeout(timer);
       retries.clear();
