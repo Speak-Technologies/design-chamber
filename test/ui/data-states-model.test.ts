@@ -62,6 +62,7 @@ test('held rows mark the lines that differ', () => {
   assert.equal(words?.effect.includes('doesn’t approve'), true);
   const own = liveApproval('changed', { held: { text: liveApproval('changed').text, hash: liveApproval('changed').hash, count: 1, at: '' } });
   assert.equal(heldView(own, '')?.approves, true);
+  assert.equal(heldView({ ...own, refused: 'It has hidden characters.' }, '')?.approves, false);
   assert.equal(heldView(own, '')?.compare?.differs, false);
   assert.equal(heldView(liveApproval('approved'), ''), null);
 });

@@ -9,6 +9,7 @@ import path from 'node:path';
 import type { DataPageResponse, DatasetStatus, DatasetView, DataVersionOnShow, RefreshRunView } from '../../shared/api.ts';
 import { parseArtifactJson } from '../../shared/artifact-types.ts';
 import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
+import { loadedValues } from '../../shared/data/loaded-with.ts';
 import { parseDataJson, type ParseDataJsonResult } from '../../shared/data/data-json.ts';
 import { ENCODING_LABEL } from '../../shared/data/read/encoding.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
@@ -153,7 +154,7 @@ export const pageDatasets = async (page: PageFiles, localeDateOrder?: 'dmy' | 'm
     if (source.kind === 'web' || source.kind === 'agent') {
       const record = live.rows[dataset.id];
       if (record === undefined) out.push({ id: dataset.id, dataset, source: null, failed: NEVER_LOADED, asOf: null, stale: false, bytes: null });
-      else out.push({ id: dataset.id, dataset, ...(await acceptedSource(pageKeyPrefix(page.slug), page.dir, dataset, record, again)), asOf: record.acceptedAt, stale: isStale(page.definition, live, dataset.id, now()) });
+      else out.push({ id: dataset.id, dataset, ...(await acceptedSource(pageKeyPrefix(page.slug), page.dir, dataset, record, again)), asOf: record.acceptedAt, stale: isStale(page.definition, live, dataset.id, now()), loadedWith: loadedValues(source, record.params) });
       continue;
     }
     if (source.kind === 'file') {
@@ -348,6 +349,7 @@ export const datasetViews = async (page: PageFiles, datasets: readonly PageDatas
       // A label only: it never changes `approval` or the status above.
       certifiedIn: isLive && dataset.source.kind === 'agent' && certified?.hashes.has(canonicalSource(dataset.source).hash) === true ? certified.project : null,
       verified: isLive ? (record?.verified ?? null) : null,
+      loadedWith: rows === null ? null : (found?.loadedWith ?? null),
       badValues: 0,
       usedBy: usedByOf(page.definition, dataset.id),
     });

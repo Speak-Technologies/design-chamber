@@ -23,6 +23,7 @@ import {
   DATA_SUMMARY_MAX,
   DATA_TEXT_MAX,
 } from '../limits.ts';
+import { loadedText, type LoadedValue } from './loaded-with.ts';
 import { chartShape } from './scene/charts.ts';
 import { donutShape } from './scene/donut.ts';
 import { TABLE } from './scene/table.ts';
@@ -83,6 +84,8 @@ export type PlanDataViewInput = {
   definition: unknown;
   /** The query's results; `null` while they load. */
   results: readonly PartResult[] | null;
+  /** What each source's rows were loaded with (a page answer's `datasets`): the header says it when it isn't the usual. */
+  datasets?: readonly { id: string; loadedWith?: readonly LoadedValue[] | null }[];
   /** CSS px of the area the page is drawn in. */
   width: number;
   /** Default the dashboard. */
@@ -348,8 +351,12 @@ const chipValue = (value: unknown): string => {
   return 'All';
 };
 
-/** The header's chips: each filter at its default. A story step's own filters are not used (Phase 5). */
-const readChips = (filters: unknown): ViewPlan['header']['filters'] => {
+/**
+ * The header's chips: each filter at its default, or at the value its source was really loaded with, then the values
+ * loaded that no filter names. A story step's own filters are not used (Phase 5).
+ */
+const readChips = (filters: unknown, datasets: unknown, loaded: NonNullable<PlanDataViewInput['datasets']>): ViewPlan['header']['filters'] => {
+  const changed = new Map<string, LoadedValue & { id: string }>(loaded.flatMap(({ id, loadedWith }) => (loadedWith ?? []).filter((one) => one.changed).map((one) => [`${id}:${one.name}`, { id, ...one }] as const)));
   const out: ViewPlan['header']['filters'] = [];
   const seen = new Set<string>();
   const list = listOf(filters);
@@ -358,7 +365,14 @@ const readChips = (filters: unknown): ViewPlan['header']['filters'] => {
     const raw = list[i];
     if (!isObject(raw) || typeof raw.id !== 'string' || !DATA_ID_PATTERN.test(raw.id) || seen.has(raw.id)) continue;
     seen.add(raw.id);
-    out.push({ id: raw.id, label: oneLine(raw.label, DATA_LABEL_MAX) || raw.id, value: chipValue(raw.default) });
+    const asks = isObject(raw.asksSource) && typeof raw.asksSource.dataset === 'string' && typeof raw.asksSource.param === 'string' ? `${raw.asksSource.dataset}:${raw.asksSource.param}` : '';
+    const now = changed.get(asks);
+    changed.delete(asks);
+    out.push({ id: raw.id, label: oneLine(raw.label, DATA_LABEL_MAX) || raw.id, value: now === undefined ? chipValue(raw.default) : loadedText(now.value) });
+  }
+  for (const [key, { id, name, value }] of [...changed].slice(0, DATA_FILTERS_MAX)) {
+    const title = oneLine(listOf(datasets).find((one): one is Loose => isObject(one) && one.id === id)?.title, DATA_LABEL_MAX) || id;
+    out.push({ id: key, label: `${title}, ${name}`, value: loadedText(value) });
   }
   return out;
 };
@@ -669,7 +683,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     header: {
       title: oneLine(input.title, DATA_LABEL_MAX) || 'Untitled data page',
       viewName,
-      filters: readChips(definition.filters),
+      filters: readChips(definition.filters, definition.datasets, input.datasets ?? []),
       asOf: newest === null ? null : asOfText(format, newest),
       staleChip: anyStale ? 'Stale' : null,
       story,

@@ -469,6 +469,50 @@ test('rows of one address never look approved under another: a new address appro
   assert.equal((await view(w.rig)).status, 'fresh');
 });
 
+test('rows loaded with other values say so in every window, in the exports, and until they are loaded as usual', async (t) => {
+  const params = [
+    { name: 'since', type: 'date', default: '2026-10-01' },
+    { name: 'region', type: 'choice', choices: ['EU', 'US'], default: 'EU' },
+  ];
+  const parts = [{ id: 'list', kind: 'table', title: 'Rates', dataset: 'rates', columns: [{ column: 'region' }] }];
+  const filters = [{ id: 'where', label: 'Region', kind: 'select', target: [{ dataset: 'rates', column: 'region' }], rule: { values: ['EU', 'US'] }, default: 'EU', asksSource: { dataset: 'rates', param: 'region' } }];
+  const w = await webRig(t, [webSet('rates', { url: `http://${HOST}/rates.csv?since={since}&region={region}`, params }), webSet('other')], { exports: true, more: { parts, filters } });
+  await approve(w.rig);
+  assert.equal((await view(w.rig)).loadedWith, null);
+  await loaded(w.rig, { datasets: ['rates'], params: { region: 'US' } });
+  const usual = { name: 'since', value: '2026-10-01', changed: false };
+  assert.deepEqual((await view(w.rig)).loadedWith, [usual, { name: 'region', value: 'US', changed: true }]);
+  assert.equal((await view(w.rig, 'other')).loadedWith, null);
+  assert.deepEqual((await liveOf(w.rig)).rows.rates?.params, { since: '2026-10-01', region: 'US' });
+
+  const out = path.join(w.rig.tmp.root, '.downloads');
+  const notes = async (kind: string, options?: Record<string, unknown>): Promise<string[]> => {
+    const { job } = (await w.rig.call('POST', '/export-jobs', { kind, slug: SLUG, ...(options === undefined ? {} : { options }) })).json as ExportJobResponse;
+    const now = async () => ((await w.rig.call('GET', `/export-jobs/${job.id}`)).json as ExportJobResponse).job;
+    await until(`${kind} is written`, async () => (await now()).state === 'done');
+    return (await now()).result?.notes ?? [];
+  };
+  const said = 'Rates was loaded with Region: US, not with its usual values.';
+  assert.ok((await notes('data-csv', { dataset: 'rates' })).includes(said));
+  assert.ok((await notes('data-html')).includes(said));
+  const file = (await readdir(out)).find((name) => name.endsWith('.html'));
+  const html = await readFile(path.join(out, file ?? ''), 'utf8');
+  assert.match(html, />Region: US</);
+  assert.doesNotMatch(html, />Region: EU</);
+
+  // The usual values said by the page now decide what is unusual.
+  await write(w.rig, [webSet('rates', { params: [{ ...params[1], default: 'US' }] })]);
+  assert.deepEqual((await view(w.rig)).loadedWith, [{ name: 'region', value: 'US', changed: false }, { ...usual, changed: true }]);
+  await write(w.rig, [webSet('rates', { url: `http://${HOST}/rates.csv?since={since}&region={region}`, params })]);
+  w.clock.now += 6_000;
+  await loaded(w.rig, { datasets: ['rates'] });
+  assert.deepEqual((await view(w.rig)).loadedWith?.map((one) => one.changed), [false, false]);
+  assert.equal((await notes('data-csv', { dataset: 'rates' })).some((note) => note.includes('was loaded with')), false);
+
+  await writeFile(rowsFile(w.rig), '{}');
+  assert.equal((await view(w.rig)).loadedWith, null, 'rows that are not drawn were loaded with nothing');
+});
+
 test('opening the page loads an address approved without a refresh, however young the old rows are', async (t) => {
   const w = await webRig(t);
   await approve(w.rig);

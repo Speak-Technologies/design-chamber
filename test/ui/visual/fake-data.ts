@@ -728,6 +728,7 @@ const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {
   approval: 'none',
   certifiedIn: null,
   verified: null,
+  loadedWith: null,
   badValues: 0,
   usedBy: [],
   ...fields,

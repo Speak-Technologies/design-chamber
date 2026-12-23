@@ -24,6 +24,7 @@ import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
 import { decideIngest, missingColumn, type OpenRun } from '../../shared/data/ingest-decision.ts';
 import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ColumnHint } from '../../shared/data/read/types.ts';
+import { withDefaults } from '../../shared/data/loaded-with.ts';
 import { envelopeTable, parseRowsEnvelope, type ParsedRowsEnvelope } from '../../shared/data/rows.ts';
 import type { DataId, SourceKind } from '../../shared/data/types.ts';
 import { INCOMING_DIR } from '../../shared/design-files.ts';
@@ -42,6 +43,8 @@ import { dataJsonText, kindLaterSentence, readPage, type PageFiles } from './pag
 import { setImmediateYield, STORE_CHUNK_BYTES } from './store.ts';
 
 export const HELD_GONE = 'There are no held rows for this source any more.';
+export const HELD_NEWER = 'Newer rows arrived while you were reviewing these. Review them again.';
+export const HELD_APPROVAL_CHANGED = "This source's approval changed while you were reviewing the rows. Review them again.";
 export const HELD_CHANGED = "The held rows changed outside Design Chamber, so they can't be used. Discard them and refresh again.";
 export const HELD_FOR_QUERY = 'The rows came from a different query, so they are held for you to review.';
 export const HELD_FOR_VALUES = 'The rows came from other values than the ones you asked for, so they are held for you to review.';
@@ -359,7 +362,9 @@ export const createIngest = (deps: IngestDeps): IngestService => {
       return { state: 'held', run: decision.run, message: decision.reason === 'params' ? HELD_FOR_VALUES : HELD_FOR_QUERY };
     }
     const judged = live.approvals[id];
-    await acceptRows(deps, page, id, table, metaOf(envelope, decision.hash, decision.run, asked === undefined ? (envelope.params ?? envelope.query?.params) : Object.fromEntries(asked.params)), (draft) => {
+    // Accepted rows that don't name a value were judged to have used its default.
+    const loaded = dataset?.source.kind === 'agent' ? withDefaults(dataset.source.params ?? [], asked === undefined ? (envelope.params ?? envelope.query?.params ?? {}) : Object.fromEntries(asked.params)) : undefined;
+    await acceptRows(deps, page, id, table, metaOf(envelope, decision.hash, decision.run, loaded), (draft) => {
       // Another service on the same folder may have changed the decision since it was read above.
       if (draft.approvals[id]?.hash !== judged?.hash || draft.approvals[id]?.decision !== judged?.decision) throw new ApiError('conflict', HASH_CHANGED);
       // Newer rows than the ones that waited.
@@ -466,37 +471,53 @@ export const createIngest = (deps: IngestDeps): IngestService => {
     if ((isWaiting || left.length > 0) && mine === era) later(slug, DATA_INGEST_SETTLE_MS);
   };
 
-  const discard = (page: PageFiles, dataset: DataId, hash: string): Promise<boolean> =>
+  /** The held rows are still the very ones the user read. */
+  const assertRead = (held: LiveRecord['held'][string], body: Pick<HeldRowsBody, 'hash' | 'at'>): void => {
+    if (held.hash !== body.hash) throw new ApiError('conflict', HASH_CHANGED);
+    if (held.at !== body.at) throw new ApiError('conflict', HELD_NEWER);
+  };
+
+  const discard = (page: PageFiles, dataset: DataId, body: HeldRowsBody): Promise<boolean> =>
     updateLive(deps, page.slug, page.dir, 'decision', (draft) => {
       const held = draft.held[dataset];
       if (held === undefined) return false;
-      if (held.hash !== hash) throw new ApiError('conflict', HASH_CHANGED);
+      assertRead(held, body);
       delete draft.held[dataset];
       return note(draft, deps.now(), 'discarded', dataset, 'click');
     });
 
-  /** The held rows become the page's. Their query is approved with them only when it is the one the page has now. */
-  const useHeld = async (page: PageFiles, id: DataId, hash: string): Promise<boolean> => {
+  /**
+   * The held rows become the page's. Their query is approved with them only when it is the one the page has now and the
+   * review said so: the rows, the page's query and what happens to the approval all have to be as the user read them.
+   */
+  const useHeld = async (page: PageFiles, id: DataId, body: HeldRowsBody): Promise<boolean> => {
     if (!deps.kinds.includes('agent')) throw new ApiError('invalid', kindLaterSentence('agent'));
     const held = (await readPageLive(page.dir, page.slug, deps.keyFile)).live.held[id];
     if (held === undefined) throw new ApiError('not-found', HELD_GONE);
-    if (held.hash !== hash) throw new ApiError('conflict', HASH_CHANGED);
+    assertRead(held, body);
     const dataset = page.definition.datasets.find((one) => one.id === id);
     if (dataset?.source.kind !== 'agent') throw new ApiError('not-found', SOURCE_GONE);
+    const now = canonicalSource(dataset.source);
+    if (now.hash !== body.pageHash) throw new ApiError('conflict', HASH_CHANGED);
     const file = await readHeld(deps.keyFile, page, id, held);
     if (file === null) throw new ApiError('conflict', HELD_CHANGED);
     const { table } = await rowsTable(dataset, file, held.hash);
     const missing = missingColumn(table.columns, dataset.columns);
     if (missing !== null) throw new ApiError('invalid', missing);
-    const now = canonicalSource(dataset.source);
     const isPages = now.hash === held.hash && readApproval({ hash: now.hash, canonical: now.text }) !== null;
+    // Rows of another query only say what they say; the page's own fall back to its defaults, as accepted ones do.
+    const loaded = isPages ? withDefaults(dataset.source.params ?? [], file.params ?? {}) : file.params;
     let approved = false;
-    const meta: AcceptMeta = { by: 'agent', hash: held.canonical === '' ? null : held.hash, run: file.run ?? null, startedBy: file.startedBy, verified: file.verified ?? null, history: 'approve', ...(file.params === undefined ? {} : { params: file.params }) };
+    const meta: AcceptMeta = { by: 'agent', hash: held.canonical === '' ? null : held.hash, run: file.run ?? null, startedBy: file.startedBy, verified: file.verified ?? null, history: 'approve', ...(loaded === undefined ? {} : { params: loaded }) };
     await acceptRows(deps, page, id, table, meta, (draft) => {
-      if (draft.held[id]?.hash !== held.hash || draft.held[id]?.at !== held.at) throw new ApiError('conflict', HASH_CHANGED);
-      delete draft.held[id];
+      const still = draft.held[id];
+      if (still === undefined) throw new ApiError('not-found', HELD_GONE);
+      assertRead(still, body);
       const before = draft.approvals[id];
-      if (!isPages || (before?.hash === now.hash && before.decision === 'approved')) return;
+      const approves = isPages && !(before?.hash === now.hash && before.decision === 'approved');
+      if (approves !== body.approves) throw new ApiError('conflict', HELD_APPROVAL_CHANGED);
+      delete draft.held[id];
+      if (!approves) return;
       const at = new Date(deps.now()).toISOString();
       draft.approvals[id] = { decision: 'approved', hash: now.hash, canonical: now.text, at, loopback: null };
       draft.history.unshift({ at, what: 'approved', dataset: id, by: 'click' });
@@ -543,13 +564,14 @@ export const createIngest = (deps: IngestDeps): IngestService => {
       followed.set(slug, timer);
     },
 
-    decideHeld: async ({ slug, dir }, dataset, { hash, decision }) => {
+    decideHeld: async ({ slug, dir }, dataset, body) => {
+      const { decision } = body;
       const approved = await deps.locked(slug, async () => {
         const page = await readPage(slug, dir);
         if (page.parsed.readOnly) throw new ApiError('conflict', DATA_NEWER_WRITE);
-        const used = decision === 'approve' && (await useHeld(page, dataset, hash));
+        const used = decision === 'approve' && (await useHeld(page, dataset, body));
         // `discard` first makes a live.json that was moved aside worthless, and only then says there was nothing.
-        if (decision === 'discard' && !(await discard(page, dataset, hash))) throw new ApiError('not-found', HELD_GONE);
+        if (decision === 'discard' && !(await discard(page, dataset, body))) throw new ApiError('not-found', HELD_GONE);
         await dropHeldFile(dir, dataset);
         return used;
       });

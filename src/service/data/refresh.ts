@@ -17,6 +17,7 @@ import { randomInt } from 'node:crypto';
 import type { RefreshBody, RefreshResponse, RefreshRunState, RefreshRunView, RefreshSkipReason } from '../../shared/api.ts';
 import { checkParams, fillAddress, readApproval, type ParamValue } from '../../shared/data/approval.ts';
 import { missingColumn } from '../../shared/data/ingest-decision.ts';
+import { withDefaults } from '../../shared/data/loaded-with.ts';
 import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ColumnHint, ReadTable } from '../../shared/data/read/types.ts';
 import { sniffDataFile } from '../../shared/data/sniff.ts';
@@ -279,7 +280,7 @@ export const createRefresh = (deps: RefreshDeps): RefreshService => {
       if (signal.aborted) return null;
       // From here the rows land whatever is pressed, so Stop leaves this one to finish.
       entry.keeping = true;
-      await acceptRows(deps, now.page, entry.id, table.table, { by: 'web', hash: entry.hash, run: run.id, startedBy: run.by, verified: null, history: run.by, params: entry.values, read });
+      await acceptRows(deps, now.page, entry.id, table.table, { by: 'web', hash: entry.hash, run: run.id, startedBy: run.by, verified: null, history: run.by, params: withDefaults(before.source.params ?? [], entry.values), read });
       deps.forget(run.slug);
       return null;
     });

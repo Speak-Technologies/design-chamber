@@ -89,7 +89,7 @@ export const planView = async (source: Pick<DataExportSource, 'engine'>, page: P
     const step = (page.definition.story ?? [])[view.step - 1];
     if (step !== undefined) results = (await source.engine().query({ ...input, body: { filters: {}, view: 'story', step: step.id } })).results;
   }
-  const plan = planDataView({ slug: page.slug, title: page.title, definition: page.definition, results, width, view, locale: look.locale, timeZone: look.timeZone });
+  const plan = planDataView({ slug: page.slug, title: page.title, definition: page.definition, results, datasets: input.datasets, width, view, locale: look.locale, timeZone: look.timeZone });
   return { plan, results };
 };
 

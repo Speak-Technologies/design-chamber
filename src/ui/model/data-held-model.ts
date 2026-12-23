@@ -95,7 +95,8 @@ export const heldView = (view: ApprovalView, when: string): HeldView | null => {
       : compare.differs
         ? null
         : 'The words are the same. The rows were made with other values, another tool or other limits than the ones you approved.';
-  const approves = same && view.state !== 'approved';
+  // A query that can't be shown word for word is never approved, so its rows are only used.
+  const approves = same && view.state !== 'approved' && view.refused === null;
   const effect = approves ? 'Using these rows also approves the query on this page.' : same ? 'Using these rows replaces the ones on the page.' : 'Using these rows doesn’t approve their query. The next refresh runs the one on this page.';
   return { summary, compare, note, effect, approves };
 };

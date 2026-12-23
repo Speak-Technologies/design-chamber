@@ -214,8 +214,11 @@ export type DataLive = {
   settings: { cacheAge: CacheAge | null; cacheAgeBySource: Record<DataId, CacheAge>; refreshOnOpen: boolean };
   /** `canonical` is the approved text, each parameter's default included (`canonicalSource`), and `hash` its sha256. */
   approvals: Record<DataId, { decision: 'approved' | 'declined'; hash: string; canonical: string; at: IsoDate; loopback: { host: string; port: number } | null }>;
-  /** `read`: how the user had this source's answer read, absent when nothing was chosen. */
-  rows: Record<DataId, { sha256: string; acceptedAt: IsoDate; by: 'web' | 'agent'; hash: string | null; run: string | null; startedBy: string | null; verified: string | null; count: number; read?: ReadOptions }>;
+  /**
+   * `read`: how the user had this source's answer read, absent when nothing was chosen. `params`: every parameter value the
+   * rows were loaded with, defaults included; absent when they never said, or were kept by an older build.
+   */
+  rows: Record<DataId, { sha256: string; acceptedAt: IsoDate; by: 'web' | 'agent'; hash: string | null; run: string | null; startedBy: string | null; verified: string | null; count: number; read?: ReadOptions; params?: Record<string, string | number> }>;
   held: Record<DataId, { hash: string; canonical: string; reason: 'changed-query' | 'declined' | 'params'; at: IsoDate; count: number }>;
   /** ≤ `DATA_HISTORY_MAX`, newest first, never a value, a query or an address. */
   history: {

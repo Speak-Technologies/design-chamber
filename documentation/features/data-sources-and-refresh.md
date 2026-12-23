@@ -131,12 +131,24 @@ The agent writes its rows to `incoming/<source>.json` in the page's folder, with
 One set per source, in `.chamber/data/held/`; newer ones replace it. The signed `live.json` keeps the query they name.
 - **In the window** a source with held rows has **Review rows…**: a drawer with both queries, the differing lines marked
   with a sign and a tone.
-- **Use these rows** needs the query you read: if other rows were held meanwhile, "Review it again." The query is approved with
-  them only when it is the one the page has now.
-- **Discard** removes them. Nothing else changes.
+- **Use these rows** goes by what you read. The press names the rows, the page's query and whether the review said that using
+  them approves that query. If newer rows arrived, the page's query changed, or the approval changed (declined in another
+  window), nothing is used and it says "Review them again." The query is approved with them only when it is the one the page
+  has now and the review said so.
+- **Discard** removes the rows you read, never newer ones. Nothing else changes.
 - **Changed outside.** A held file that isn't the one Design Chamber wrote for this very hold can only be discarded.
 - **Room.** The held queries of one page may take 512 KB together, so they can't crowd out the approvals. Rows past that are
   refused.
+
+## Rows loaded with other values
+A filter that asks the source loads rows for the value you picked, and they stay on the page for every window. The signed
+`live.json` keeps every value they were loaded with, so each source's view carries `loadedWith`: name, value, and whether it
+differs from the page's usual value. It is empty for a source with no values, and unknown (null) when nothing is loaded, when
+used held rows never said, or when an older build loaded them.
+- **Exports** say it: a note such as "Orders was loaded with Region: US, not with its usual values.", and in a picture, a PDF
+  or a snapshot the filter chip shows the loaded value instead of the default. A CSV has only the note; in the ZIP each
+  `rows/<source>.json` lists its values under `params`.
+- **A duplicated page** keeps the record with the rows.
 
 ## Adding an address by hand
 The address is fetched once for the preview, and its answer waits in the designs folder's upload area. Other read options

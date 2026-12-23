@@ -561,10 +561,13 @@ export function registerDataRoutes(
   router.on('POST /data/:slug/held/:dataset', async ({ params, body }): Promise<DataPageResponse> => {
     const dataset = assertDataId(params.dataset);
     const item = await assertDataPage(ctx, params.slug);
-    const { hash, decision } = bodyOf(body, ['hash', 'decision']);
+    const { hash, at, pageHash, approves, decision } = bodyOf(body, ['hash', 'at', 'pageHash', 'approves', 'decision']);
     if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) throw new ApiError('bad-request', 'Name the text you read with "hash".');
+    if (typeof pageHash !== 'string' || !/^[0-9a-f]{64}$/.test(pageHash)) throw new ApiError('bad-request', 'Name the query the page showed with "pageHash".');
+    if (typeof at !== 'string' || at.length > 40 || Number.isNaN(Date.parse(at))) throw new ApiError('bad-request', 'Say which rows you read with "at".');
+    if (typeof approves !== 'boolean') throw new ApiError('bad-request', '"approves" is true or false.');
     if (decision !== 'approve' && decision !== 'discard') throw new ApiError('bad-request', 'Use the held rows or discard them.');
-    await ingest.decideHeld(item, dataset, { hash, decision });
+    await ingest.decideHeld(item, dataset, { hash, at, pageHash, approves, decision });
     return pageNow(item);
   });
 

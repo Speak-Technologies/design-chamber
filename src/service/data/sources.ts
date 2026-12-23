@@ -890,7 +890,7 @@ export const addWebSource = async (
         await writeDefinition(deps, page, bytes, PAGE_CHANGED_WEB);
         try {
           await deps.locked(slug, () =>
-            acceptRows(deps.live, { slug, dir }, id, table, { by: 'web', hash: web.hash, run: null, startedBy: 'click', verified: null, history: 'click', read }, (draft) => {
+            acceptRows(deps.live, { slug, dir }, id, table, { by: 'web', hash: web.hash, run: null, startedBy: 'click', verified: null, history: 'click', params: {}, read }, (draft) => {
               const at = new Date(deps.now()).toISOString();
               draft.approvals[id] = { decision: 'approved', hash: web.hash, canonical: web.canonical, at, loopback: web.loopback };
               // Left behind by a removed source of the same name.

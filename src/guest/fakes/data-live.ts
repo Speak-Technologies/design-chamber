@@ -19,6 +19,8 @@ export const FAKE_LIVE_SENTENCES = {
   hashChanged: 'The query changed while you were reviewing it. Review it again.',
   gone: "That source isn't on this page any more.",
   heldGone: 'There are no held rows for this source any more.',
+  heldNewer: 'Newer rows arrived while you were reviewing these. Review them again.',
+  heldApprovalChanged: "This source's approval changed while you were reviewing the rows. Review them again.",
   runGone: 'Design Chamber restarted while refreshing. Refresh again.',
   busy: 'The refresh chat is busy. Try again when it finishes.',
   previewAgain: 'That address changed since its preview. Preview it again.',
@@ -86,6 +88,7 @@ export const liveDataset = (status: DatasetStatus, over: Partial<DatasetView> & 
     approval: status === 'declined' ? 'declined' : status === 'not-approved' || status === 'query-changed' ? 'none' : 'approved',
     certifiedIn: null,
     verified: null,
+    loadedWith: loaded ? (web ? [] : [{ name: 'since', value: '2026-10-01', changed: false }]) : null,
     badValues: 0,
     usedBy: [],
     ...over,
@@ -305,8 +308,11 @@ export const createDataLive = (deps: DataLiveDeps): DataLiveFakes => {
       if (view === undefined || view.held === null) return deps.fail('not-found', FAKE_LIVE_SENTENCES.heldGone);
       if (view.held.hash !== body.hash) return deps.fail('conflict', FAKE_LIVE_SENTENCES.hashChanged);
       if (body.decision !== 'approve' && body.decision !== 'discard') return deps.fail('bad-request', 'Use the held rows or discard them.');
-      // Using the rows approves their query too only when it is the one the page has now.
-      const approves = body.decision === 'approve' && view.held.hash === view.hash;
+      if (view.held.at !== body.at) return deps.fail('conflict', FAKE_LIVE_SENTENCES.heldNewer);
+      // Using the rows approves their query too only when it is the one the page has now and the review said so.
+      const approves = body.decision === 'approve' && view.held.hash === view.hash && view.state !== 'approved';
+      if (body.decision === 'approve' && view.hash !== body.pageHash) return deps.fail('conflict', FAKE_LIVE_SENTENCES.hashChanged);
+      if (body.decision === 'approve' && approves !== body.approves) return deps.fail('conflict', FAKE_LIVE_SENTENCES.heldApprovalChanged);
       const state = approves ? 'approved' : view.state;
       page.approvals.set(view.dataset, { ...view, state, held: null });
       const status: DatasetStatus = state === 'approved' ? (body.decision === 'approve' ? 'fresh' : 'stale') : state === 'declined' ? 'declined' : state === 'changed' ? 'query-changed' : 'not-approved';

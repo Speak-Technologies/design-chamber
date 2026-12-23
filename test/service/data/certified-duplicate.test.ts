@@ -132,7 +132,7 @@ const full = async (t: TestContext) => {
   await approve(r);
   const deps = { keyFile: r.keyFile, now: Date.now, log: r.ctx.log };
   const hash = ((await r.call('GET', `/data/${SLUG}/approvals`)).json as DataApprovalsResponse).approvals[0]?.hash ?? null;
-  await acceptRows(deps, { slug: SLUG, dir: r.dir }, 'orders', TABLE, { by: 'agent', hash, run: null, startedBy: null, verified: null, history: 'agent' });
+  await acceptRows(deps, { slug: SLUG, dir: r.dir }, 'orders', TABLE, { by: 'agent', hash, run: null, startedBy: null, verified: null, history: 'agent', params: { since: '2026-11-01' } });
   await updateLive(deps, SLUG, r.dir, 'chat', (draft) => {
     draft.refreshChat = { sessionId: 'chat-refresh', startedAt: '2026-12-01T10:00:00.000Z' };
     draft.settings.refreshOnOpen = true;
@@ -193,9 +193,11 @@ test('duplicate: kept approvals are signed for the new name, and a second copy g
   const view = await page(r, slug);
   assert.equal(view.datasets[0]?.status, 'fresh');
   assert.equal(view.settings.refreshOnOpen, true);
+  assert.deepEqual(view.datasets[0]?.loadedWith, [{ name: 'since', value: '2026-11-01', changed: true }]);
   assert.notEqual((await liveOf(r, slug)).mac, (await liveOf(r, SLUG)).mac);
   assert.equal(await duplicate(r, { title: 'Sales copy', keepApprovals: false }), 'sales-copy-2');
   assert.equal(await stateIn(r, 'sales-copy-2'), 'pending');
+  assert.deepEqual((await page(r, 'sales-copy-2')).datasets[0]?.loadedWith, view.datasets[0]?.loadedWith);
   assert.equal(await stateIn(r), 'approved');
 });
 

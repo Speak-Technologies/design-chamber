@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { createFakeService } from '../../src/guest/fake-services.ts';
 import { fakeDataPage } from '../../src/guest/fakes/data.ts';
 import { FAKE_LIVE_SENTENCES, LIVE_APPROVAL_STATES, LIVE_RUN_STATES, LIVE_STATUSES, liveApproval, liveDataset, liveRun } from '../../src/guest/fakes/data-live.ts';
+import type { HeldRowsBody } from '../../src/shared/api.ts';
 import { createServiceClient, ServiceError } from '../../src/guest/service-client.ts';
 
 const params = { slug: 'sales' };
@@ -90,9 +91,12 @@ test('held rows: used or discarded by the hash the user saw; using them approves
   const { client, live, page } = rig();
   const own = liveApproval('pending');
   const held = { text: 'select 1', hash: 'a'.repeat(64), count: 3, at: '2026-12-22T10:00:00.000Z' };
-  const decide = (hash: string, decision: 'approve' | 'discard') => client.call('POST /data/:slug/held/:dataset', { params: { ...params, dataset: 'orders' }, body: { hash, decision } });
+  const decide = (hash: string, decision: 'approve' | 'discard', over: Partial<HeldRowsBody> = {}) => client.call('POST /data/:slug/held/:dataset', { params: { ...params, dataset: 'orders' }, body: { hash, at: held.at, pageHash: own.hash, approves: hash === own.hash, decision, ...over } });
   live.seed('sales', { datasets: [liveDataset('held')], approvals: [{ ...own, held }] });
   await assert.rejects(decide('b'.repeat(64), 'approve'), failsWith('conflict'));
+  await assert.rejects(decide(held.hash, 'discard', { at: '2026-12-22T10:00:01.000Z' }), failsWith('conflict', FAKE_LIVE_SENTENCES.heldNewer));
+  await assert.rejects(decide(held.hash, 'approve', { pageHash: held.hash }), failsWith('conflict', FAKE_LIVE_SENTENCES.hashChanged));
+  await assert.rejects(decide(held.hash, 'approve', { approves: true }), failsWith('conflict', FAKE_LIVE_SENTENCES.heldApprovalChanged));
   assert.deepEqual((await decide(held.hash, 'approve')).datasets.map((one) => [one.status, one.rows]), [['not-approved', 3]]);
   live.seed('sales', { datasets: [liveDataset('held')], approvals: [{ ...own, held: { ...held, hash: own.hash } }] });
   assert.equal((await decide(own.hash, 'approve')).datasets[0]?.status, 'fresh');

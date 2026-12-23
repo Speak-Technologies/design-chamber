@@ -172,7 +172,7 @@ export const openHeldReview = (options: HeldReviewOptions): { close: () => void 
     paintFoot();
     const name = sourceTitleOf({ title: view.title, id: view.dataset });
     try {
-      await client.call('POST /data/:slug/held/:dataset', { params: { slug, dataset }, body: { hash: held.hash, decision } });
+      await client.call('POST /data/:slug/held/:dataset', { params: { slug, dataset }, body: { hash: held.hash, at: held.at, pageHash: view.hash, approves: heldView(view, '')?.approves === true, decision } });
       busy = null;
       options.onDecided?.();
       if (closed) return;

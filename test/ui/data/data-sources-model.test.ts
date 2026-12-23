@@ -26,6 +26,7 @@ const dataset = (over: Partial<DatasetView> = {}): DatasetView => ({
   approval: 'none',
   certifiedIn: null,
   verified: null,
+  loadedWith: null,
   badValues: 0,
   usedBy: [],
   ...over,

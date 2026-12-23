@@ -10,6 +10,7 @@ import type { GuestSessionEventRequest, GuestSessionEventResult, MentionsResolve
 
 import type { ArtifactFacts, ArtifactJson, ArtifactTypeId, TypedComment } from './artifact-types.ts';
 import type { BoardOp } from './board/schema.ts';
+import type { LoadedValue } from './data/loaded-with.ts';
 import type { CacheAge, ColumnType, DataId, DataJson, DataLive, FilterValue, Param, Part, PartResultData, ReadOptions, RowValue, SourceKind, TraceRef, WebSource } from './data/types.ts';
 import type { LayoutJson } from './layout-json.ts';
 import type {
@@ -1489,6 +1490,11 @@ export type DatasetView = {
   approval: 'approved' | 'declined' | 'none' | 'certified';
   certifiedIn: string | null;
   verified: string | null;
+  /**
+   * The parameter values the rows on the page were loaded with, from the signed record: the same in every window. One with
+   * `changed` means these are not the usual rows, so the page has to say so. Null when nothing is loaded or it isn't known.
+   */
+  loadedWith: LoadedValue[] | null;
   badValues: number;
   usedBy: DataId[];
 };
@@ -1661,8 +1667,12 @@ export type ApproveBody = {
   refreshNow: boolean;
   agent: string | null;
 };
-/** Route 14: the held-back rows of one dataset. */
-export type HeldRowsBody = { hash: string; decision: 'approve' | 'discard' };
+/**
+ * Route 14: the held-back rows of one dataset, with what the review showed when it was pressed: the rows' `held.hash` and
+ * `held.at`, the page's own `hash` (`pageHash`), and whether it said that using them approves the page's query. 409 when
+ * any of them isn't so any more; Discard only goes by the rows.
+ */
+export type HeldRowsBody = { hash: string; at: IsoDate; pageHash: string; approves: boolean; decision: 'approve' | 'discard' };
 /** Routes 15 and 16. Route 15 is the only thing that starts a run. */
 export type RefreshBody = { datasets: DataId[] | 'all'; reason: 'click' | 'approve' | 'open'; agent: string | null; params?: Record<string, string | number> };
 export type RefreshSkipReason = 'not-approved' | 'changed' | 'declined' | 'not-live' | 'running' | 'not-stale' | 'offline';

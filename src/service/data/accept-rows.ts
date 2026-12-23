@@ -61,6 +61,7 @@ export type AcceptMeta = {
   verified: string | null;
   /** The history line's "by". */
   history: LiveRecord['history'][number]['by'];
+  /** Every parameter value the rows were loaded with, defaults included; absent when they never said. Kept in the signed record. */
   params?: Record<string, string | number>;
   /** How the user had the answer read; kept in the signed record, so it outlives the rows file. */
   read?: ReadOptions;
@@ -127,7 +128,7 @@ export const acceptRows = async (deps: LiveDeps, page: { slug: string; dir: stri
     try {
       await updateLive(deps, page.slug, page.dir, 'new rows', (draft) => {
         change(draft);
-        draft.rows[dataset] = { sha256: sha256Hex(bytes), acceptedAt, by: meta.by, hash: meta.hash, run: meta.run, startedBy: meta.startedBy, verified: meta.verified, count: table.store.rowCount, ...(meta.read === undefined || Object.keys(meta.read).length === 0 ? {} : { read: meta.read }) };
+        draft.rows[dataset] = { sha256: sha256Hex(bytes), acceptedAt, by: meta.by, hash: meta.hash, run: meta.run, startedBy: meta.startedBy, verified: meta.verified, count: table.store.rowCount, ...(meta.read === undefined || Object.keys(meta.read).length === 0 ? {} : { read: meta.read }), ...(meta.params === undefined ? {} : { params: meta.params }) };
         draft.history.unshift({ at: acceptedAt, what: 'refreshed', dataset, by: meta.history });
         return true;
       });

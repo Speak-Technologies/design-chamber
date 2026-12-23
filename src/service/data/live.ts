@@ -18,9 +18,10 @@ import path from 'node:path';
 
 import type { ApprovalView } from '../../shared/api.ts';
 import { canonicalSource, readApproval } from '../../shared/data/approval.ts';
+import { DATA_PARAM_NAME_PATTERN } from '../../shared/data/data-json.ts';
 import { parseReadOptions } from '../../shared/data/read-options.ts';
 import { DATA_LIVE_SCHEMA, type CacheAge, type DataId, type DataLive, type LiveSource } from '../../shared/data/types.ts';
-import { DATA_HISTORY_MAX, DATA_ID_PATTERN, DATA_ROWS_MAX, DATA_RUN_ID_PATTERN, SESSION_ID_MAX } from '../../shared/limits.ts';
+import { DATA_HISTORY_MAX, DATA_ID_PATTERN, DATA_PARAM_TEXT_MAX, DATA_PARAMS_MAX, DATA_ROWS_MAX, DATA_RUN_ID_PATTERN, SESSION_ID_MAX } from '../../shared/limits.ts';
 import type { JsonValue } from '../../shared/types.ts';
 import { checkCaptureUrl, type AllowedLoopback } from '../capture/address-policy.ts';
 import type { Logger } from '../context.ts';
@@ -133,6 +134,8 @@ const historyOf = (raw: unknown): LiveRecord['history'] => {
 };
 
 const SHA = /^[0-9a-f]{64}$/;
+/** The page's own parameters, and as many others that used held rows may name. */
+const PARAMS_KEPT_MAX = 2 * DATA_PARAMS_MAX;
 const HELD_REASONS: ReadonlySet<unknown> = new Set(['changed-query', 'declined', 'params']);
 const isIso = (value: unknown): value is string => typeof value === 'string' && ISO.test(value);
 const isSha = (value: unknown): value is string => typeof value === 'string' && SHA.test(value);
@@ -159,14 +162,24 @@ const approvalOf = (raw: Record<string, unknown>): LiveRecord['approvals'][strin
   return { decision, hash, canonical, at, loopback: loopback === null ? null : local };
 };
 
+/** A record's parameter values, or null when they aren't ones. */
+const paramsOf = (raw: unknown): Record<string, string | number> | null => {
+  const entries = isRec(raw) ? Object.entries(raw) : null;
+  if (entries === null || entries.length > PARAMS_KEPT_MAX) return null;
+  const valid = entries.every(([name, value]) => DATA_PARAM_NAME_PATTERN.test(name) && (typeof value === 'number' ? Number.isFinite(value) : typeof value === 'string' && value.length <= DATA_PARAM_TEXT_MAX));
+  // Safe: every value was just checked.
+  return valid ? (Object.fromEntries(entries) as Record<string, string | number>) : null;
+};
+
 const rowsOf = (raw: Record<string, unknown>): LiveRecord['rows'][string] | null => {
-  const { sha256, acceptedAt, by, hash, run, startedBy, verified, count, read } = raw;
+  const { sha256, acceptedAt, by, hash, run, startedBy, verified, count, read, params } = raw;
   if (!isSha(sha256) || !isIso(acceptedAt) || (by !== 'web' && by !== 'agent') || (hash !== null && !isSha(hash)) || !isCount(count)) return null;
   if (run !== null && !(typeof run === 'string' && DATA_RUN_ID_PATTERN.test(run))) return null;
   if (!orNull(startedBy, 40) || !orNull(verified, 200)) return null;
   const options = read === undefined ? null : isRec(read) ? parseReadOptions(read) : { ok: false as const };
-  if (options?.ok === false) return null;
-  return { sha256, acceptedAt, by, hash, run, startedBy, verified, count, ...(options === null ? {} : { read: options.read }) };
+  const values = params === undefined ? undefined : paramsOf(params);
+  if (options?.ok === false || values === null) return null;
+  return { sha256, acceptedAt, by, hash, run, startedBy, verified, count, ...(options === null ? {} : { read: options.read }), ...(values === undefined ? {} : { params: values }) };
 };
 
 /** `canonical` is empty when the rows named no query; `hash` is always its sha256 (`decideIngest`). */
