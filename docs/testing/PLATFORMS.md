@@ -2,8 +2,8 @@
 
 What Design Chamber does differently per OS, why, and the evidence. Hand-test guides:
 [FEDORA.md](FEDORA.md) (also the reference for Ubuntu) and [MACOS.md](MACOS.md).
-CI runs `npm run check` on ubuntu-latest, windows-latest and a `fedora:latest` container
-(`.github/workflows/ci.yml`). macOS is not in CI (runner cost) — run `npm run check` on a Mac.
+CI runs `npm run check` on ubuntu-latest, windows-latest, macos-latest and a `fedora:latest` container
+(`.github/workflows/ci.yml`).
 
 ## 1. Which runtime runs the extension service (`runtime: "host"`)
 

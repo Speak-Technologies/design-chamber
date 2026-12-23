@@ -49,5 +49,5 @@ keep-your-place, Git-URL install), and Phase 2:
 2. **Release:** bump the version and tag it to run `release.yml`. Exclude the `release` branch from the
    `master` protection rule first, or the workflow's push is refused.
 3. **macOS and Windows:** the storage stand-in is confirmed on Linux Chromium; confirm it in OpenChamber's
-   Electron on Windows and macOS (`docs/SPEC.md` §8.8). macOS is not in CI: run `npm run check` on the Mac.
+   Electron on Windows and macOS (`docs/SPEC.md` §8.8). CI runs `npm run check` on macOS; the app itself is a hand test.
 4. **Hand tests:** `docs/testing/FEDORA.md` and `docs/testing/MACOS.md`.

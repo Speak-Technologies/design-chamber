@@ -4,7 +4,7 @@
 ## How it was verified
 <!-- Paste real output, not "tests pass". -->
 - [ ] `npm run check` passes locally (tail pasted below)
-- [ ] macOS-affecting change (paths, Chrome discovery, reveal, file access): `npm run check` run on a Mac — CI does not cover macOS
+- [ ] macOS-affecting change (paths, Chrome discovery, reveal, file access): the macOS job is green, and anything only the app shows was tried on a Mac (`docs/testing/MACOS.md`)
 - [ ] UI change: checked in OpenChamber in light and dark theme, rail at 320 px and the full-screen page (screenshots below)
 
 ```
