@@ -8,11 +8,12 @@
 // (bounded, own file only). Every document passes `assertTrustedDataDocument` before it is handed on.
 
 import type { PartResult } from '../../shared/api.ts';
-import type { DataJson, FilterValue } from '../../shared/data/types.ts';
+import type { FilterValue } from '../../shared/data/types.ts';
 import { resolveChromeTokens, type ChromeTokens } from '../../shared/data/chrome-tokens.ts';
+import { planSaying, stepOwnFilters } from '../../shared/data/step-filters.ts';
 import { systemTokensOfCss, type PaletteScheme, type PaletteSystemToken } from '../../shared/data/scene/palette.ts';
 import { snapshotHtml, viewPlanHtml, type DrawnView } from '../../shared/data/view-html.ts';
-import { planDataView, type ViewPlan, type ViewPlanView } from '../../shared/data/view-plan.ts';
+import { type ViewPlan, type ViewPlanView } from '../../shared/data/view-plan.ts';
 import { DATA_STORY_STEPS_MAX } from '../../shared/limits.ts';
 import { parseViewThemes, viewLocaleOf, type ViewThemes } from '../../shared/view.ts';
 import { readOwnFileBounded } from '../root.ts';
@@ -82,27 +83,17 @@ export const storySteps = (page: PageFiles): number => Math.min((page.definition
 export const viewsOf = (page: PageFiles, view: 'dashboard' | 'story'): ViewPlanView[] =>
   view === 'dashboard' ? [{ kind: 'dashboard' }] : Array.from({ length: storySteps(page) }, (_, i): ViewPlanView => ({ kind: 'step', step: i + 1 }));
 
-/** A step's own filters that the page declares and can apply to the rows it has (not one that asks the source). */
-const stepOwn = (definition: DataJson, written: Readonly<Record<string, FilterValue>>): Record<string, FilterValue> =>
-  Object.fromEntries(Object.entries(written).filter(([id]) => (definition.filters ?? []).some((filter) => filter.id === id && filter.asksSource === undefined)));
-
-/** The definition with the values used in place of the defaults, so the header's chips say what the numbers are. */
-const saying = (definition: DataJson, used: Readonly<Record<string, FilterValue>>): DataJson => ({
-  ...definition,
-  ...(definition.filters === undefined ? {} : { filters: definition.filters.map((filter) => (Object.hasOwn(used, filter.id) ? { ...filter, default: used[filter.id] } : filter)) }),
-});
-
 /** One view worked out and laid out at `width`: the query the window sends for it, under `filters`. */
 export const planView = async (source: Pick<DataExportSource, 'engine'>, page: PageFiles, input: Omit<EngineQuery, 'body'>, view: ViewPlanView, width: number, look: ExportLook, filters: Record<string, FilterValue> = {}): Promise<DrawnView> => {
   const step = view.kind === 'step' ? (page.definition.story ?? [])[view.step - 1] : undefined;
-  const used: Record<string, FilterValue> = { ...filters, ...stepOwn(page.definition, step?.filters ?? {}) };
+  const used: Record<string, FilterValue> = { ...filters, ...stepOwnFilters(page.definition, step?.filters ?? {}) };
   let results: PartResult[] = [];
   let rejected: { filter: string }[] = [];
   if (view.kind === 'dashboard') ({ results, rejected } = await source.engine().query({ ...input, body: { filters: used, view: 'dashboard' } }));
   else if (step !== undefined) ({ results, rejected } = await source.engine().query({ ...input, body: { filters: used, view: 'story', step: step.id } }));
-  // A value the data no longer takes fell back to the default, so the chips do too.
+  // A value the data doesn't take fell back to the default (or to everything), so its chip says it isn't there.
   for (const one of rejected) delete used[one.filter];
-  const plan = planDataView({ slug: page.slug, title: page.title, definition: saying(page.definition, used), results, datasets: input.datasets, width, view, locale: look.locale, timeZone: look.timeZone });
+  const plan = planSaying({ slug: page.slug, title: page.title, definition: page.definition, results, datasets: input.datasets, width, view, locale: look.locale, timeZone: look.timeZone }, used, rejected);
   return { plan, results };
 };
 

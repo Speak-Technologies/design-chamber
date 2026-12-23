@@ -353,7 +353,8 @@ const chipValue = (value: unknown): string => {
 
 /**
  * The header's chips: each filter at its default, or at the value its source was really loaded with, then the values
- * loaded that no filter names. A story step's own filters are not used (Phase 5).
+ * loaded that no filter names. A story step's own filters aren't read here: a caller puts them in as the defaults
+ * (`planSaying` in step-filters.ts).
  */
 const readChips = (filters: unknown, datasets: unknown, loaded: NonNullable<PlanDataViewInput['datasets']>): ViewPlan['header']['filters'] => {
   const changed = new Map<string, LoadedValue & { id: string }>(loaded.flatMap(({ id, loadedWith }) => (loadedWith ?? []).filter((one) => one.changed).map((one) => [`${id}:${one.name}`, { id, ...one }] as const)));

@@ -383,7 +383,7 @@ describe('other views', () => {
     assert.deepEqual(wide.header.story, { step: 1, of: 2, title: 'Where we are', text: 'Revenue is up.' });
     assert.deepEqual(wide.rows.map((row) => row.parts), [['revenue', 'by-week']]);
     assert.deepEqual(wide.parts.map((entry) => entry.span), [2, 2]);
-    assert.deepEqual(wide.header.filters, planDataView(input({ definition: story })).header.filters, 'the dashboard’s chips: a step’s own filters are not used');
+    assert.deepEqual(wide.header.filters, planDataView(input({ definition: story })).header.filters, 'the dashboard’s chips: the plan doesn’t read a step’s own filters, its callers put them in');
     const narrow = planDataView(input({ definition: story, view: { kind: 'step', step: 1 }, width: 400 }));
     assert.deepEqual(narrow.rows.map((row) => row.parts), [['revenue'], ['by-week']]);
     const second = planDataView(input({ definition: story, view: { kind: 'step', step: 2 } }));

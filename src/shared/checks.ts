@@ -772,7 +772,13 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
   },
   // ---- end Phase 4 whiteboard ----
   // ---- Phase 4 Data (AD-D20, AD-D24): from the code and params only; the part's title travels in `detail` ----
-  'data-definition': { severity: 'warning', sentence: () => "Part of data.json was skipped or can't be read. Fix data.json, then check again." },
+  'data-definition': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.field === 'step-filter'
+        ? "A story step filters by a value the data doesn't take, so the step is drawn without it. Write the value exactly as the data has it, then check again."
+        : "Part of data.json was skipped or can't be read. Fix data.json, then check again.",
+  },
   'data-missing-dataset': { severity: 'error', sentence: () => "Something on the page uses a dataset that isn't in data.json. Add it, or point it at one that is." },
   'data-missing-column': { severity: 'error', sentence: () => "A part uses a column its dataset doesn't have. Use a column the dataset lists." },
   'data-no-explain': { severity: 'warning', sentence: () => 'A formula has no plain words saying what it works out. Add them in its explain.' },

@@ -12,7 +12,6 @@ import {
   stepAfter,
   stepAnnouncement,
   stepCounter,
-  stepOwnFilters,
   stepWithoutValues,
   stepWords,
   storyKeyAction,
@@ -21,7 +20,7 @@ import {
   viewStateKey,
   viewStateWith,
 } from '../../../src/ui/model/data-story-model.ts';
-import { filterDefsOf } from '../../../src/ui/model/data-filters-model.ts';
+import { stepOwnFilters } from '../../../src/shared/data/step-filters.ts';
 
 const key = (k: string, over: Partial<{ ctrl: boolean; meta: boolean; alt: boolean }> = {}) => storyKeyAction({ key: k, ctrl: false, meta: false, alt: false, ...over });
 
@@ -145,14 +144,14 @@ describe('the view the user chose', () => {
 
 describe('a step with filters of its own', () => {
   test('keeps the ones the page declares and can apply, never one that asks the source', () => {
-    const defs = filterDefsOf({
+    const definition = {
       filters: [
         { id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }] },
         { id: 'since', label: 'Since', kind: 'search', target: [{ dataset: 'orders', column: 'day' }], asksSource: { dataset: 'orders', param: 'since' } },
       ],
-    });
+    };
     const [step] = storyStepsOf({ story: [{ id: 'one', text: 'EU only', parts: ['a'], filters: { region: 'EU', since: 'x', gone: 'y' } }] });
-    assert.deepEqual(stepOwnFilters(defs, step?.filters ?? {}), { region: 'EU' });
+    assert.deepEqual(stepOwnFilters(definition, step?.filters ?? {}), { region: 'EU' });
     assert.deepEqual(storyStepsOf({ story: [{ text: 'x', filters: 'EU' }] })[0]?.filters, {});
   });
 });

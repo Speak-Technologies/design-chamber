@@ -6,7 +6,49 @@
 const DATA = 'window.frames[0].__dcFake.data';
 const EXP = 'window.frames[0].__dcFake.exports';
 
-export const run = async ({ openPage, check, checkSoon, sleep }) => {
+export const run = async (kit) => {
+  await refused(kit);
+  if (process.env.DATA_STORY_FILTERS !== 'refused') await filtered(kit);
+};
+
+/** A step value the data doesn't have warns and is never said as on; a good one keeps its chip. */
+const refused = async ({ openPage, check, checkSoon, sleep }) => {
+  const chips = (p, scope) => p.guest(`return [...doc.querySelectorAll(${JSON.stringify(`${scope} .dc-data-filter`)})].map((n) => n.textContent + (n.dataset.tone === 'warning' ? ' (warning)' : ''))`);
+  const revenueOrders = (p, scope) => p.guest(`return doc.querySelector(${JSON.stringify(`${scope} .dc-data-part[data-part="orders-count"]`)})?.textContent ?? ''`);
+  for (const [surface, width, theme] of [
+    ['page', 1400, 'light'],
+    ['panel', 320, 'dark'],
+  ]) {
+    const rail = surface === 'panel';
+    const tag = `${rail ? 'rail' : 'page'}-${width}-${theme}-story-refused`;
+    console.log(tag);
+    const p = await openPage({ width, height: 900, surface, theme, label: tag, query: '&ship=data', storage: { 'library-view:page': 'tiles', [`data-view:${surface}:regional-sales`]: { view: 'story' } } });
+    await p.host(`${DATA}.seedFilters(['Europe', 'EU']); true`);
+    await p.waitFor('return !!doc.querySelector("[data-slug=\\"regional-sales\\"]")', 'the sales page');
+    await p.click('[data-slug="regional-sales"] button');
+    await p.waitFor('return doc.querySelectorAll(".dc-story-step").length === 2', 'the two steps', 20000);
+    const first = '.dc-story-step[data-step="0"]';
+    await checkSoon(async () => (await chips(p, first)).join('|') === 'Region: No longer available (warning)', `${tag}: the story warns of Europe (${await chips(p, first)})`, 5000);
+    check((await chips(p, '.dc-story-step[data-step="1"]')).join('|') === 'Region: EU', `${tag}: a good value keeps its chip (${await chips(p, '.dc-story-step[data-step="1"]')})`);
+    await p.shot(`${tag}-1-story`);
+    if (rail) {
+      await p.click('.dc-data-bar button[aria-label="More actions"]', { wait: 250 });
+      await p.click('.dc-popup [role=menuitem]', { text: 'Present', wait: 500 });
+    } else await p.click('.dc-data-bar button', { text: 'Present', wait: 500 });
+    await p.waitFor('return !!doc.querySelector(".dc-dpresent-slide")', 'Present', 8000);
+    await sleep(900);
+    const slide = '.dc-dpresent-slide';
+    check((await chips(p, slide)).join('|') === 'Region: No longer available (warning)', `${tag}: and so does the slide (${await chips(p, slide)})`);
+    check((await revenueOrders(p, slide)).includes('240'), `${tag}: over every order`);
+    await p.shot(`${tag}-2-present`);
+    await p.key('ArrowRight', { focus: '.dc-dpresent' });
+    await sleep(900);
+    check((await chips(p, slide)).join('|') === 'Region: EU', `${tag}: the good step's slide says EU (${await chips(p, slide)})`);
+    await p.close();
+  }
+};
+
+const filtered = async ({ openPage, check, checkSoon, sleep }) => {
   const chips = (p, scope) => p.guest(`return [...doc.querySelectorAll(${JSON.stringify(`${scope} .dc-data-filter`)})].map((n) => n.textContent)`);
   const started = (p) => p.host(`${EXP}.started()`);
   const labels = (p) => p.guest('return [...doc.querySelectorAll(".dc-popup .oc-sdk-option-label")].map((n) => n.textContent)');

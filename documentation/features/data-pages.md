@@ -381,9 +381,12 @@ The service writes a data page out five ways, each through the export job engine
   "as of" line and the design system's chart colours. The story is one picture (in a ZIP) or one PDF page per step.
   Each step differs from the next by its own parts, text and filters.
 - **Filters in exports.** When the page is filtered, choosing the snapshot, a picture or a PDF asks "With the filters I
-  see" or "The whole page" (the page's own defaults). The file's header lists the filters used, and a story step's own
-  filters apply either way. A value the data no longer has falls back to the default. Bars clicked to filter can't go
-  into an export, and the menu says so. A CSV and the ZIP always hold everything.
+  see" or "The whole page". The whole page has every filter off, the page's defaults included. The file's header lists
+  the filters used, and a story step's own filters apply either way. A value the data doesn't take reads "No longer
+  available". Bars clicked to filter can't go into an export, and the menu says so. A CSV and the ZIP always hold
+  everything.
+- **A part's CSV takes no filters** (owner, 2026-12-23). Nothing in the app offers a part's CSV, so filtering one was
+  not built; a request that sends filters for one is refused.
 - **ZIP** (`POST /designs/:slug/export`, `format: "zip"`, dispatched by the item's type). The page's own files under
   `<slug>/`: `artifact.json`, `data.json`, `sources/`, `saved/`, `assets/`, and from `system/` only the copy's
   stylesheets, fonts, logos and icons. Never `.chamber/` (the service's state: `live.json`, held rows, the check's

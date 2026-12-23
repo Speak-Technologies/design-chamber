@@ -304,6 +304,32 @@ describe('static', () => {
     assert.deepEqual(cut.map((one) => [one.screen, one.viewport, one.params?.part]), [['dashboard', 'beside-chat', 'by-region']]);
   });
 
+  test('a step filter the data does not take is a finding; one it takes is drawn under it and says so', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const filters = [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' } }];
+    const story = [
+      { id: 'wrong', title: 'Europe', text: 'Europe', parts: ['revenue'], filters: { region: 'Europe' } },
+      { id: 'right', title: 'EU', text: 'EU', parts: ['revenue'], filters: { region: 'EU' } },
+    ];
+    const dir = await writePage(tmp, { ...definitionWith(), filters, story });
+    const checked = adapter();
+    const { findings } = await checked.check.static(dir, SIGNAL);
+    const refused = findings.filter((one) => one.code === 'data-definition' && one.params?.field === 'step-filter');
+    assert.equal(refused.length, 1);
+    assert.match(refused[0]?.detail ?? '', /^Step 1, Europe: Region can't be "Europe"/);
+    const html = async (step: number): Promise<string> => {
+      const planned = await checked.check.plan(dir, SIGNAL, [`step:${step}`]);
+      assert.ok(!('refused' in planned));
+      const first = planned.parts[0];
+      assert.ok(first !== undefined);
+      return (await checked.renderTrusted(dir, SIGNAL, first)).html;
+    };
+    assert.match(await html(1), /Region: No longer available/);
+    const right = await html(2);
+    assert.match(right, /Region: EU/);
+    assert.match(right, />250</, 'the EU rows alone add up to 250');
+  });
+
   test('a dataset with no rows warns; one past its cache age is only a note', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-data-check-');
     const definition = definitionWith('sources/missing.csv');

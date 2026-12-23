@@ -57,7 +57,8 @@ export type FakeDataHooks = {
   /** List the sample pages and the one with a story (`launch-story`). */
   seedStory: () => void;
   /** List the regional-sales page, whose query answers from its own 240 orders under the filters it is sent (WP-D2). */
-  seedFilters: () => void;
+  /** `stepRegions` gives each of its two story steps a filter of its own on the region. */
+  seedFilters: (stepRegions?: readonly string[]) => void;
   /** A comment made elsewhere (another window, or before the point it names went away). */
   putComment: (slug: string, anchor: Record<string, unknown>, body: string) => void;
   /** The comments of a page and the words of every message sent about it. */
@@ -1463,9 +1464,13 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       hooks.seed();
       if (!pages.has('launch-story')) add('launch-story', 'Launch review', { definition: storyDefinition, results: storeResults });
     },
-    seedFilters: () => {
+    seedFilters: (stepRegions) => {
       if (pages.has('regional-sales')) return;
-      add('regional-sales', 'Regional sales', { definition: salesDefinition, results: () => salesAnswer({}).results, compute: salesAnswer });
+      const stepped = (): DataJson => {
+        const base = salesDefinition();
+        return stepRegions === undefined ? base : { ...base, story: (base.story ?? []).map((step, i) => ({ ...step, filters: { region: stepRegions[i] ?? '' } })) };
+      };
+      add('regional-sales', 'Regional sales', { definition: stepped, results: () => salesAnswer({}).results, compute: salesAnswer });
     },
     seedSaved: () => {
       if (pages.has('quarter-targets')) return;

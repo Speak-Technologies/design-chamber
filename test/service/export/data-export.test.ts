@@ -349,8 +349,11 @@ for (const { name, body, file, isExport } of TEXT_EXPORTS) {
 
 // ---- the filters an export carries ----
 
-const FILTERED = definition({
+const FILTERED_PARTS = {
   filters: [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' } }],
+};
+const FILTERED = definition({
+  ...FILTERED_PARTS,
   story: [
     { id: 'one', title: 'First', text: 'Total {{total}}', parts: ['revenue'] },
     { id: 'two', title: 'Second', text: 'The US alone: {{total}}', parts: ['revenue'], filters: { region: 'US' } },
@@ -367,7 +370,15 @@ test('a snapshot says the filters it was made with, a step keeps its own, and th
   const chips = (html: string): string[] => [...html.matchAll(/<li class="dc-data-filter">([^<]*)<\/li>/g)].map((match) => match[1] ?? '');
   assert.deepEqual(chips(await snapshot()), ['Region: All', 'Region: All', 'Region: US'], 'dashboard, step one, step two');
   assert.deepEqual(chips(await snapshot({ region: 'EU' })), ['Region: EU', 'Region: EU', 'Region: US']);
-  assert.deepEqual(chips(await snapshot({ region: 'Atlantis' })), ['Region: All', 'Region: All', 'Region: US'], 'a value the data lacks is not claimed');
+  assert.deepEqual(chips(await snapshot({ region: 'Atlantis' })), ['Region: No longer available', 'Region: No longer available', 'Region: US'], 'a value the data lacks says it is not there');
+});
+
+test("a step's value the data does not take is never said as on, nor as All", async (t) => {
+  const r = await rig(t, { definition: definition({ ...FILTERED_PARTS, story: [{ id: 'one', title: 'First', text: 'Europe', parts: ['revenue'], filters: { region: 'Europe' } }] }) });
+  assert.equal((await r.run({ kind: 'data-html', slug: SLUG })).state, 'done');
+  const html = await readFile(path.join(r.out, 'sales-snapshot.html'), 'utf8');
+  assert.match(html, /Region: No longer available/);
+  assert.doesNotMatch(html, /Region: Europe/);
 });
 
 test('a filtered picture draws other numbers than the whole page', async (t) => {

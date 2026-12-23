@@ -98,6 +98,10 @@
   padding: 0;
   border-bottom: 0;
 }
+.dc-story-chips .dc-data-filter[data-tone='warning'] {
+  color: var(--dc-warning-text);
+  white-space: normal;
+}
 .dc-story-words {
   display: flex;
   flex-direction: column;

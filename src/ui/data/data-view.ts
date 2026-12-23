@@ -54,10 +54,11 @@ import { openSourcesPanel, refreshOnOpen, type SourcesPanel } from './sources-pa
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
 import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
-import { chipsOf, columnIndexOf, filterDefsOf, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, valueFormulaOf, type FilterChip } from '../model/data-filters-model.ts';
+import { chipsInUse, chipsOf, columnIndexOf, filterDefsOf, filtersSentence, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, valueFormulaOf, wholePageFilters, type FilterChip, type FilterOptions } from '../model/data-filters-model.ts';
 import { mountFilters } from './filters-bar.ts';
 import { openFormulaCard, type FormulaCard } from './formula-card.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
+import { stepOwnFilters } from '../../shared/data/step-filters.ts';
 import type { ColumnType, FilterValue, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
 import type { ItemLink } from '../../guest/flows.ts';
@@ -71,7 +72,7 @@ import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-tr
 import { omittedNote } from '../../shared/data/view-html.ts';
 import { whenIdle } from './idle.ts';
 import { presentReason, presentSlidesOf } from '../model/data-present-model.ts';
-import { NO_STORY_ASK, stepOwnFilters, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName, type StoryStepRef } from '../model/data-story-model.ts';
+import { NO_STORY_ASK, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName, type StoryStepRef } from '../model/data-story-model.ts';
 import { isReading, type ScriptItem } from '../model/read-aloud-model.ts';
 import { mountDataPresent, type DataPresent } from './data-present.ts';
 import { createPartEditor } from './part-menu.ts';
@@ -1217,25 +1218,31 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   };
 
   // ---------------------------------------------------------------- a story step's filters
-  const stepOwn = (step: StoryStepRef | null): Record<string, FilterValue> => (step === null ? {} : stepOwnFilters(filterDefsOf(page?.definition), step.filters));
+  // A step with no usable id can't be asked about, so it is drawn (and said) as the page is.
+  const stepOwn = (step: StoryStepRef | null): Record<string, FilterValue> => (step === null || step.id === null ? {} : stepOwnFilters(page?.definition, step.filters));
   const stepRefAt = (index: number): StoryStepRef | null => storyStepsOf(page?.definition)[index] ?? null;
   /** The filters of what was pressed: the page's, with the step's own on top when it sits on a story step. */
   const filtersAt = (el: Element): Record<string, FilterValue> => {
     const at = el.closest('.dc-story-step[data-filtered]')?.getAttribute('data-step');
     return { ...filters.body(), ...(at === null || at === undefined ? {} : stepOwn(stepRefAt(Number(at)))) };
   };
-  /** Chips worded as the bar words them, for a step's own values. */
-  const ownChips = (own: Record<string, FilterValue>): FilterChip[] =>
-    chipsOf({ defs: filterDefsOf(page?.definition).filter((def) => Object.hasOwn(own, def.id)), state: { values: own, clicks: [] }, columns: columnIndexOf(page?.definition), options: {}, rejected: {} }).filter((chip) => chip.kind === 'filter');
+  /** What the service refused of each step's filters, from its last answer. Kept while the next answer is on its way. */
+  const refusals = new Map<string, { rejected: Record<string, string>; options: FilterOptions }>();
+  const refusalKey = (stepId: string, own: Record<string, FilterValue>): string => `${stepId}|${JSON.stringify(own)}`;
+  /** Chips worded as the bar words them, for a step's own values: a refused one warns, and is never shown as on. */
+  const ownChips = (step: StoryStepRef | null, own: Record<string, FilterValue>): FilterChip[] => {
+    const refusal = step?.id == null ? undefined : refusals.get(refusalKey(step.id, own));
+    return chipsOf({ defs: filterDefsOf(page?.definition).filter((def) => Object.hasOwn(own, def.id)), state: { values: own, clicks: [] }, columns: columnIndexOf(page?.definition), options: refusal?.options ?? {}, rejected: refusal?.rejected ?? {} }).filter((chip) => chip.kind === 'filter' || chip.tone === 'warning');
+  };
   const stepFilters = (step: StoryStepRef) => {
     const own = stepOwn(step);
-    return { filtered: Object.keys(own).length > 0, chips: ownChips(own) };
+    return { filtered: Object.keys(own).length > 0, chips: ownChips(step, own) };
   };
   /** Present has no filter bar, so a slide says everything it is drawn under. */
   const slideFilters = (step: StoryStepRef | null) => {
     const own = stepOwn(step);
-    const shown = filters.chips().filter((chip) => chip.active && !(chip.kind === 'filter' && Object.hasOwn(own, chip.id)));
-    return { filtered: Object.keys(own).length > 0, chips: [...shown, ...ownChips(own)] };
+    const shown = chipsInUse(filters.chips()).filter((chip) => !(chip.kind !== 'click' && Object.hasOwn(own, chip.id)));
+    return { filtered: Object.keys(own).length > 0, chips: [...shown, ...ownChips(step, own)] };
   };
 
   /** The service's answers by view, kept until the numbers change: a story step's words, its numbers and Read aloud share them. */
@@ -1245,11 +1252,17 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const hit = answers.get(key);
     if (hit !== undefined) return hit;
     const question = asked();
-    if (body.view === 'story') Object.assign(question, { filters: { ...question.filters, ...stepOwn(storyStepsOf(page?.definition).find((one) => one.id === body.step) ?? null) } });
+    const own = body.view === 'story' ? stepOwn(storyStepsOf(page?.definition).find((one) => one.id === body.step) ?? null) : {};
+    if (body.view === 'story') Object.assign(question, { filters: { ...question.filters, ...own } });
     const run = client.call('POST /data/:slug/query', { params: { slug }, body: { ...question, ...body } }).then((answer) => {
       const lines: ScriptItem[] = [];
       for (const line of Array.isArray(answer.readAloud) ? answer.readAloud.slice(0, 1_000) : []) {
         if (typeof line?.text === 'string' && (line.part === null || typeof line.part === 'string')) lines.push({ part: line.part, text: line.text });
+      }
+      if (body.view === 'story' && Object.keys(own).length > 0) {
+        const rejected: Record<string, string> = {};
+        for (const one of Array.isArray(answer.rejected) ? answer.rejected : []) if (typeof one?.message === 'string' && Object.hasOwn(own, one.filter)) rejected[one.filter] = one.message;
+        refusals.set(refusalKey(body.step, own), { rejected, options: answer.filterOptions ?? {} });
       }
       return { lines, results: Array.isArray(answer.results) ? answer.results : [] };
     });
@@ -1509,10 +1522,13 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const narrowed = filters.body();
     if (exportTakesFilters(choice) && Object.keys(narrowed).length > 0) {
       const anchor = compact ? moreButton : exportButton.el;
+      const whole = wholePageFilters(filterDefsOf(page?.definition));
+      // A clicked bar can't go into a file, so the question doesn't name it as one of the filters.
+      const said = filtersSentence(filters.chips().filter((chip) => chip.kind !== 'click'));
       // After this pick's own menu has closed.
       queueMicrotask(() => {
         if (disposed) return;
-        openMenu(anchor, dataExportScopeEntries(), (answer) => void runDataExport(choice, answer === DATA_EXPORT_FILTERED_ID ? narrowed : {}), dataExportScopeNotes(filters.sentence(), filters.clicked()), focusExport);
+        openMenu(anchor, dataExportScopeEntries(), (answer) => void runDataExport(choice, answer === DATA_EXPORT_FILTERED_ID ? narrowed : whole), dataExportScopeNotes(said, filters.clicked()), focusExport);
       });
       return;
     }

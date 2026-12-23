@@ -6,6 +6,7 @@
 
 import type { DatasetView } from '../../shared/api.ts';
 import type { ParamValue } from '../../shared/data/approval.ts';
+import { FILTER_GONE_TEXT } from '../../shared/data/step-filters.ts';
 import type { FilterKind, FilterValue, TraceRef } from '../../shared/data/types.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
 import { DATA_FILTER_OPTIONS_MAX, DATA_FILTERS_MAX, DATA_ID_PATTERN, DATA_LABEL_MAX } from '../../shared/limits.ts';
@@ -17,8 +18,8 @@ export type DatePreset = (typeof PRESETS)[number];
 
 /** The service's sentence for a refused value, as the window writes it (curly apostrophe). */
 export const FILTER_REFUSED_TEXT = 'That value isn’t allowed here.';
-/** A stored value or a chosen value the data no longer has. */
-export const FILTER_GONE_TEXT = 'No longer available';
+/** A stored value or a chosen value the data no longer has (the same words an export's header uses). */
+export { FILTER_GONE_TEXT };
 export const FILTER_GONE_NOTE = 'This filter’s column or value isn’t in the data any more. Clear it to see everything.';
 /** At most this many clicks narrow a page at once (the service keeps ten). */
 export const CLICKS_MAX = 10;
@@ -172,6 +173,10 @@ export const dropValue = (state: FilterState, id: string): FilterState => {
   return { ...state, values };
 };
 export const resetState = (): FilterState => emptyState();
+
+/** The filters of "The whole page": every filter the agent gave a default is turned off, so nothing is left out. */
+export const wholePageFilters = (defs: readonly FilterDef[]): Record<string, FilterValue> =>
+  Object.fromEntries(defs.filter((def) => def.asks === null && !isEmptyValue(def.default)).map((def) => [def.id, def.kind === 'multi' ? [] : def.kind === 'date-range' ? {} : '']));
 
 // ---------------------------------------------------------------- what the host keeps
 

@@ -9,7 +9,7 @@
 
 import type { FilterValue } from '../../shared/data/types.ts';
 import { DATA_ID_PATTERN, DATA_STORY_STEPS_MAX } from '../../shared/limits.ts';
-import { readStoredFilters, type FilterDef } from './data-filters-model.ts';
+import { readStoredFilters } from './data-filters-model.ts';
 
 /** The most a story's reading column is drawn wide, in CSS px: a short text and one or two parts read best narrow. */
 export const STORY_WIDTH_MAX = 960;
@@ -42,10 +42,6 @@ export const storyStepsOf = (definition: unknown): StoryStepRef[] => {
   }
   return out;
 };
-
-/** A step's own filters that the page declares and can apply to the rows it has. */
-export const stepOwnFilters = (defs: readonly FilterDef[], written: Readonly<Record<string, FilterValue>>): Record<string, FilterValue> =>
-  Object.fromEntries(Object.entries(written).filter(([id]) => defs.some((def) => def.id === id && def.asks === null)));
 
 /** "3 of 6". */
 export const stepCounter = (index: number, total: number): string => `${Math.min(Math.max(0, index), Math.max(0, total - 1)) + 1} of ${total}`;

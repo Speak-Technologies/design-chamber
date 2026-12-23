@@ -40,6 +40,7 @@ import {
   FILTER_GONE_NOTE,
   FILTER_GONE_TEXT,
   FILTER_REFUSED_TEXT,
+  wholePageFilters,
 } from '../../../src/ui/model/data-filters-model.ts';
 
 const definition = {
@@ -339,4 +340,17 @@ test('why a number says n/a is one sentence, from its formula or from its trace'
   assert.equal(reasonOfTrace(undefined), null);
   const page = { parts: [{ id: 'a', kind: 'number', value: { formula: 'share' } }, { id: 'b', kind: 'number', value: { expr: 'SUM(x)' } }, { id: 'c', kind: 'bar', value: { formula: 'share' } }] };
   assert.deepEqual(['a', 'b', 'c', 'gone'].map((id) => valueFormulaOf(page, id)), ['share', null, null, null]);
+});
+
+test('the whole page turns every default off, by its kind, and leaves a filter that asks the source', () => {
+  const defs = filterDefsOf({
+    filters: [
+      { id: 'region', label: 'Region', kind: 'select', default: 'EU', target: [] },
+      { id: 'plan', label: 'Plan', kind: 'multi', default: ['Pro'], target: [] },
+      { id: 'period', label: 'Period', kind: 'date-range', default: { from: '2026-01-01' }, target: [] },
+      { id: 'note', label: 'Note', kind: 'search', target: [] },
+      { id: 'since', label: 'Since', kind: 'search', default: 'x', target: [], asksSource: { dataset: 'a', param: 'b' } },
+    ],
+  });
+  assert.deepEqual(wholePageFilters(defs), { region: '', plan: [], period: {} });
 });

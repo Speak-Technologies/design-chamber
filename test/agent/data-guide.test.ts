@@ -188,16 +188,16 @@ describe('reference/data.md: every name it uses is one the code has, and the cod
     }
   });
 
-  test('it teaches what the page does today: filters the user changes, editable saved tables and hand edits, and no step filters', async () => {
-    // Mutation: use a step's filters in story-view.ts, or put "leave filters out" back in the guide.
-    const storyView = await readFile(path.join(ROOT, 'src', 'ui', 'data', 'story-view.ts'), 'utf8');
-    assert.ok(storyView.includes("A step's own filters are not used"), 'the Story view uses step filters now: teach them in data.md (Layout, story) and in examples/data-kpi, then change this test');
+  test('it teaches what the page does today: filters the user changes, editable saved tables and hand edits, and step filters', async () => {
+    // Mutation: stop the check putting a step's filters on, or put "leave filters out" back in the guide.
+    const check = await readFile(path.join(ROOT, 'src', 'service', 'data', 'check-adapter.ts'), 'utf8');
+    assert.ok(check.includes('stepOwnFilters('), 'the guide says dc check draws a step under its filters');
     for (const text of [d1, full]) {
       for (const sentence of [
         'Each shows as a chip the user can change, so add the ones that help',
         '`"editable": true` on a table over saved rows lets the user edit them.',
         'change titles, text, chart type, order and which parts show by hand, so re-read data.json before you edit it',
-        'No "filters" in a step: the app ignores them',
+        'used on that step in the app, exports and dc check',
       ]) assert.ok(text.includes(sentence), sentence);
       assert.doesNotMatch(text, /can't change one yet|leave filters out|can't edit the page by hand|they will filter|filter choices/);
     }
