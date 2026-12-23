@@ -18,7 +18,7 @@ Design canvases, HTML pages and design systems, drawn inside OpenChamber. You as
 
 ## Install
 
-**You need:** OpenChamber 2.8.0 or later. Older versions stop getting Design Chamber updates; the last release for 2.7 keeps working there. Linux, Windows or macOS (macOS is not in CI, see [`docs/testing/MACOS.md`](docs/testing/MACOS.md)). Optional: Chrome, Edge or Chromium, used to draw thumbnails and run checks. Without one, the library falls back to live previews and checks cannot render.
+**You need:** OpenChamber 2.8.0 or later. Older versions stop getting Design Chamber updates; the last release for 2.7 keeps working there. Linux, Windows or macOS. Optional: Chrome, Edge or Chromium, used to draw thumbnails and run checks. Without one, the library falls back to live previews and checks cannot render.
 
 **One click:** [Install in OpenChamber](openchamber://extensions/install?url=https%3A%2F%2Fgithub.com%2FSpeak-Technologies%2Fdesign-chamber%23release). OpenChamber asks before it adds anything.
 

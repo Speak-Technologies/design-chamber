@@ -8,9 +8,10 @@ import { mkdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'n
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { describe, test, type TestContext } from 'node:test';
-import type { FSWatcher } from 'node:fs';
+import { watch as fsWatch, type FSWatcher } from 'node:fs';
 
 import { createChangeHub } from '../../../src/service/changes.ts';
+import { linuxRecursiveWatch } from '../../../src/service/folder-watch.ts';
 import { createDesignStore } from '../../../src/service/store.ts';
 import { FINGERPRINT_ENTRIES_MAX, carryNested, startWatcher, sweepSlice, takeFingerprint, takeIncoming, takeReferences, type Fingerprint, type Watcher } from '../../../src/service/watch.ts';
 import type { ChangeHub, Logger, SettingsStore } from '../../../src/service/context.ts';
@@ -70,19 +71,35 @@ const makeWatchEnv = async (
   };
 
   const store = options.withStore ? createDesignStore({ settings, log, hub }) : undefined;
+  let heard = false;
+  const platformWatch = process.platform === 'linux' ? linuxRecursiveWatch : fsWatch;
+  const hearingWatch = ((root: string, how: object, listener: (event: string, name: string | null) => void) =>
+    platformWatch(root, how, (event, name) => {
+      heard = true;
+      listener(event, name);
+    })) as unknown as typeof fsWatch; // Safe: the watcher calls it with exactly these three.
   const watcher = startWatcher({
     settings,
     hub,
     log,
     debounceMs: options.debounceMs ?? 50,
     pollMs: options.pollMs ?? WATCH_POLL_MS,
-    ...(options.watchImpl ? { watchImpl: options.watchImpl } : {}),
+    watchImpl: options.watchImpl ?? hearingWatch,
     ...(options.sweepTicks === undefined ? {} : { sweepTicks: options.sweepTicks }),
     ...(options.fingerprint ? { fingerprint: options.fingerprint } : {}),
   });
   t.after(() => watcher.stop());
   // Folders a test creates after this are changes, not part of the startup baseline.
   await watcher.ready;
+  // macOS starts delivering a moment after `fs.watch` returns, and what is made before that is found by the 3 s poll, which
+  // many tests here turn off. So a file the watcher ignores is written until something is heard.
+  if (options.watchImpl === undefined) {
+    const deadline = Date.now() + 4000;
+    for (let n = 0; !heard && Date.now() < deadline; n += 1) {
+      await writeFile(tmp.at('.watching'), String(n), 'utf8');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
 
   const waitForEvent = async (predicate: (event: ChangeEvent) => boolean, timeoutMs = 4000): Promise<ChangeEvent> => {
     const deadline = Date.now() + timeoutMs;

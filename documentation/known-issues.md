@@ -2657,3 +2657,12 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** the user chose to log it
 **Fix prompt:**
 > In Design Chamber, make a letter typed right after a shape is placed go into the shape, as it already does after Ctrl+arrow (`fresh` and `typesNext` in `src/ui/whiteboard/tools/board-tools.ts`; shapes are placed in `src/ui/whiteboard/tools/box-tool.ts`). It must hold on the design canvas too, where `onKey` in `src/ui/wall/feature-draw.ts` hears the letters first. Escape, Enter or a press elsewhere ends it. Write the failing test first, cover both surfaces in the visual harness, and run all four gates.
+
+### KI-605: Many broken saves of a protected file in a row are told late, one after another
+🟣 Minor · found 2026-12-23 (review of the half-written fix) · `src/service/watch.ts` (`inTurn`), `src/service/guard/guard.ts` (`settle`) · owner: backend-developer
+**What:** a protected file that does not open is looked at again for up to 1.5 seconds before its save is told, and the batches of one item go out one at a time. When the agent leaves the file broken and saves it again sooner than that, each save waits its own 1.5 seconds, and saves of other files in the same item wait behind them.
+**Who:** end user watching a turn in which they changed that file · **Seen:** the item updates late
+**Happens:** the user has a change held, and the agent saves a broken file many times less than 1.5 seconds apart without fixing it · rare · **Effect:** ten such saves in 4 seconds told the last one, and another file, about 11 seconds late. It ends by itself, at once when the file is whole, and no words are lost
+**Why not fixed now:** an agent rarely saves a broken file that often
+**Fix prompt:**
+> In Design Chamber's `src/service/watch.ts`, let the batches of an item that wait in `inTurn` become one: while one is on its way out and another waits, add the new files to the waiting one instead of queueing a third. Failing test first in `test/service/core/watch-echo.test.ts`: with a `settle` that takes three debounces, save `index.html` ten times and then `tokens.css`, and `tokens.css` is told within two waits. The two tests there about a save told twice and a second save must stay green. Run all four gates.

@@ -4045,7 +4045,7 @@ Uninstall afterwards only if this run installed it.
 - **Visual** (drop-in scenarios, rail 320/480 and page, light and dark): `folder-picker`, `folder-manage`,
   `design-warnings`, `existing-system`; `library-views` and `systems-library` land with L1a/L1b. Budgets (P26 §18)
   counted by hand on rail 320 and page.
-- **Platforms**: macOS is not in CI; run `npm run check` there for the path-comparison changes (§16.4).
+- **Platforms**: CI runs the suite on macOS too, which covers the path-comparison changes (§16.4) on a disk that ignores letter case.
 
 ---
 

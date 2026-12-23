@@ -1,6 +1,8 @@
 # Hand-testing Design Chamber on macOS
 
 A click-through for a Mac laptop. Background and evidence: [PLATFORMS.md](PLATFORMS.md).
+CI runs the whole test suite on macOS (`.github/workflows/ci.yml`); this guide covers what only a person
+at a Mac can check: the app itself, the privacy prompts and Finder.
 Paths below use `~` for your home folder and `<you>` for your user name.
 
 ## Prerequisites

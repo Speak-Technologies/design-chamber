@@ -53,6 +53,8 @@ export const KEPT_BODY_MESSAGE = 'The request is not valid.';
 const BUSY_RETRY_MS: readonly number[] = [40, 80, 120];
 /** A put-back the disk refused is tried again after this, when no save of the agent's asks for it first. */
 const RETRY_MS = 1_000;
+/** A file the agent is half way through writing is looked at again after this, for as long as the watcher waits. */
+const HALF_LOOK_MS = 40;
 /** A turn that ended this long ago and was never finished here is over: its worker is gone. */
 const FINISH_MS_MAX = 10_000;
 /** A turn's last put-back that failed is tried this many times more, each after twice the wait: 1, 2 and 4 s. */
@@ -163,6 +165,8 @@ export const createGuard = (deps: GuardDeps): Guard => {
   const retries = new Map<string, ReturnType<typeof setTimeout>>();
   /** The bytes of each file that are known to hold every held edit, so an ordinary save costs no merge. */
   const known = new Map<string, string>();
+  /** Files that were there but did not open at the last look: the agent may still be writing them. */
+  const half = new Set<string>();
   /** Files whose last put-back of a turn failed: still held, tried a few times more, then said to be lost. */
   type Owed = { names: Set<string>; tries: number; timer: ReturnType<typeof setTimeout> | null };
   const owing = new Map<string, Owed>();
@@ -457,6 +461,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
       outcome = error.outcome;
     }
     if (outcome === 'changed') return outcome;
+    if (merged.unread === true && was !== null) half.add(fileKey(item.slug, name));
     if (merged.held !== undefined && state.held.has(name)) state.held.set(name, merged.held);
     // Someone is still writing this file: nothing in it is lost before it can be read. A board whose turn is over gets no
     // later look (`takeLeft` makes one for the others), so what is held for it is lost now.
@@ -775,19 +780,31 @@ export const createGuard = (deps: GuardDeps): Guard => {
       const from = generation;
       let late = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
-      const work = quietly(
-        slug,
-        chained(slug, async () => {
-          if (!states.has(slug) && !(await deps.peek(slug))) {
-            if (from === generation) states.set(slug, null);
-            return;
-          }
-          await check(slug, names, before, from, (sha, name) => {
-            // The event about the agent's save went out already, so this one brings the views the file as it is now.
-            if (late) hub.emit({ slug, kind: 'files', files: [name], origin: 'user', sha });
-          });
-        }),
-      );
+      const keys = names.map((name) => fileKey(slug, name));
+      const look = (): Promise<void> =>
+        quietly(
+          slug,
+          chained(slug, async () => {
+            for (const key of keys) half.delete(key);
+            if (!states.has(slug) && !(await deps.peek(slug))) {
+              if (from === generation) states.set(slug, null);
+              return;
+            }
+            await check(slug, names, before, from, (sha, name) => {
+              // The event about the agent's save went out already, so this one brings the views the file as it is now.
+              if (late) hub.emit({ slug, kind: 'files', files: [name], origin: 'user', sha });
+            });
+          }),
+        );
+      const work = (async (): Promise<void> => {
+        await look();
+        // Half a file: an event now would have the views read the whole one a moment later, without the user's edits. The
+        // looks are apart on the item's chain, so a save of the user's never waits for them.
+        while (!late && !disposed && from === generation && keys.some((key) => half.has(key))) {
+          await delay(HALF_LOOK_MS);
+          if (!late) await look();
+        }
+      })();
       const limit = new Promise<void>((resolve) => {
         timer = setTimeout(() => {
           late = true;
@@ -949,6 +966,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
       states.delete(slug);
       agentSaves.delete(slug);
       for (const key of [...known.keys()]) if (key.startsWith(`${slug}\0`)) known.delete(key);
+      for (const key of [...half]) if (key.startsWith(`${slug}\0`)) half.delete(key);
       stopOwing(slug);
     },
 
@@ -958,6 +976,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
       agentSaves.clear();
       tries.clear();
       known.clear();
+      half.clear();
       for (const slug of [...owing.keys()]) stopOwing(slug);
       for (const timer of retries.values()) clearTimeout(timer);
       retries.clear();

@@ -23,6 +23,9 @@ import { createFakeContext } from '../helpers/fake-context.ts';
 import { useTmpRoot, type TmpRoot } from '../helpers/tmp-root.ts';
 import { assertError, comment, createChatContext, REPO_RULES, seedDesign, serveRoutes, TOKEN, type ChatTestContext } from './helpers.ts';
 
+/** Two tests need a real folder path of 2 000 characters: Windows and macOS (1 024 at most) cannot hold one. */
+const NO_LONG_PATH = process.platform === 'win32' || process.platform === 'darwin' ? 'this system cannot hold a 2 000 character path' : false;
+
 const rulesOf = (tmp: TmpRoot, slug: string): Promise<string> => readFile(tmp.at(`${slug}/.chamber/RULES.md`), 'utf8');
 
 /** A project folder the discovery can read: a DESIGN.md and a Tailwind config with screens. */
@@ -420,7 +423,7 @@ describe('POST /designs/:slug/prompt (ask)', () => {
   });
 
   // A 2 000 character folder path is the only way to push a message the 12 000 cap accepts past the host cap.
-  test('a message too long for the chat only because of a very long folder path → 422 with the count', { skip: process.platform === 'win32' ? 'Windows cannot hold a 2 000 character path' : false }, async (t) => {
+  test('a message too long for the chat only because of a very long folder path → 422 with the count', { skip: NO_LONG_PATH }, async (t) => {
     const base = await useTmpRoot(t);
     const deep = path.join(base.root, ...Array.from({ length: 8 }, () => 'd'.repeat(250)));
     await mkdir(deep, { recursive: true });
@@ -1087,7 +1090,7 @@ describe('hand edits in the next message (Phase 2 §7)', () => {
   });
 
   // A 2 000 character folder path is the only way to push a message the 12 000 cap accepts past the host cap.
-  test('when no block fits an ask, the message goes without one and the ledger stays', { skip: process.platform === 'win32' ? 'Windows cannot hold a 2 000 character path' : false }, async (t) => {
+  test('when no block fits an ask, the message goes without one and the ledger stays', { skip: NO_LONG_PATH }, async (t) => {
     const base = await useTmpRoot(t);
     const deep = path.join(base.root, ...Array.from({ length: 8 }, () => 'd'.repeat(250)));
     await mkdir(deep, { recursive: true });

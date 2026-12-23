@@ -9,6 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
+import { designChamberDataDir } from '../../src/shared/app-data.ts';
 import { useTmpRoot } from '../helpers/tmp-root.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -88,9 +89,9 @@ test('the built tools refuse a path before they read anything', async () => {
 });
 
 // OpenChamber starts OpenCode on its own program or on Node, so this process stands in for it: a real spawn of the real CLI.
-test('the built tool runs the real check command on Node', { skip: process.platform === 'win32' || process.platform === 'darwin' ? 'the settings folder cannot be moved with HOME alone' : false }, async (t) => {
+test('the built tool runs the real check command on Node', { skip: process.platform === 'win32' ? 'the settings folder cannot be moved with HOME alone' : false }, async (t) => {
   const tmp = await useTmpRoot(t, 'dc-plugin-real-');
-  const data = tmp.at('home/.config/design-chamber');
+  const data = designChamberDataDir({ platform: process.platform, homeDir: tmp.at('home'), appData: undefined, xdgConfigHome: undefined, join: path.join });
   mkdirSync(data, { recursive: true });
   mkdirSync(tmp.at('designs'), { recursive: true });
   writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ version: 1, root: tmp.at('designs') }));

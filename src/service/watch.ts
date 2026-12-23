@@ -297,6 +297,11 @@ export type WatcherOptions = {
    */
   selfWrites?: SelfWrites;
   /**
+   * The platform also tells of files written shortly BEFORE the watch began (macOS: FSEvents delivers late). Such an event
+   * is not a save: the baseline holds the file as it is. Default: macOS only, so no other platform pays for the look.
+   */
+  tellsHistory?: boolean;
+  /**
    * The guard (guard/guard.ts): the agent saved these files of an item. Undefined when it has nothing to do; else the
    * `files` event waits for it, so no view sees the agent's save before the user's edits are back. It never rejects
    * and ends within `GUARD_SETTLE_MS`.
@@ -365,8 +370,13 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
   // writes to files that were replaced by rename.
   const watchImpl = options.watchImpl ?? (process.platform === 'linux' ? linuxRecursiveWatch : fsWatch);
 
+  const tellsHistory = options.tellsHistory ?? process.platform === 'darwin';
+
   let stopped = false;
   let currentRoot = settings.root();
+  /** When the current root’s watch began (the end of that millisecond: change times are finer), and every fingerprint as it was read then. */
+  let began = Date.now() + 1;
+  let baseline: ReadonlyMap<string, Fingerprint> = new Map();
   let watcher: FSWatcher | null = null;
   let watchErrorLogged = false;
   /** Set by a permanent failure: poll-only until the root changes. */
@@ -458,6 +468,7 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     knownSystems = listing.systems;
     for (const slug of knownSlugs) fingerprints.set(slug, await fingerprint(path.join(root, slug), { nested: true }));
     for (const id of knownSystems) fingerprints.set(systemKey(id), await fingerprint(systemDirOf(root, id), { nested: true }));
+    if (root === currentRoot) baseline = new Map(fingerprints);
   };
 
   const systemDirOf = (root: string, id: string): string => path.join(root, SYSTEMS_DIR, id); // id passed SYSTEM_ID_PATTERN
@@ -554,6 +565,21 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     }
   };
 
+  /**
+   * Take out what only tells of a write from before the watch began: the file is as the baseline has it, and nothing was
+   * done to it since. The change time says so, which no tool can set back as it can the modification time. One in whole
+   * seconds comes from a coarse clock and proves nothing, so that file is told.
+   */
+  const dropHistory = async (key: string, dir: string, files: Set<string>, now: Fingerprint): Promise<void> => {
+    if (!tellsHistory) return;
+    for (const rel of [...files]) {
+      const value = now.get(rel);
+      if (value === undefined || rel.endsWith('/') || baseline.get(key)?.get(rel) !== value) continue;
+      const changed = await stat(path.join(dir, rel)).then((info) => info.ctimeMs, () => Infinity);
+      if (changed < began && changed % 1000 !== 0) files.delete(rel);
+    }
+  };
+
   const flushSlug = async (slug: string, files: Set<string>): Promise<void> => {
     if (stopped) return;
     const dir = path.join(currentRoot, slug); // slug passed isSlug at schedule time or came from readSlugs
@@ -576,6 +602,7 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     // name is reported with it, because the fingerprint just moved past it and the poll backstop
     // would never see it again (a design.json left unreconciled, a design stuck provisional).
     if (previous !== undefined) for (const key of diffFingerprints(previous, next)) files.add(key);
+    await dropHistory(slug, dir, files, next);
     const hasReferences = takeReferences(files);
     if (takeIncoming(new Set(files)) && (await isDataPage(dir, slug))) {
       takeIncoming(files);
@@ -617,6 +644,7 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     const next = await fingerprint(dir, { nested: true });
     fingerprints.set(key, next);
     if (previous !== undefined) for (const changed of diffFingerprints(previous, next)) files.add(changed);
+    await dropHistory(key, dir, files, next);
     await dropEchoes(systemSelfWritesKey(id), dir, files);
     const hasChecks = files.delete(CHECK_REPORT);
     const rest = [...files].sort();
@@ -766,6 +794,8 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     knownSystems = new Set();
     knownLoose = '';
     fingerprints.clear();
+    baseline = new Map();
+    began = Date.now() + 1;
     sweepCursor = 0;
     hub.emit({ slug: null, kind: 'root' });
     startFsWatch();
