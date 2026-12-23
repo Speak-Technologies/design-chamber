@@ -238,3 +238,17 @@ test('a second save of the agent’s while the first waits is told after it', as
   await sleep(DEBOUNCE_MS * 8);
   assert.equal((await rig.settle(mark)).length, 2);
 });
+
+test('a new folder is the user’s only while it holds the service’s own bytes: an agent’s write before the first look shows', async (t) => {
+  const rig = await setup(t);
+  const made = async (slug: string, board: string): Promise<(string | undefined)[]> => {
+    await mkdir(rig.tmp.at(slug), { recursive: true });
+    rig.selfWrites.record(slug, 'board.json', sha256('blank'), Buffer.byteLength('blank'));
+    await writeFile(rig.tmp.at(`${slug}/board.json`), board);
+    rig.fire(`${slug}/board.json`);
+    await sleep(DEBOUNCE_MS * 4);
+    return rig.events.filter((event) => event.slug === slug && event.kind === 'added').map((event) => event.origin);
+  };
+  assert.deepEqual(await made('mine', 'blank'), ['user']);
+  assert.deepEqual(await made('theirs', 'the agent’s board'), [undefined]);
+});

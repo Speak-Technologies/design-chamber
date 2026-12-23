@@ -45,7 +45,7 @@ export function registerArtifactsRoutes(router: Router, ctx: ServiceContext): vo
     const store = ensureArtifactStore(ctx);
     // `createArtifact` refuses an id this build does not make (400) or does not ship (409) before anything is written.
     const slug = await createArtifact(
-      { settings: ctx.settings, store, log: ctx.log, hub: ctx.hub },
+      { settings: ctx.settings, store, log: ctx.log, hub: ctx.hub, selfWrites: ctx.selfWrites },
       { ...input, from: 'library' },
     );
     return { slug, summary: await store.summary(slug) };
