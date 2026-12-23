@@ -230,13 +230,13 @@ describe('the header', () => {
     assert.equal(part(plan, 'revenue').stale, false);
   });
 
-  test('the page’s as-of is the newest of its parts’ times; a part from another time keeps its own', () => {
+  test('the page’s as-of is the oldest of its parts’ times, so it never promises newer numbers than a card shows', () => {
     const mixed = RESULTS.map((r) => (r.part === 'by-week' ? { ...r, asOf: '2026-12-18T08:00:00.000Z' } : r.part === 'revenue' ? { ...r, asOf: '2026-12-20T11:15:00.000Z' } : r));
     const plan = planDataView(input({ results: mixed }));
-    assert.equal(plan.header.asOf, 'As of 20 Dec 2026, 11:15');
+    assert.equal(plan.header.asOf, 'As of 18 Dec 2026, 08:00');
     assert.equal(part(plan, 'by-week').asOf, 'As of 18 Dec 2026, 08:00');
-    // Order does not matter: the newest wins wherever it is in the list.
-    assert.equal(planDataView(input({ results: [...mixed].reverse() })).header.asOf, 'As of 20 Dec 2026, 11:15');
+    // Order does not matter: the oldest wins wherever it is in the list.
+    assert.equal(planDataView(input({ results: [...mixed].reverse() })).header.asOf, 'As of 18 Dec 2026, 08:00');
   });
 
   test('no stale part, no chip; no as-of when nothing has loaded', () => {

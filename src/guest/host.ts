@@ -78,6 +78,11 @@ export type GuestHost = {
   /** The item this surface was opened for (our chip, or a message for "Open as page"). */
   readonly item: Observable<GuestItem | null>;
   onLifecycle(listener: (event: SessionLifecycleEvent) => void): () => void;
+  /**
+   * The latest ready snapshot with the project of now: OpenChamber sends a project change on its own, without another
+   * ready, so `ready` alone still names the project the frame opened in.
+   */
+  snapshot(): HostReadyContext | null;
   /** Resolves with the first ready snapshot. */
   whenReady(): Promise<HostReadyContext>;
   dispose(): void;
@@ -116,6 +121,10 @@ export const createGuestHost = (client: HostLike): GuestHost => {
     onLifecycle: (listener) => {
       lifecycle.add(listener);
       return () => lifecycle.delete(listener);
+    },
+    snapshot: () => {
+      const context = ready.get();
+      return context === null ? null : { ...context, directory: directory.get() };
     },
     whenReady: () => {
       const current = ready.get();

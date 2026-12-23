@@ -43,7 +43,7 @@ a real phone's file picker and a screen reader. Live sources (web and agent) are
 - **The parts.** Four columns on the full-screen page, two from 700 px, one on the rail and the phone, with headline
   numbers paired on a phone when two fit. Every box comes from the shared layout plan (`planDataView`), the same
   one the check and the pictures use; the window never works out a size of its own. Each card has its title, its own
-  As of when its numbers are from another time than the page's (hidden on a narrow card), Stale, "Not all shown"
+  As of when its numbers are newer than the page's (hidden on a narrow card), Stale, "Not all shown"
   when the engine left something out before drawing (the reason on hover and for a screen reader), and a ⋯ menu. On a
   card 200 px wide or less (a phone's row of two numbers) Stale is a "!" so the title keeps its room; the word is still
   there for a screen reader and on hover. A headline number too short for its compare line on one line steps its value

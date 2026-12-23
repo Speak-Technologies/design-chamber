@@ -4,6 +4,7 @@
 // the one way forward of every status, how long rows stay fresh, Refresh all's answer and the page's own chip. Pure: no DOM.
 
 import type { DataPageResponse, DatasetStatus, DatasetView, RefreshResponse, RefreshRunState, RefreshRunView } from '../../shared/api.ts';
+import { NO_PROJECT_SENTENCE } from '../../shared/data/project-link.ts';
 import type { CacheAge, SourceKind } from '../../shared/data/types.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
@@ -257,10 +258,11 @@ export const runOfSource = (runs: readonly RefreshRunView[], id: string): { run:
   return null;
 };
 
-export type LiveMainId = 'refresh' | 'stop' | 'review' | 'chat' | 'rows' | 'wait' | 'open-chat';
+export type LiveMainId = 'refresh' | 'stop' | 'review' | 'chat' | 'rows' | 'wait' | 'open-chat' | 'link-project';
 export type LiveMenuId = 'refresh' | 'show' | 'remove-approval' | 'remove';
 
 export const OPEN_CHAT = 'Open chat';
+export const LINK_PROJECT = 'Link to a project…';
 export const KEEP_WAITING = 'Keep waiting';
 export const RESTARTED_LINE = 'Design Chamber restarted while refreshing. Refresh again.';
 export const MODEL_TURN_LINE = 'Refreshing asks your agent in a chat, so it uses a model turn.';
@@ -321,6 +323,8 @@ export type LiveRowInput = {
   lost?: boolean;
   nowMs: number;
   online: boolean;
+  /** The project the user just linked this page to: the last try still says there is none. */
+  linkedTo?: string | null;
   /** Whether this build runs sources of this kind. */
   runs: boolean;
   readOnly?: boolean;
@@ -353,6 +357,8 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
   const status = dataset.status;
   const offline = dataset.kind === 'web' && !input.online && input.runs && CAN_RUN.has(status);
 
+  const noProject = status === 'failed' && dataset.reason === NO_PROJECT_SENTENCE;
+  const linkedNow = noProject && typeof input.linkedTo === 'string' ? shownWords(input.linkedTo) : null;
   const lost = input.lost === true && LOST_SAID.has(status);
   const say = (): string => {
     if (lost) return `${RESTARTED_LINE}${showing}`;
@@ -366,6 +372,7 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
       case 'refreshing':
         return `${runSentence(dataset, running?.state ?? null)}${shows ? ` The numbers from ${from} stay until it’s done.` : ''}`;
       case 'failed':
+        if (linkedNow !== null) return `Linked to ${linkedNow}. Try again to refresh.${showing}`;
         return `${reason ?? 'The last refresh failed.'}${showing}`;
       case 'not-approved':
         return `Approve the ${thing} and Design Chamber can refresh it.${showing}`;
@@ -404,6 +411,7 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
       if (running?.state === 'waiting-user') return chat;
       return running?.state === 'long' ? [{ id: 'wait', label: KEEP_WAITING }, ...chat] : [];
     }
+    if (noProject) return linkedNow === null ? [{ id: 'link-project', label: LINK_PROJECT }] : [];
     // A refusal or a turn without rows: the chat says why.
     return status === 'failed' && lastRunOf(page.runs, dataset.id)?.datasets.some((one) => one.id === dataset.id && one.state === 'failed') === true ? chat : [];
   };
@@ -432,7 +440,7 @@ export const liveSourceRow = (dataset: DatasetView, input: LiveRowInput): LiveRo
     sentence: say(),
     extra: extraOf(),
     notes,
-    problem: lost || input.runs && (status === 'failed' || status === 'unreadable' || status === 'held' || status === 'changed-outside'),
+    problem: lost || input.runs && ((status === 'failed' && linkedNow === null) || status === 'unreadable' || status === 'held' || status === 'changed-outside'),
     usedBy: used === 0 ? null : `Used by ${plural(used, 'part')}`,
     action: actionOf(),
     menu,

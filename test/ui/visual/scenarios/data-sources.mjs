@@ -5,6 +5,7 @@
 //   refresh    the spy: opening, scrolling, filtering, resizing and a theme change ask for nothing; then Refresh, a double
 //              click, Stop, a failure and an answer, with the old numbers' age; Refresh all and what it leaves out;
 //              offline; an approval from Review…; the open rule asks once, when the page opens
+//   project    a query on a page with no project: why, Link to a project…, the user's projects, and Try again after
 // DATA_SOURCES=<part> runs one part (development only).
 
 const FAKE = 'window.frames[0].__dcFake';
@@ -240,6 +241,32 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       check(JSON.stringify(after) === JSON.stringify([{ datasets: 'all', reason: 'open', agent: null }]), `${tag}: opening the page asks once, as an open (${JSON.stringify(after)})`);
       await openPanel(p, 'signups');
       check((await says(p, 'signups')).status === 'refreshing' && (await says(p, 'quotas')).status === 'stale', `${tag}: and only the web address runs`);
+      await p.close();
+    }
+  }
+
+  if (part('project')) {
+    PAGE = STORE;
+    for (const [s, theme] of [[SIZES[0], 'light'], [SIZES[1], 'dark'], [SIZES[2], 'light'], [SIZES[3], 'dark']]) {
+      const tag = `${s.name}-${theme}-data-sources-project`;
+      console.log(tag);
+      const p = await open(s, theme, tag);
+      const reason = "This data page isn't linked to a project, so the agent can't refresh it. Link it to a project, then try again.";
+      await seed(p, [{ id: 'quotas', title: 'Quotas', kind: 'agent', status: 'failed', acceptedAt: TODAY, reason }]);
+      await openPanel(p, 'quotas');
+      const link = `${card('quotas')} [data-do=link-project]`;
+      check(/isn’t linked to a project/.test((await says(p, 'quotas')).line) && (await p.guest(`return doc.querySelector(${JSON.stringify(link)})?.textContent.trim()`)) === 'Link to a project…', `${tag}: the card says why and offers the way out`);
+      await fits(p, tag);
+      await p.shot(`${tag}-01-card`);
+      await p.guest(`const b = doc.querySelector(${JSON.stringify(link)}); b.focus(); b.click(); return true`);
+      await p.waitFor('return !!doc.querySelector("[role=menuitem]")', 'the projects');
+      await sleep(300);
+      await p.shot(`${tag}-02-projects`);
+      const name = await p.guest('const one = doc.querySelector("[role=menuitem]"); const words = one.textContent.trim(); one.click(); return words');
+      await checkSoon(async () => /^Linked to .+\. Try again to refresh\./.test((await says(p, 'quotas')).line), `${tag}: the pick is kept and the card says what is next (${name})`);
+      check((await says(p, 'quotas')).focused && (await p.guest(`return doc.querySelector(${JSON.stringify(link)}) === null`)), `${tag}: Try again has the focus and the link is no longer offered`);
+      check((await refreshes(p)).length === 0, `${tag}: linking asks the agent for nothing`);
+      await p.shot(`${tag}-03-linked`);
       await p.close();
     }
   }

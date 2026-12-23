@@ -21,7 +21,7 @@
 // brand files) fall through to the fake they belong to.
 
 import { applyDataEdits, parseDataEditOps } from '../../../src/shared/data/edit-ops.ts';
-import { dataAnchorWords, parseDataAnchorInput } from '../../../src/shared/data/anchor.ts';
+import { dataAnchorWords } from '../../../src/shared/data/anchor.ts';
 import type { TypedComment } from '../../../src/shared/artifact-types.ts';
 import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataPreviewBody, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey, SavedRowsResponse } from '../../../src/shared/api.ts';
 import type { ColumnType, DataJson, Dataset, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
@@ -37,6 +37,7 @@ import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindin
 import { countFindings, sortFindings, withMessage } from '../../../src/shared/checks.ts';
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
 import { DATA_PREVIEW_ROWS } from '../../../src/shared/limits.ts';
+import { fakeDataComments } from './fake-data-comments.ts';
 import { ServiceError } from './service-error.ts';
 
 type Req = { params: Record<string, string>; query: Record<string, string>; body: unknown };
@@ -952,51 +953,11 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   const wait = (): Promise<void> => (hold > 0 ? new Promise((resolve) => setTimeout(resolve, hold)) : Promise.resolve());
 
   // T13: comments on a data page's parts, as the service keeps them, and hand edits to its data.json (route 20).
-  const comments = new Map<string, TypedComment[]>();
-  const commentsOf = (slug: string): TypedComment[] => comments.get(slug) ?? [];
+  const comments = fakeDataComments({ known: (slug) => pages.has(slug), changed: (slug) => deps.emitEvent({ slug, kind: 'comments' }) });
+  const commentsOf = comments.of;
   const sentPrompts: string[] = [];
-  let commentSerial = 0;
-  const commentChanged = (slug: string): void => deps.emitEvent({ slug, kind: 'comments' });
   const commentRoutes: Partial<Record<RouteKey, Handler>> = {
-    'POST /designs/:slug/comments': (req) => {
-      const slug = req.params.slug ?? '';
-      pageOf(slug);
-      const body = req.body as { anchor?: unknown; body?: string };
-      const anchor = parseDataAnchorInput(body.anchor);
-      if (anchor === null) throw new ServiceError('invalid', 'That comment has no place on this page.');
-      commentSerial += 1;
-      const comment: TypedComment = { id: `c_data${String(commentSerial).padStart(4, '0')}`, anchor, body: String(body.body), status: 'open', created: new Date().toISOString(), sentAt: null, sentVersion: null };
-      comments.set(slug, [...commentsOf(slug), comment]);
-      commentChanged(slug);
-      return { comment };
-    },
-    'PATCH /designs/:slug/comments/:id': (req) => {
-      const slug = req.params.slug ?? '';
-      const comment = commentsOf(slug).find((one) => one.id === req.params.id);
-      if (comment === undefined) throw new ServiceError('not-found', 'That comment no longer exists.');
-      const patch = req.body as { body?: string; status?: TypedComment['status'] };
-      if (typeof patch.body === 'string') comment.body = patch.body;
-      if (patch.status !== undefined) comment.status = patch.status;
-      commentChanged(slug);
-      return { comment: { ...comment } };
-    },
-    'DELETE /designs/:slug/comments/:id': (req) => {
-      const slug = req.params.slug ?? '';
-      comments.set(slug, commentsOf(slug).filter((one) => one.id !== req.params.id));
-      commentChanged(slug);
-      return { ok: true };
-    },
-    'POST /designs/:slug/comments/mark-sent': (req) => {
-      const slug = req.params.slug ?? '';
-      const ids = new Set((req.body as { ids?: string[] }).ids ?? []);
-      const changed = commentsOf(slug).filter((one) => ids.has(one.id));
-      for (const comment of changed) {
-        comment.status = 'sent';
-        comment.sentAt = new Date().toISOString();
-      }
-      commentChanged(slug);
-      return { comments: changed };
-    },
+    ...comments.routes,
     'POST /data/:slug/edits': (req) => {
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
@@ -1352,7 +1313,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const slug = req.params.slug ?? '';
       const summary = summaries.get(slug);
       if (summary === undefined) throw new ServiceError('not-found', 'That data page isn’t there any more.');
-      const body = (req.body ?? {}) as { sessionId?: string | null };
+      const body = (req.body ?? {}) as { sessionId?: string | null; projectDirectory?: string };
+      if (body.projectDirectory !== undefined) {
+        const next = { ...summary, projectDirectory: body.projectDirectory };
+        summaries.set(slug, next);
+        deps.updateArtifact(next);
+      }
       if (body.sessionId !== undefined) linkPage(slug, body.sessionId);
       return { design: null, artifact: summaries.get(slug) };
     },

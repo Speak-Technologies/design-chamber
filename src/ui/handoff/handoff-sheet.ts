@@ -61,7 +61,8 @@ const TOLD_KEY = 'handoff:told';
 /** Longest wait for the host's project list before the sheet goes on without it. */
 const PROJECTS_WAIT_MS = 4000;
 
-const readProjects = async (): Promise<ProjectInfo[]> => {
+/** The projects OpenChamber knows, within a bounded wait. */
+export const readProjects = async (): Promise<ProjectInfo[]> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const timeout = new Promise<never>((_, reject) => {

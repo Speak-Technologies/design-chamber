@@ -6,13 +6,16 @@
 // that was on its way; build the text from the approvals of the click; take an earlier turn's end; run a query on open.
 
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 
 import type { ApprovalView, DataPageResponse, RefreshResponse, RefreshRunView } from '../../../src/shared/api.ts';
 import type { DataLive, SourceKind } from '../../../src/shared/data/types.ts';
+import { NO_PROJECT_SENTENCE } from '../../../src/shared/data/project-link.ts';
 import { DATA_AGENT_STATUS_POLL_MS, DATA_AGENT_WAIT_MS } from '../../../src/shared/limits.ts';
+import { registerDesignsRoutes } from '../../../src/service/routes/designs.ts';
 import { ensureArtifactStore } from '../../../src/service/artifacts/store.ts';
 import { createActivityTracker } from '../../../src/service/activity.ts';
 import type { HostCalls, HostSessionProblem, StartSessionResult, TurnEventType } from '../../../src/service/context.ts';
@@ -413,7 +416,7 @@ test('a query changed after the click is not run, and a page with no project say
   const alone = await agentRig(t2(t), [agentSet()], { project: null });
   const id = await alone.ask();
   await isState(alone, id, 'failed');
-  assert.deepEqual([messages(alone.run(id)), alone.host.started], [["This data page isn't linked to a project, so the agent can't refresh it. Continue in chat first."], []]);
+  assert.deepEqual([messages(alone.run(id)), alone.host.started], [["This data page isn't linked to a project, so the agent can't refresh it. Link it to a project, then try again."], []]);
 });
 /** The same test with its timers mocked already. */
 const t2 = (t: TestContext): TestContext => (t.mock.timers.reset(), t);
@@ -432,7 +435,7 @@ test('another designs folder forgets the runs, and a start answered after that i
 
 // ---- through the routes ----
 
-const served = async (t: TestContext, datasets: unknown[], options: { kinds?: SourceKind[] } = {}) => {
+const served = async (t: TestContext, datasets: unknown[], options: { kinds?: SourceKind[]; more?: NonNullable<Parameters<typeof serveData>[1]>['more'] } = {}) => {
   const host = fakeHost();
   const none = async (): Promise<never[]> => [];
   // The real queue, with no design linked to any chat.
@@ -445,7 +448,7 @@ const served = async (t: TestContext, datasets: unknown[], options: { kinds?: So
   });
   t.after(() => turns.dispose());
   let looks = 0;
-  const rig = await serveData(t, { definition: definition(datasets), files: {}, kinds: options.kinds ?? KINDS, hostCalls: host.calls, turns, ingestNow: async () => void (looks += 1) });
+  const rig = await serveData(t, { definition: definition(datasets), files: {}, kinds: options.kinds ?? KINDS, hostCalls: host.calls, turns, ingestNow: async () => void (looks += 1), ...(options.more === undefined ? {} : { more: options.more }) });
   await ensureArtifactStore(rig.ctx).patch(SLUG, { projectDirectory: PROJECT });
   const refresh = async (body: Record<string, unknown>) => rig.call('POST', `/data/${SLUG}/refresh`, { datasets: 'all', reason: 'click', agent: null, ...body });
   const page = async () => (await rig.call('GET', `/data/${SLUG}`)).json as DataPageResponse;
@@ -501,4 +504,42 @@ test('routes: a chosen value reaches the request and the run; one outside its ap
   assert.equal((await s.refresh({ params: { region: 'US' } })).status, 200);
   await until('the start', () => s.host.started.length === 1);
   assert.match(s.host.started[0]?.prompt ?? '', /region = "US" \(choice\)/);
+});
+
+// Mutations: refuse `projectDirectory` for a data page again; drop `isDirectory` or `isChatFolder` from `linkedProjectOf`.
+test('routes: a page with no project says how to link one, and once the user links it the agent is asked there', async (t) => {
+  const s = await served(t, [agentSet()], { more: registerDesignsRoutes });
+  const link = (body: unknown, token?: string | null, slug = SLUG) => s.rig.call('PATCH', `/designs/${slug}`, body, token);
+  const state = () => readFile(path.join(s.rig.dir, '.chamber', 'artifact-state.json'), 'utf8');
+  await ensureArtifactStore(s.rig.ctx).patch(SLUG, { projectDirectory: null });
+  await approve(s.rig, ['orders'], true);
+  await until('the refusal', async () => (await s.page()).datasets[0]?.status === 'failed');
+  assert.deepEqual([(await s.page()).datasets[0]?.reason, s.host.started], [NO_PROJECT_SENTENCE, []]);
+
+  // Only a real folder that can be a project: nothing else is written.
+  const elsewhere = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-link-')));
+  t.after(() => rm(elsewhere, { recursive: true, force: true }));
+  const project = path.join(elsewhere, 'shop');
+  const chat = path.join(elsewhere, 'chats', '2026-12-23', 'session-abc');
+  const file = path.join(elsewhere, 'notes.txt');
+  await mkdir(project);
+  await mkdir(chat, { recursive: true });
+  await writeFile(file, 'x');
+  const before = await state();
+  for (const projectDirectory of ['', 'shop', '../shop', '/', 5, null, ['/tmp'], `${project}\0`, 'x'.repeat(9000), path.join(elsewhere, 'gone'), file, chat, s.rig.tmp.root, s.rig.dir]) {
+    const answer = await link({ projectDirectory });
+    assert.deepEqual([answer.status, (answer.json as { error: string }).error], [400, 'bad-path'], JSON.stringify(projectDirectory)?.slice(0, 80));
+  }
+  assert.equal((await link({ projectDirectory: project, sessionId: 'has space' })).status, 400);
+  assert.equal((await link({ projectDirectory: project, extra: 1 })).status, 400);
+  for (const token of [null, 'wrong']) assert.equal((await link({ projectDirectory: project }, token)).status, 401);
+  assert.ok((await link({ projectDirectory: project }, undefined, '..%2f..%2fetc')).status >= 400);
+  assert.equal(await state(), before);
+
+  const linked = await link({ projectDirectory: project });
+  assert.equal(linked.status, 200, linked.text);
+  assert.equal((linked.json as { artifact: { projectDirectory: string } }).artifact.projectDirectory, project);
+  await s.refresh({ datasets: ['orders'] });
+  await until('the start', () => s.host.started.length === 1);
+  assert.equal(s.host.started[0]?.directory, project);
 });

@@ -159,13 +159,13 @@ describe('the document', () => {
       const end = html.indexOf('</section>', start);
       return html.slice(start, end).includes('class="dc-data-part-asof"');
     };
-    const own = plan.parts.find((part) => part.id === 'orders-count');
-    const same = plan.parts.find((part) => part.id === 'revenue');
+    const own = plan.parts.find((part) => part.id === 'revenue');
+    const same = plan.parts.find((part) => part.id === 'orders-count');
     assert.ok(own && same && plan.header.asOf !== null);
-    assert.notEqual(own.asOf, plan.header.asOf, 'fixture: Orders is older than the page');
-    assert.equal(same.asOf, plan.header.asOf, 'fixture: Revenue is the page’s As of');
-    assert.ok(asOfIn('orders-count'), 'the older card says when it is from');
-    assert.ok(!asOfIn('revenue'), 'a card as fresh as the page does not repeat it');
+    assert.notEqual(own.asOf, plan.header.asOf, 'fixture: Revenue is newer than the page');
+    assert.equal(same.asOf, plan.header.asOf, 'fixture: Orders is the page’s As of');
+    assert.ok(asOfIn('revenue'), 'the newer card says when it is from');
+    assert.ok(!asOfIn('orders-count'), 'a card as old as the page does not repeat it');
   });
 
   test('a page with nothing laid out draws its message; loading parts draw their skeletons', () => {

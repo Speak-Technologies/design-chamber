@@ -555,7 +555,8 @@ route).
    again when it finishes." with Open chat; `idle` → `sessions.send`. Absent, or the send says the session is gone →
    `sessions.start({ prompt, directory: projectDirectory, title: 'Refresh: <title>', agent })` and record the id
    (MAC'd write). No project directory: "This data page isn't linked to a project, so the agent can't refresh it.
-   Continue in chat first." A 429 from the host: "Too many refreshes this hour. Try again later."
+   Link it to a project, then try again." and the card offers Link to a project… (the user's own projects;
+   `PATCH /designs/:slug` takes `projectDirectory` for a data page). A 429 from the host: "Too many refreshes this hour. Try again later."
 5. States (memory, `RefreshRun`): `asking` until `turn-started` for that session (or the send returns), then
    `running`; while running the service polls `sessions.status` every `DATA_AGENT_STATUS_POLL_MS` 3 s, and `waiting`
    gives `waiting-user` ("The agent is waiting for you in chat." with Open chat; the guest refines it to "waiting for
@@ -1242,7 +1243,7 @@ selection `--oc-selection`; sheets and drawer from the SDK kit. Chart colours ar
 | approvals | hash differs | 409 "The query changed while you were reviewing it. Review it again." | reopen sheet |
 | approvals | key file unwritable | 500 "Design Chamber couldn't save your approval: <reason>." nothing approved | fix folder permissions |
 | refresh web | offline, DNS, refused, TLS, timeout, too large, HTML, blocked hop, private, own port | run `failed` with AD-D9 / Phase 3 sentences; old rows stay | Try again |
-| refresh agent | no project | skipped with the sentence | Continue in chat |
+| refresh agent | no project | failed with the sentence | Link to a project… on the card |
 | refresh agent | busy chat | skipped "The refresh chat is busy…" | Open chat |
 | refresh agent | host refused (`NOT_GRANTED`, 429, unavailable) | failed "Couldn't reach the agent: <reason>." | Try again |
 | refresh agent | no rows by turn end | dataset failed with the sentence | Open chat |

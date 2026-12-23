@@ -75,7 +75,10 @@ This stops a careless or misled agent. It is not a wall against a hostile progra
 - **What can start it.** Refresh, Refresh all, and Approve with Refresh now. Never opening the page, whatever its settings
   say, and there is no schedule: each one is a turn of the user's own agent.
 - **One chat per page.** The first refresh starts a chat called "Refresh: <title>" in the page's project, and later ones use
-  it again. Its id is kept in the signed `live.json`. A page with no project says to continue in chat first.
+  it again. Its id is kept in the signed `live.json`. A new data page belongs to the project open in
+  OpenChamber when it is made. A page with no project (made in a chat without one, say) fails its first refresh with that
+  reason and **Link to a project…** on the source's card: it lists the user's OpenChamber projects, and the pick is kept
+  on the page. Only the user can link one, never the agent or a file in the folder, and only to a folder that exists.
 - **A new chat only when the old one is gone,** meaning OpenChamber says there is no such chat. A timeout, a refusal or an
   error never starts another.
 - **What is sent.** The approved text, read out of the approvals right before it is sent, with the chosen values beside it

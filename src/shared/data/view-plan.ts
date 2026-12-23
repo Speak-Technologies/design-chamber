@@ -169,7 +169,7 @@ export type ViewPlan = {
     title: string;
     viewName: string;
     filters: { id: string; label: string; value: string }[];
-    /** The newest of the parts' times: the page is as fresh as its freshest data; an older part says its own. */
+    /** The oldest of the parts' times, so the page never promises newer numbers than a card shows; a newer part says its own. */
     asOf: string | null;
     staleChip: string | null;
     story: { step: number; of: number; title: string | null; text: string } | null;
@@ -602,7 +602,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
 
   // Cards.
   const { card } = DATA_VIEW_METRICS;
-  let newest: number | null = null;
+  let oldest: number | null = null;
   let anyStale = false;
   const planned: PlannedPart[] = placed.map((entry) => {
     const { part } = entry.slot;
@@ -625,7 +625,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     }
     const stale = result?.stale === true;
     const at = result?.asOf ?? null;
-    if (at !== null && (newest === null || at > newest)) newest = at;
+    if (at !== null && (oldest === null || at < oldest)) oldest = at;
     if (stale) anyStale = true;
     const boxHeight = row?.height ?? entry.natural;
     const titled = entry.kind !== 'text';
@@ -684,7 +684,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
       title: oneLine(input.title, DATA_LABEL_MAX) || 'Untitled data page',
       viewName,
       filters: readChips(definition.filters, definition.datasets, input.datasets ?? []),
-      asOf: newest === null ? null : asOfText(format, newest),
+      asOf: oldest === null ? null : asOfText(format, oldest),
       staleChip: anyStale ? 'Stale' : null,
       story,
     },

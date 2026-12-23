@@ -20,6 +20,7 @@ import { buildDataRefreshRequest } from '../../shared/agent/data-refresh-request
 import { clip, oneLine } from '../../shared/agent/context.ts';
 import type { ParamValue } from '../../shared/data/approval.ts';
 import type { OpenRun } from '../../shared/data/ingest-decision.ts';
+import { NO_PROJECT_SENTENCE } from '../../shared/data/project-link.ts';
 import { cleanName } from '../../shared/data/read/text-clean.ts';
 import type { DataId } from '../../shared/data/types.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
@@ -40,7 +41,7 @@ export const AGENT_SENTENCES = {
   refused: "OpenChamber refused to ask the agent. Check that Design Chamber is approved in Settings, Extensions, and that this page's project folder still exists.",
   silent: "OpenChamber didn't answer, so the agent wasn't asked. Try again.",
   unavailable: "Design Chamber can't reach OpenChamber, so the agent wasn't asked. Restart OpenChamber and try again.",
-  noProject: "This data page isn't linked to a project, so the agent can't refresh it. Continue in chat first.",
+  noProject: NO_PROJECT_SENTENCE,
   waiting: 'The agent is waiting for you in chat.',
   long: "The agent hasn't finished.",
   turnFailed: 'The agent stopped with an error before it wrote these rows. Open the chat to see why.',
