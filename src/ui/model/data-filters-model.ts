@@ -302,7 +302,7 @@ export const chipsOf = (input: ChipInput): FilterChip[] => {
       continue;
     }
     const refused = Object.hasOwn(rejected, def.id);
-    const gone = refused && valueIsGone(def, Object.hasOwn(state.values, def.id) ? (state.values[def.id] ?? null) : null, options);
+    const gone = refused && valueIsGone(def, value, options);
     const note = gone ? FILTER_GONE_NOTE : refused ? curlyApostrophes(String(rejected[def.id])) : null;
     const text = gone ? FILTER_GONE_TEXT : refused ? note ?? FILTER_REFUSED_TEXT : valueText(def, value, input.today);
     out.push({

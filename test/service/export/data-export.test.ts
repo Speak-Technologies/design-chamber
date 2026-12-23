@@ -390,6 +390,15 @@ test('a refused step value names the default its rows fell back to, only when th
   }
 });
 
+test("a filter's own default the data does not take is not named over unfiltered numbers", async (t) => {
+  const filters = [{ ...FILTERED_PARTS.filters[0], default: 'Mars' }];
+  const r = await rig(t, { definition: definition({ filters }) });
+  assert.equal((await r.run({ kind: 'data-html', slug: SLUG })).state, 'done');
+  const html = await readFile(path.join(r.out, 'sales-snapshot.html'), 'utf8');
+  assert.match(html, /Region: No longer available(?!, showing)/);
+  assert.doesNotMatch(html, /Region: Mars/);
+});
+
 test('a filtered picture draws other numbers than the whole page', async (t) => {
   const picture = async (filters: Record<string, string>): Promise<string> => {
     const r = await rig(t, { definition: FILTERED });

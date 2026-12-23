@@ -725,6 +725,12 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
         at = source.from;
       }
     };
+    // The dashboard was asked with nothing picked, so what it refused is a filter's own default.
+    for (const one of queried.rejected) {
+      const filter = loaded.page.definition.filters?.find((each) => each.id === one.filter);
+      const detail = detailOf(`${filter?.label ?? one.filter} can't start as ${JSON.stringify(filter?.default)}. ${one.message}`);
+      findings.push({ code: 'data-definition', file: 'data.json', screen: null, viewport: null, params: { field: 'filter-default' }, ...(detail !== undefined ? { detail } : {}) });
+    }
     // A step whose filter the data refuses is drawn without it, so the story says something its numbers don't.
     for (const [index, step] of (loaded.page.definition.story ?? []).slice(0, DATA_STORY_STEPS_MAX).entries()) {
       const view: ViewPlanView = { kind: 'step', step: index + 1 };

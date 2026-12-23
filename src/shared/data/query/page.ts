@@ -252,9 +252,26 @@ export class PageRun {
       if (filter.default !== undefined) {
         const fallback = checkFilterValue(filter, filter.default, values);
         if (fallback.ok && fallback.value !== null) this.active.push({ filter, value: fallback.value });
+        // The page's own default that the data doesn't take is refused like any value, so nothing names it as on. Not
+        // with no rows to look in (the cause is said elsewhere), and not for a filter that asks the source.
+        else if (!fromBody && !fallback.ok && filter.asksSource === undefined && this.hasRows(filter)) this.rejected.push({ filter: filter.id, message: fallback.message });
       }
     }
     return deferred;
+  }
+
+  /** Whether any source this filter narrows (through its calculations) has rows. */
+  private hasRows(filter: Filter): boolean {
+    return filter.target.some((target) => {
+      let id = target.dataset;
+      for (let step = 0; step < DATA_DATASETS_MAX; step += 1) {
+        const source = this.defs.get(id)?.source;
+        if (source?.kind !== 'calc') break;
+        id = source.from;
+      }
+      const loaded = this.tables.get(id);
+      return loaded?.ok === true && loaded.table.store.rowCount > 0;
+    });
   }
 
   /** Builds one calc dataset (and the ones it reads), once per run. */

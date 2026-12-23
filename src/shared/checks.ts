@@ -784,6 +784,8 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     sentence: (f) =>
       f.params?.field === 'step-filter'
         ? "A story step filters by a value the data doesn't take, so the step is drawn without it. Write the value exactly as the data has it, then check again."
+        : f.params?.field === 'filter-default'
+        ? "A filter starts on a value the data doesn't take, so the page is drawn without it. Write the default exactly as the data has it, then check again."
         : "Part of data.json was skipped or can't be read. Fix data.json, then check again.",
   },
   'data-missing-dataset': { severity: 'error', sentence: () => "Something on the page uses a dataset that isn't in data.json. Add it, or point it at one that is." },

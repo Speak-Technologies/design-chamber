@@ -370,3 +370,9 @@ test('a step chip the data refuses names the default that took its place, only w
   assert.equal(chip('Mars')?.text, 'No longer available', 'the query does not use a default the data lacks');
   assert.equal(chip('Europe')?.text, 'No longer available', 'nor the refused value again');
 });
+
+test("a default the data does not take is said to be gone, not shown as on", () => {
+  const defs = filterDefsOf({ filters: [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' }, default: 'Atlantis' }] });
+  const [chip] = chipsOf({ defs, state: emptyState(), columns: new Map(), options: { region: { values: ['EU'], more: 0 } }, rejected: { region: "That value isn't allowed here." } });
+  assert.deepEqual([chip?.text, chip?.active, chip?.tone], [FILTER_GONE_TEXT, false, 'warning']);
+});
