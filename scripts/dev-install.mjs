@@ -1,26 +1,27 @@
 // Publish a DEV BUILD of Design Chamber to the `dev-install` branch, for the owner to install in
 // OpenChamber and test before anything merges. Documentation: documentation/features/dev-builds.md.
 //
-//   node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--ci] [--note <text>]
+//   node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--note <text>]
 //
 // OpenChamber never builds an extension: it loads committed files, so people install from a git
 // branch that holds the install tree (the same files as the `release` branch, see
 // scripts/install-tree.mjs and .github/workflows/release.yml). This does the same for `dev-install`:
 //   1. fetches origin and makes a clean, detached temp worktree of --source (never your working tree),
 //      then merges each --merge ref into it;
-//   2. builds there (`npm run build`), with node_modules linked from this checkout (default) or
-//      installed fresh (--ci);
+//   2. installs node_modules fresh with `npm ci` and builds there (`npm run build`), so no bundle
+//      comment carries the folder of the checkout this script runs from;
 //   3. assembles the install tree, sets its version to <next minor of master's version>-dev.<N> (the
 //      source branch is never touched), counts the commands, blocks and actions against the host's
 //      limits and adds DEV-BUILD.md;
-//   4. runs the SDK's package checker on the tree and refuses to publish when it fails;
+//   4. refuses the tree when it contains this machine's home folder or fails the SDK's package
+//      checker;
 //   5. adds ONE new commit on top of origin/dev-install and pushes it WITHOUT force (the branch has a
 //      ruleset that refuses force pushes and deletes; this script never tries to get around it);
 //   6. clones the branch fresh and checks it again; removes every temp worktree it made.
 // --no-push stops after the commit and keeps that one worktree, printing its path.
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -42,10 +43,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** A problem with a plain sentence for the person running the script. No stack trace is shown for it. */
 export class DevInstallError extends Error {}
 
-export const USAGE = 'node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--ci] [--note <text>] [--branch dev-<name>] [--label <text>] [--headline <text>]';
+export const USAGE = 'node scripts/dev-install.mjs --source <git ref> [--merge <ref>]... [--no-push] [--note <text>] [--branch dev-<name>] [--label <text>] [--headline <text>]';
 
 export const parseArgs = (argv) => {
-  const options = { source: '', merges: [], push: true, ci: false, note: '', branch: BRANCH, label: 'dev', headline: '' };
+  const options = { source: '', merges: [], push: true, note: '', branch: BRANCH, label: 'dev', headline: '' };
   const takeValue = (flag, inline, index) => {
     if (inline !== undefined) return [inline, index];
     const value = argv[index + 1];
@@ -65,7 +66,6 @@ export const parseArgs = (argv) => {
     else if (flag === '--label') [options.label, index] = takeValue(flag, inline, index);
     else if (flag === '--headline') [options.headline, index] = takeValue(flag, inline, index);
     else if (flag === '--no-push') options.push = false;
-    else if (flag === '--ci') options.ci = true;
     else throw new DevInstallError(`Unknown option ${argv[index]}.\nUsage: ${USAGE}`);
   }
   if (!options.source) throw new DevInstallError(`--source is required: the branch or commit the dev build is made from.\nUsage: ${USAGE}`);
@@ -147,13 +147,43 @@ export const mergeRefs = (worktree, refs) => {
   return merged;
 };
 
-/** What is wrong with an install tree folder (empty list = fine): exactly the list plus DEV-BUILD.md, and the bundles. */
-export const checkTree = (dir) => {
+/** Every spelling of a home folder a file could carry: native, either slash style and URL-encoded, lower case. */
+const homeForms = (home) => {
+  const trimmed = home.replace(/[\\/]+$/, '');
+  if (trimmed.length < 2) return [];
+  const slashed = trimmed.replaceAll('\\', '/');
+  return [...new Set([trimmed, slashed, trimmed.replaceAll('/', '\\'), JSON.stringify(trimmed).slice(1, -1), encodeURIComponent(slashed), encodeURIComponent(trimmed)])]
+    .map((form) => form.toLowerCase());
+};
+
+/** Every file under `dir` whose bytes contain this machine's home folder (or an encoded form), as `/`-separated paths. */
+export const homeFolderLeaks = (dir, home = homedir()) => {
+  const forms = homeForms(home);
+  if (forms.length === 0) return [];
+  const leaks = [];
+  const walk = (current) => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      if (entry.name === '.git') continue;
+      const full = path.join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        const text = readFileSync(full).toString('utf8').toLowerCase();
+        if (forms.some((form) => text.includes(form))) leaks.push(path.relative(dir, full).split(path.sep).join('/'));
+      }
+    }
+  };
+  walk(dir);
+  return leaks.sort();
+};
+
+/** What is wrong with an install tree folder (empty list = fine): exactly the list plus DEV-BUILD.md, the bundles, and no home folder. */
+export const checkTree = (dir, home = homedir()) => {
   const problems = [];
   const names = readdirSync(dir).filter((name) => name !== '.git').sort();
   const wanted = [...INCLUDE, NOTES_FILE].sort();
   if (names.join('\n') !== wanted.join('\n')) problems.push(`the folder holds [${names.join(', ')}] but should hold [${wanted.join(', ')}]`);
   for (const file of REQUIRED_FILES) if (!existsSync(path.join(dir, ...file.split('/')))) problems.push(`${file} is missing`);
+  for (const file of homeFolderLeaks(dir, home)) problems.push(`${file} contains the builder's home folder, which must not be published`);
   return problems;
 };
 
@@ -258,20 +288,9 @@ export const main = async (argv) => {
   const baseSha = git(buildDir, ['rev-parse', 'HEAD']).stdout;
   say(`Source ${options.source} at ${sourceSha.stdout.slice(0, 10)}${merged.length > 0 ? `, plus ${merged.map((one) => one.ref).join(', ')}` : ''}.`);
 
-  if (options.ci) {
-    say('Installing node_modules with npm ci...');
-    npm(buildDir, ['ci']);
-  } else {
-    const shared = path.join(root, 'node_modules');
-    if (!existsSync(shared)) throw new DevInstallError('There is no node_modules in this checkout to link. Run npm ci here first, or use --ci.');
-    symlinkSync(realpathSync(shared), path.join(buildDir, 'node_modules'), 'junction');
-    say(`node_modules: linked from ${root} (use --ci for a fresh npm ci).`);
-    const here = path.join(root, 'package-lock.json');
-    const there = path.join(buildDir, 'package-lock.json');
-    if (existsSync(here) && existsSync(there) && readFileSync(here, 'utf8') !== readFileSync(there, 'utf8')) {
-      say('Warning: package-lock.json differs between this checkout and the source. The build may use the wrong dependencies; use --ci to be sure.');
-    }
-  }
+  // Always a fresh npm ci: a linked node_modules from this checkout puts this machine's home folder into bundle comments.
+  say('Installing node_modules with npm ci...');
+  npm(buildDir, ['ci']);
 
   // 2. Build.
   say('Building...');

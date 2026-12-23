@@ -44,7 +44,7 @@ const proposal = (over = {}) => ({
     ],
     wayBack: { kind: 'commit', name: 'abc1234', text: 'git reset --hard abc1234 puts the code back as it was.' },
     access: 'dev',
-    home: { kind: 'repo', directory: '/home/sam/code/tidepool', label: 'tidepool-web', folder: 'design-system', livingPage: 'design-system/index.html', readable: true, problem: null, lastRead: null },
+    home: { kind: 'repo', directory: '/home/alex/code/tidepool', label: 'tidepool-web', folder: 'design-system', livingPage: 'design-system/index.html', readable: true, problem: null, lastRead: null },
     problems: [],
     ...over,
   },

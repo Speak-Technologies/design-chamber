@@ -1,7 +1,7 @@
 // The pure parts of scripts/dev-install.mjs, on throwaway git repos. No network, no push, no build.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,7 @@ import {
   DevInstallError,
   devVersion,
   git,
+  homeFolderLeaks,
   installLink,
   MANIFEST_LIMITS,
   manifestCounts,
@@ -58,12 +59,11 @@ const newRepo = (): string => {
 };
 
 test('parseArgs reads the source, repeated merges and the flags', () => {
-  assert.deepEqual(parseArgs(['--source', 'origin/feat/x']), { source: 'origin/feat/x', merges: [], push: true, ci: false, note: '', branch: 'dev-install', label: 'dev', headline: '' });
-  assert.deepEqual(parseArgs(['--source=a', '--merge', 'b', '--merge=c', '--no-push', '--ci', '--note', 'CI green']), {
+  assert.deepEqual(parseArgs(['--source', 'origin/feat/x']), { source: 'origin/feat/x', merges: [], push: true, note: '', branch: 'dev-install', label: 'dev', headline: '' });
+  assert.deepEqual(parseArgs(['--source=a', '--merge', 'b', '--merge=c', '--no-push', '--note', 'CI green']), {
     source: 'a',
     merges: ['b', 'c'],
     push: false,
-    ci: true,
     note: 'CI green',
     branch: 'dev-install',
     label: 'dev',
@@ -76,6 +76,8 @@ test('parseArgs refuses a missing source, a missing value and an unknown option,
   assert.throws(() => parseArgs(['--source']), /--source needs a value/);
   assert.throws(() => parseArgs(['--source', 'a', '--merge', '--no-push']), /--merge needs a value/);
   assert.throws(() => parseArgs(['--source', 'a', '--force']), /Unknown option --force/);
+  // --ci is gone: every build now runs a fresh npm ci in its temp worktree.
+  assert.throws(() => parseArgs(['--source', 'a', '--ci']), /Unknown option --ci/);
 });
 
 test('--branch takes only dev- branches, --label only a version word, and probes get their own version', () => {
@@ -205,6 +207,44 @@ test('checkTree accepts exactly the install list plus DEV-BUILD.md with the bund
   rmSync(path.join(tree, 'extra.txt'));
   rmSync(path.join(tree, 'dist', 'cli'), { recursive: true });
   assert.deepEqual(checkTree(tree), ['dist/cli/dc.mjs is missing']);
+});
+
+test('homeFolderLeaks matches a Windows or macOS home folder in native, other-slash and encoded forms', () => {
+  const tree = tmp();
+  const file = path.join(tree, 'bundle.js');
+  for (const [home, text] of [
+    ['C:\\Users\\Alex', '// C:/Users/alex/code/app.js'],
+    ['C:\\Users\\Alex', '"C:\\\\Users\\\\alex\\\\code/app.js"'],
+    ['C:\\Users\\Alex', 'C%3A%2FUsers%2FAlex%2Fcode%2Fapp.js'],
+    ['/Users/Alex', '// /users/alex/code/app.js'],
+    ['/home/Alex', 'x %2Fhome%2Falex%2Fcode%2Fapp.js y'],
+  ] as const) {
+    writeFileSync(file, text);
+    assert.deepEqual(homeFolderLeaks(tree, home), ['bundle.js'], `${home}: ${text}`);
+  }
+  writeFileSync(file, '// node_modules/foo/index.js');
+  assert.deepEqual(homeFolderLeaks(tree, 'C:\\Users\\Alex'), []);
+});
+
+test('checkTree refuses a tree that contains this machine\'s home folder, in plain or encoded form', () => {
+  const tree = tmp();
+  for (const item of INCLUDE) {
+    if (item === 'dist') continue;
+    writeFileSync(path.join(tree, item), '');
+  }
+  for (const file of REQUIRED_FILES) {
+    mkdirSync(path.join(tree, path.dirname(file)), { recursive: true });
+    writeFileSync(path.join(tree, file), '');
+  }
+  writeFileSync(path.join(tree, NOTES_FILE), '');
+  assert.deepEqual(checkTree(tree), []);
+  const bundle = path.join(tree, 'dist', 'panel', 'main.js');
+  writeFileSync(bundle, `// ${homedir()}/code/app.js\n`);
+  assert.deepEqual(checkTree(tree), ["dist/panel/main.js contains the builder's home folder, which must not be published"]);
+  writeFileSync(bundle, `x ${encodeURIComponent(homedir())} y\n`);
+  assert.deepEqual(checkTree(tree), ["dist/panel/main.js contains the builder's home folder, which must not be published"]);
+  writeFileSync(bundle, '');
+  assert.deepEqual(checkTree(tree), []);
 });
 
 test('DEV-BUILD.md and the conflict message are plain words: the refs, the shas, the CI note, no em dash', () => {

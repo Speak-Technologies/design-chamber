@@ -8,7 +8,6 @@ export interface DevInstallOptions {
   source: string;
   merges: string[];
   push: boolean;
-  ci: boolean;
   note: string;
   branch: string;
   label: string;
@@ -26,7 +25,8 @@ export function git(cwd: string, args: readonly string[], options?: { fail?: boo
 export function tmpBase(): string;
 export function nextBuildNumber(repo: string, remoteRef?: string): number;
 export function mergeRefs(worktree: string, refs: readonly string[]): { ref: string; sha: string }[];
-export function checkTree(dir: string): string[];
+export function homeFolderLeaks(dir: string, home?: string): string[];
+export function checkTree(dir: string, home?: string): string[];
 export function buildNotes(input: {
   number: number;
   version: string;
