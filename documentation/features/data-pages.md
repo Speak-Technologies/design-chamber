@@ -8,7 +8,7 @@ the agent (live data) are Phase 5: built and switched on
 import (Phase 5, owner, 2026-12-21) are built. The exports (PNG, PDF, a single
 file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
 built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Duplicate
-has no menu item yet. A build from before that release shows a data folder as a card from a newer Design Chamber,
+is in the page's ⋯ menu. A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
 state by state, is in [pages/data-page.md](../pages/data-page.md).
@@ -269,8 +269,7 @@ A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as th
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
 Hand edits, saved rows and their Undo (routes 20 to 22): `features/saved-rows.md`. Approvals, refresh runs and held rows
-(routes 11 to 18): `features/data-sources-and-refresh.md`. Duplicate (route 23) is built in the service; its menu item isn't
-yet. XLSX import is built, with its sheet picker.
+(routes 11 to 18): `features/data-sources-and-refresh.md`. Duplicate (route 23) is in the page's ⋯ menu. XLSX import is built, with its sheet picker.
 
 ### Rules it keeps
 
@@ -385,8 +384,9 @@ The service writes a data page out five ways, each through the export job engine
   the filters used, and a story step's own filters apply either way. A value the data doesn't take reads "No longer
   available". Bars clicked to filter can't go into an export, and the menu says so. A CSV and the ZIP always hold
   everything.
-- **A part's CSV takes no filters** (owner, 2026-12-23). Nothing in the app offers a part's CSV, so filtering one was
-  not built; a request that sends filters for one is refused.
+- **CSV takes no filters** (owner, 2026-12-23). **Download data (CSV)** in a part's menu gives every row of the dataset
+  behind the part. A CSV of one part with the filters on screen was not built: nothing in the app asks for one, and a
+  request that sends filters for a part's CSV is refused.
 - **ZIP** (`POST /designs/:slug/export`, `format: "zip"`, dispatched by the item's type). The page's own files under
   `<slug>/`: `artifact.json`, `data.json`, `sources/`, `saved/`, `assets/`, and from `system/` only the copy's
   stylesheets, fonts, logos and icons. Never `.chamber/` (the service's state: `live.json`, held rows, the check's
