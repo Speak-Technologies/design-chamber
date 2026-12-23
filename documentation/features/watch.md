@@ -178,6 +178,8 @@ agent's.
   list says "The agent keeps saving over your changes, so Design Chamber stopped putting them back for now. Your
   earlier versions are in Versions." Dismissing that message does not restart the guard; the turn's end does.
 - A put-back that fails is tried again a few times, then it and what it held are listed as lost.
+- On a Mac, the system also reports files written shortly before Design Chamber began watching. Those are not taken for
+  saves of the agent's.
 - A protected file caught half written is looked at again until it is whole, within the same 1.5 seconds, so no view is
   told of it before the user's change is back.
 - A board file that does not open (half written, gone, or of a newer build) is left as it is. During the turn nothing is

@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import type { FSWatcher } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { test, type TestContext } from 'node:test';
 
 import { createChangeHub } from '../../../src/service/changes.ts';
@@ -37,7 +37,7 @@ type Rig = {
  * A watcher whose fs.watch only reports what the test fires (so a doubled event and a late poll
  * are deterministic) and whose poll timer never runs on its own (`pollNow` drives it).
  */
-const setup = async (t: TestContext, settle?: (rig: () => Rig) => WatcherOptions['settle']): Promise<Rig> => {
+const setup = async (t: TestContext, settle?: (rig: () => Rig) => WatcherOptions['settle'], tellsHistory = false): Promise<Rig> => {
   const tmp = await useTmpRoot(t);
   await tmp.writeDesign('art', { 'index.html': '<h1>one</h1>', 'design.json': '{"version":1,"kind":"page","title":"A"}\n', 'DESIGN.md': '# notes' });
   const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
@@ -61,7 +61,7 @@ const setup = async (t: TestContext, settle?: (rig: () => Rig) => WatcherOptions
     return fake as unknown as FSWatcher;
   }) as unknown as typeof import('node:fs').watch;
   const selfWrites = createSelfWrites();
-  const watcher = startWatcher({ settings, hub, log, debounceMs: DEBOUNCE_MS, pollMs: 600_000, watchImpl, selfWrites, settle: settle?.(() => rig) });
+  const watcher = startWatcher({ settings, hub, log, debounceMs: DEBOUNCE_MS, pollMs: 600_000, watchImpl, selfWrites, settle: settle?.(() => rig), tellsHistory });
   t.after(() => watcher.stop());
   await watcher.ready;
   const rig: Rig = {
@@ -237,4 +237,28 @@ test('a second save of the agent’s while the first waits is told after it', as
   rig.fire('art/index.html');
   await sleep(DEBOUNCE_MS * 8);
   assert.equal((await rig.settle(mark)).length, 2);
+});
+
+test('macOS tells of files written before the watch began: no event, and the guard hears of no save', async (t) => {
+  const saves: string[][] = [];
+  const rig = await setup(t, () => async (_slug, files) => void saves.push([...files]), true);
+  const mark = seqOf(rig);
+  for (const name of ['index.html', 'design.json', 'DESIGN.md']) rig.fire(`art/${name}`);
+  assert.deepEqual(await rig.settle(mark), []);
+  assert.deepEqual(saves, []);
+});
+
+test('macOS: a save after the watch began is told, also one that leaves the size and the time as they were', async (t) => {
+  const rig = await setup(t, undefined, true);
+  const file = rig.tmp.at('art/index.html');
+  const was = await stat(file);
+  let mark = seqOf(rig);
+  await writeFile(file, '<h1>two</h1>');
+  await utimes(file, was.atime, was.mtime);
+  rig.fire('art/index.html');
+  assert.deepEqual((await rig.settle(mark)).map((event) => event.files), [['index.html']]);
+  mark = seqOf(rig);
+  await writeFile(file, '<h1>one</h1>');
+  rig.fire('art/index.html');
+  assert.deepEqual((await rig.settle(mark)).map((event) => event.files), [['index.html']], 'the first words again');
 });
