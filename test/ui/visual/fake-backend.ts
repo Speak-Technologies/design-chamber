@@ -40,6 +40,7 @@ import { createFakeDrawings, type FakeDrawingsHooks } from './fake-drawings.ts';
 import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
 import { createFakeData, type FakeDataHooks } from './fake-data.ts';
 import { createFakeDataLive, type FakeDataLiveHooks } from './fake-data-live.ts';
+import { createFakeKept } from './fake-kept.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
 import { ServiceError } from './service-error.ts';
@@ -390,6 +391,8 @@ export type FakeBackend = {
   data: FakeDataHooks;
   /** Test hooks (Phase 5): live sources on a data page (fake-data-live.ts). */
   dataLive: FakeDataLiveHooks;
+  /** Test hooks: the "kept yours" list (fake-kept.ts). */
+  kept: ReturnType<typeof createFakeKept>['hooks'];
 };
 
 export const createFakeBackend = (): FakeBackend => {
@@ -1094,6 +1097,11 @@ export const createFakeBackend = (): FakeBackend => {
     layoutText: (slug) => (window as unknown as { __dcFake?: { layout?: { text: (slug: string) => string | null } } }).__dcFake?.layout?.text(slug) ?? null,
   });
   Object.assign(anyHandlers, drawings.handlers);
+  const kept = createFakeKept((event) => {
+    seq += 1;
+    for (const listener of listeners) listener({ ...event, seq });
+  });
+  Object.assign(anyHandlers, kept.handlers);
   for (const key of ['GET /designs/:slug', 'GET /designs/:slug/versions', 'POST /designs/:slug/versions', 'GET /designs/:slug/versions/:vid/diff', 'POST /designs/:slug/versions/:vid/restore', 'GET /designs/:slug/thumbnail', 'POST /designs/:slug/prompt', 'PATCH /designs/:slug', 'DELETE /designs/:slug'] as const) {
     anyHandlers[key] = whiteboards.wrap(key, handlers[key] as Parameters<typeof whiteboards.wrap>[1]);
   }
@@ -1269,6 +1277,7 @@ export const createFakeBackend = (): FakeBackend => {
     drawings: drawings.hooks,
     data: data.hooks,
     dataLive,
+    kept: kept.hooks,
     checks: checks.hooks,
     writeFile,
     ageDesign,
