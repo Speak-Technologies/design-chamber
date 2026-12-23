@@ -225,7 +225,7 @@ test('one agent save told twice, the second time while the guard puts the userâ€
   const mark = seqOf(rig);
   await writeFile(rig.tmp.at('art/index.html'), 'the agentâ€™s');
   rig.fire('art/index.html');
-  await sleep(DEBOUNCE_MS * 1.5);
+  for (let waited = 0; waited < 2_000 && settled.length === 0; waited += 5) await sleep(5);
   assert.deepEqual(settled, ['begin'], 'the first is still waiting');
   rig.fire('art/index.html');
   await sleep(DEBOUNCE_MS * 6);

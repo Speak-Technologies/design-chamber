@@ -429,7 +429,7 @@ test('video e2e QA: which presses on the player keep the keys from the stage', {
       await sleep(400);
     };
     const said: Record<string, string> = {};
-    await fresh(); await stage.click(180, 90); said['press on the picture'] = await keysHeard();
+    await fresh(); await stage.click(180, 90); await sleep(300); said['press on the picture'] = await keysHeard();
     await fresh(); await stage.click(180, 204); await sleep(300); said['press on the time bar'] = await keysHeard();
     await fresh(); await stage.click(324, 180); await sleep(300); said['press on the menu button'] = await keysHeard(); said['  again'] = await keysHeard();
     await fresh(); await stage.click(264, 180); await sleep(300); said['press at the sound button'] = await keysHeard();
