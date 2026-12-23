@@ -32,6 +32,7 @@ import { diffBoards, invertDiff, isEmptyDiff, summarizeDiff, type BoardDiff } fr
 import { applyOps, applyWithInverse, itemKey, opEntities, pageKey } from '../../shared/board/ops.ts';
 import { parseBoard, parseOps, utf8Length } from '../../shared/board/parse.ts';
 import { missingPlacementOps } from '../../shared/board/placement.ts';
+import { unseenMoves } from '../../shared/board/present.ts';
 import { indexBoard, rebase, renameOp, useMineOps, type BoardClash, type BoardIndex, type PendingTx } from '../../shared/board/rebase.ts';
 import type { BoardFile, BoardOp, EntityKey } from '../../shared/board/schema.ts';
 import { serializeBoard } from '../../shared/board/serialize.ts';
@@ -437,7 +438,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
    * Where the agent's change is: the page that is still there with the most of it. When every page it touched is gone
    * (the agent removed the page), that page, named by its old title (`gone`), with nothing to show.
    */
-  const agentPlace = (record: AgentRecord): { pageId: string; ids: string[]; count: number; gone: string | null } => {
+  const agentPlace = (record: AgentRecord): { pageId: string; ids: string[]; count: number; added: number; gone: string | null } => {
     const ids = new Set<string>();
     let best: { pageId: string; ids: string[] } | null = null;
     let removed: { pageId: string; size: number } | null = null;
@@ -448,9 +449,11 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       } else if (record.titles.has(pageId) && (removed === null || set.size > removed.size)) removed = { pageId, size: set.size };
     }
     const count = ids.size > 0 ? ids.size : record.pageChanges;
-    if (best === null && removed !== null) return { pageId: removed.pageId, ids: [], count, gone: record.titles.get(removed.pageId) ?? '' };
+    const had = new Set(record.mine.pages.flatMap((page) => page.items.map((item) => item.id)));
+    const added = [...ids].filter((id) => !had.has(id)).length;
+    if (best === null && removed !== null) return { pageId: removed.pageId, ids: [], count, added, gone: record.titles.get(removed.pageId) ?? '' };
     const first = current?.pages[0]?.id ?? '';
-    return { pageId: best?.pageId ?? first, ids: best?.ids ?? [], count, gone: null };
+    return { pageId: best?.pageId ?? first, ids: best?.ids ?? [], count, added, gone: null };
   };
 
   const noticeOf = (record: NoticeRecord): DocNotice => {
@@ -462,6 +465,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       kind: 'agent-change',
       id: record.id,
       count: place.count,
+      ...(place.added > 0 ? { added: place.added } : {}),
       pageId: place.pageId,
       pageTitle: place.gone ?? pageOf(place.pageId)?.title ?? '',
       clashes: clashEntries(record.clashes, record.mine, now),
@@ -792,30 +796,36 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     } else if (!isEmptyDiff(diff) || clashes.length > 0) {
       const summary = summarizeDiff(diff, before, board);
       const inverse = invertDiff(before, board);
+      // Places dropped by an older copy of the file, with everything drawn as it was, are not a change to tell of.
+      const still = unseenMoves(before, board, diff.items.changed);
+      for (const ref of [...diff.topics.added, ...diff.topics.removed, ...diff.topics.changed]) still.delete(ref.map);
+      const seen = summary.pages.map((entry) => ({ page: entry.page, ids: entry.ids.filter((id) => !still.has(id)) })).filter((entry) => entry.ids.length > 0);
       let record = records.find((entry): entry is AgentRecord => entry.kind === 'agent');
-      if (record === undefined) {
+      if (record === undefined && (seen.length > 0 || summary.pageChanges > 0 || diff.board.length > 0 || clashes.length > 0)) {
         record = { kind: 'agent', id: nextNoticeId(), pages: new Map(), titles: new Map(), pageChanges: 0, inverse: [], clashes: [], mine: before, prunedUndo: false, undoGone: false, redo: [] };
         addNotice(record);
       }
-      for (const entry of summary.pages) {
-        const set = record.pages.get(entry.page) ?? new Set<string>();
-        for (const id of entry.ids) set.add(id);
-        record.pages.set(entry.page, set);
-        if (!record.titles.has(entry.page)) {
-          const was = before.pages.find((page) => page.id === entry.page);
-          if (was !== undefined) record.titles.set(entry.page, typeof was.title === 'string' ? was.title : '');
+      if (record !== undefined) {
+        for (const entry of seen) {
+          const set = record.pages.get(entry.page) ?? new Set<string>();
+          for (const id of entry.ids) set.add(id);
+          record.pages.set(entry.page, set);
+          if (!record.titles.has(entry.page)) {
+            const was = before.pages.find((page) => page.id === entry.page);
+            if (was !== undefined) record.titles.set(entry.page, typeof was.title === 'string' ? was.title : '');
+          }
         }
+        record.pageChanges += summary.pageChanges;
+        record.inverse = record.undoGone ? [] : [...inverse, ...record.inverse];
+        if (record.inverse.length > BOARD_PATCH_OPS_MAX) {
+          record.inverse = [];
+          record.undoGone = true;
+        }
+        record.clashes = [...record.clashes.filter((old) => !clashes.some((clash) => clash.entity === old.entity)), ...clashes];
+        record.prunedUndo = record.prunedUndo || pruned;
+        // A new change after the agent's was taken back: the "undone" line is about the older one.
+        dropNotices(isKind('agent-undone'));
       }
-      record.pageChanges += summary.pageChanges;
-      record.inverse = record.undoGone ? [] : [...inverse, ...record.inverse];
-      if (record.inverse.length > BOARD_PATCH_OPS_MAX) {
-        record.inverse = [];
-        record.undoGone = true;
-      }
-      record.clashes = [...record.clashes.filter((old) => !clashes.some((clash) => clash.entity === old.entity)), ...clashes];
-      record.prunedUndo = record.prunedUndo || pruned;
-      // A new change after the agent's was taken back: the "undone" line is about the older one.
-      dropNotices(isKind('agent-undone'));
     }
     if (!quiet && !resetNext && options.onForeign !== undefined && !isEmptyDiff(diff)) {
       const own = new Set(result.renamed.map((entry) => entry.to));
@@ -1406,7 +1416,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // What this undo took away, to bring back with Redo: the newest undo's ops go first.
       if (outcome.inverse !== undefined) record.redo = [...outcome.inverse, ...record.redo];
       if (scope !== null) for (const set of record.pages.values()) for (const id of scope) set.delete(id);
-      if (record.inverse.length === 0) {
+      // What is left may be only places nobody can see (`unseenMoves`): then all there was to tell of is undone.
+      const told = record.pageChanges > 0 || [...record.pages.values()].some((set) => set.size > 0) || record.inverse.some((op) => op.op === 'board-set');
+      if (record.inverse.length === 0 || !told) {
         dropNotices((entry) => entry === record);
         addNotice({ kind: 'plain', notice: { kind: 'agent-undone', id: record.id, count: scope === null ? count : scope.size }, redo: record.redo });
       }

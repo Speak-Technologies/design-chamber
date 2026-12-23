@@ -265,7 +265,7 @@ export const createGuard = (deps: GuardDeps): Guard => {
     id: mintEditId(),
     at: now(),
     state,
-    what: { kind: draft.what.kind, where: slot(draft.what.where), words: slot(draft.what.words) },
+    what: { kind: draft.what.kind, where: slot(draft.what.where), words: slot(draft.what.words), ...(draft.what.removed === true ? { removed: true as const } : {}) },
     file,
     key: draft.key,
     undo: state === 'kept' ? draft.undo : null,

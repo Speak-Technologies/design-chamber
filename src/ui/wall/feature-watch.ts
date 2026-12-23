@@ -257,7 +257,7 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
     saved.clear();
     // What the user has in hand is not taken from them: its step plays, and it stays on the wall.
     const mine = new Set(boardsNamed(inHand()));
-    const steps = canvasSteps(before, after, files)
+    const steps = canvasSteps(before, after, files, (key) => wall.boardByKey(key) !== undefined)
       .filter((step) => agentMade(step, after))
       .map((step) => ({ ...step, hold: step.hold.filter((key) => !mine.has(key)) }));
     writing();

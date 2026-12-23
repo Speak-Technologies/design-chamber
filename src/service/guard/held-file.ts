@@ -81,13 +81,13 @@ const KINDS: ReadonlySet<string> = new Set(['item', 'text', 'style', 'token', 'p
 const readEntry = (value: unknown, nameOf: (rel: string) => string | null): StoredEntry | null => {
   if (!isObj(value) || !isObj(value.what)) return null;
   const { id, at, state, what, file, key, undo } = value;
-  const { kind, where, words } = value.what;
+  const { kind, where, words, removed } = value.what;
   if (typeof id !== 'string' || !EDIT_ID_PATTERN.test(id) || !isTime(at) || (state !== 'kept' && state !== 'lost') || what === undefined) return null;
   if (typeof kind !== 'string' || !KINDS.has(kind) || typeof where !== 'string' || typeof words !== 'string') return null;
   const name = typeof file === 'string' ? nameOf(file) : null;
   if (name === null || typeof key !== 'string' || key.length > KEY_MAX) return null;
   // Safe: `kind` is one of the set, and `undo` came out of JSON.parse; its adapter judges it again before it is used.
-  return { id, at, state, what: { kind: kind as KeptEntry['what']['kind'], where: slot(where), words: slot(words) }, file: name, key, undo: (undo ?? null) as JsonValue | null };
+  return { id, at, state, what: { kind: kind as KeptEntry['what']['kind'], where: slot(where), words: slot(words), ...(removed === true ? { removed: true as const } : {}) }, file: name, key, undo: (undo ?? null) as JsonValue | null };
 };
 
 /** The state as far as it validates. Null: nothing there. Never throws for a bad file; `bad` says there was one. */

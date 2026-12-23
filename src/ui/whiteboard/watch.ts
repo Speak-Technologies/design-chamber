@@ -174,7 +174,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
   /** Measured when a save begins to play and when the layout changes, not on every frame of a pan. */
   let covered = { top: 0, bottom: 0 };
   const measure = (): void => {
-    // Under the top row (pages, undo) and nowhere else: a notice goes below the bar (watch.css), so the bar never jumps.
+    // Under the top row (pages, undo) and nowhere else: the notices are above the toolbar meanwhile (watch.css).
     const row = stage.querySelector('.dc-wb-top');
     const under = row === null ? 0 : row.getBoundingClientRect().bottom - stage.getBoundingClientRect().top;
     covered = { top: Math.max(0, Math.round(under)), bottom: deps.coveredBelow() };
@@ -358,8 +358,8 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
   measure();
   bar.playback(player.state());
 
-  // On the page the bar and the notices share a place: a notice goes below the bar (watch.css), and stays there once the bar has
-  // gone, so its buttons never move away under the pointer.
+  // On the page the bar and the notices share a place: the notices go above the toolbar (watch.css), and stay there once
+  // the bar has gone, so their buttons never move away under the pointer.
   const notices = stage.querySelector('.dc-wb-notices');
   const makeRoom = (): void => {
     const shown = layer.querySelector<HTMLElement>('.dc-build')?.dataset.phase !== 'hidden';

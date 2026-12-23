@@ -186,3 +186,14 @@ test('a page move that is in the agent’s file already is not made again at eve
   const old = applyOps(start, [{ op: 'move-to-page', id: 'st_1', page: 'pg_2' }]).board;
   assert.deepEqual(order(boardAdapter.apply(serializeBoard(more(old, 'st_a')), front.held).text, 0), ['st_3', 'st_2']);
 });
+
+test('a note the user removed and the agent saved back is said as removed, kept or not', () => {
+  const start = board(note('st_1', 'Buy milk'), note('st_2', 'Stays'));
+  const { held } = hold(start, [{ op: 'remove', id: 'st_1' }]);
+  const back = boardAdapter.apply(serializeBoard(start), held);
+  assert.deepEqual(back.kept.map((one) => [one.key, one.what.words, one.what.removed]), [['item:st_1', 'Buy milk', true]]);
+  assert.deepEqual(boardAdapter.lose(held).map((one) => one.what.removed), [true]);
+  // A change is not a removal.
+  const changed = hold(start, [{ op: 'set', id: 'st_2', props: { text: 'Mine' } }]).held;
+  assert.deepEqual(boardAdapter.apply(serializeBoard(start), changed).kept.map((one) => one.what.removed), [undefined]);
+});

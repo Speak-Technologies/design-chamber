@@ -277,8 +277,16 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     check((await barText(p)) === 'Finished. 10 items added', `${tag}: it says what was added ("${await barText(p)}")`);
     await sleep(500);
     await p.shot(`${tag}-02-finished`);
-    const apart = await p.guest('const b = doc.querySelector(".dc-watch .dc-build").getBoundingClientRect(); const r = doc.querySelector(".dc-wb-top").getBoundingClientRect(); const n = doc.querySelector(".dc-wb-notices").getBoundingClientRect(); return { gap: b.top - r.bottom, below: n.top - b.bottom, notice: n.height }');
-    check(apart.gap >= 4 && apart.gap <= 14 && apart.notice > 0 && apart.below >= 0, `${tag}: the bar keeps its place and the notice is below it (${JSON.stringify(apart)})`);
+    // With "Kept yours" under the bar, the notice is out of its way: above the toolbar, as in the rail.
+    const entry = (id, words) => ({ id, at: '2026-01-01T10:00:00.000Z', state: 'kept', what: { kind: 'item', where: 'Retro', words }, canUseAgents: true });
+    await p.host(`window.frames[0].__dcFake.kept.set("sprint-retro", ${JSON.stringify({ entries: [entry('e_1', 'One'), entry('e_2', 'Two')], more: 0, stopped: false, dropped: false })}); true`);
+    await p.waitFor('return (doc.querySelector(".dc-watch .dc-kept-pill")?.getClientRects().length ?? 0) > 0', 'the Kept button', 8000);
+    await sleep(500);
+    await p.shot(`${tag}-02b-kept`);
+    const apart = await p.guest('const box = (s) => doc.querySelector(s).getBoundingClientRect(); const bar = box(".dc-watch .dc-build"); const kept = box(".dc-watch .dc-kept-pill"); const n = box(".dc-wb-notices"); const stage = box(".dc-wb-stage"); return { gap: bar.top - box(".dc-wb-top").bottom, kept: n.top - kept.bottom, tools: box(".dc-wb-bottom").top - n.bottom, low: n.top - stage.top - stage.height / 2, notice: n.height }');
+    check(apart.gap >= 4 && apart.gap <= 14 && apart.notice > 0, `${tag}: the bar keeps its place (${JSON.stringify(apart)})`);
+    check(apart.kept > 0 && apart.low > 0 && apart.tools >= 0, `${tag}: the notice covers neither the Kept button nor the top of the board (${JSON.stringify(apart)})`);
+    check(await p.guest('return doc.querySelector(".dc-wb-notices").textContent.includes("The agent added 10 items on")'), `${tag}: and it says added`);
     // The user's own change is not taken away again.
     await p.guest(`${ED}.doc.apply([{ op: 'set', id: 'nw_st', props: { text: 'Mine now' } }], 'Edit text'); return true`);
     await p.guest(`const v = ${ED}.view; const setHeld = v.setHeld; win.__everHeld = new Set(); v.setHeld = (ids) => { for (const id of ids) win.__everHeld.add(id); setHeld(ids); }; return true`);

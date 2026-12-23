@@ -83,6 +83,7 @@ const NOUNS: Record<WatchWord, { one: string; many: string; a: string }> = {
   section: { one: 'section', many: 'sections', a: 'a section' },
   note: { one: 'note', many: 'notes', a: 'a note' },
   text: { one: 'piece of text', many: 'pieces of text', a: 'text' },
+  heading: { one: 'heading', many: 'headings', a: 'a heading' },
   shape: { one: 'shape', many: 'shapes', a: 'a shape' },
   arrow: { one: 'arrow', many: 'arrows', a: 'an arrow' },
   picture: { one: 'picture', many: 'pictures', a: 'a picture' },

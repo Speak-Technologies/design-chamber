@@ -389,7 +389,7 @@ const adapterFor = (css: boolean): OwnedAdapter<TextEdit> => ({
     if (!isObj(undo) || !isText(undo.theirs)) return null;
     const want = readWant({ ...undo, only: false, closed: false, what: { kind: 'text', where: '', words: '' } });
     const at = want === null ? null : placeOf(now, css, want.marks, knownOf(want));
-    return want === null || at === null || at === 'two' || !at.sure || now.slice(at.start, at.end) !== want.mine ? null : now.slice(0, at.start) + undo.theirs + now.slice(at.end);
+    return want === null || at === null || at === 'two' || !(at.sure || at.beside === true) || now.slice(at.start, at.end) !== want.mine ? null : now.slice(0, at.start) + undo.theirs + now.slice(at.end);
   },
   release: (held, key) => withTwins(withFiles(held.filter((edit) => `text:${edit.id}` !== key), owed(held)), twinsIn(held, '', css)),
   lose: (held) => held.map((edit) => draftOf(edit, null)),

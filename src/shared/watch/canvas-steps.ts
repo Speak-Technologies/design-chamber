@@ -26,15 +26,19 @@ const sizesOf = (view: CanvasView, screen: Screen): Size[] =>
 
 const noteIds = (view: CanvasView): string[] => (view.design.notes ?? []).map((note) => note.id);
 
-/** The steps from `before` to `after`, both as the service gave them; `files` are the paths the agent's save touched. */
-export const canvasSteps = (before: CanvasView, after: CanvasView, files: readonly string[]): WatchStep[] => {
+/**
+ * The steps from `before` to `after`, both as the service gave them; `files` are the paths the agent's save touched.
+ * `onShow`: whether the wall has that board. A flow or row shows one size of a screen, and a size that is not on show
+ * has no step.
+ */
+export const canvasSteps = (before: CanvasView, after: CanvasView, files: readonly string[], onShow: (key: string) => boolean = () => true): WatchStep[] => {
   if (after.design.kind !== 'canvas') return [];
   const shown = new Map(before.design.screens.map((screen) => [screen.id, new Set(sizesOf(before, screen).map((size) => size.key))]));
   const saved = new Set(files);
   const first: Omit<WatchStep, 'id'>[] = [];
   const others: Omit<WatchStep, 'id'>[] = [];
   for (const screen of after.design.screens) {
-    const sizes = sizesOf(after, screen);
+    const sizes = sizesOf(after, screen).filter((size) => onShow(size.key));
     const [main] = sizes;
     if (main === undefined) continue;
     const had = shown.get(screen.id) ?? new Set<string>();

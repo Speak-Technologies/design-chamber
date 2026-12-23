@@ -52,6 +52,31 @@ state by state, is in [pages/data-page.md](../pages/data-page.md).
   the chart palette, built from the host theme and switched live with it.
 - **Reduced motion** turns off the fade-in and the skeleton's pulse.
 
+## Watching the agent build
+
+Watching plays each of the agent's saves to the page back part by part. The full rules and wording are in
+[Watching the agent build](watch.md).
+
+- **Order.** Parts appear in layout order, the same plan the page is drawn from. A part that is new gets a dashed box
+  at its exact place, with no title, and cannot be reached until its step. Then the card arrives: numbers fade, charts
+  wipe in, table rows follow one another (first 10). A changed part shows its new look at once and the pointer visits
+  it. A part whose numbers fail shows its error at its step.
+- **Never held.** A part already on screen, one the user is in (focus, an open comment, a trace), or one holding the
+  user's own change is never held. Typing in a part the agent changes is never held. Reaching for a held part shows
+  it at once. The page is never scrolled for the user; only **Agent is over here** goes anywhere.
+- **Always complete.** The plan stays complete and in place: export, Present, read aloud, the Story view, checks and
+  `dc look` use the whole page. One query per save, as today. Story view holds nothing and the bar still shows;
+  changing view shows everything.
+- **Bar and pointer.** The page makes room for the bar, so the first numbers stay clear of it; scrolled down, what is
+  on screen stays where it is. On a data page there is no place for the pointer while the agent writes, because the
+  page is one file. The bar shows the strip's words.
+- **Your edits.** While a turn runs, hand edits in `data.json` (title, text, summary, hidden, how a part is shown,
+  page appearance, part order) are kept against the agent's saves, one value at a time and only over an earlier value
+  the user saw. Where the agent wrote something newer, the agent's value stays and the user's is listed as lost, with
+  the user's last save in Versions. Datasets, formulas and filters are never touched. The kept list and Use the
+  agent's are in [watch.md](watch.md#your-edits-stay-while-the-turn-runs). A lost line on a data page says that the
+  earlier versions are in Versions.
+
 ## The result shapes the window reads
 
 Settled by the engine (`src/shared/data/result.ts`); listed here because the window reads exactly these and nothing

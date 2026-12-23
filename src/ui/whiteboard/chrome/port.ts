@@ -47,7 +47,7 @@ export type ClashEntry = { id: BoardId; label: string; fields: readonly ClashFie
 
 export type ChromeNotice =
   /** The agent's change landed (AD-9). `undoable` is false once the notice's Undo ran or the base is gone. */
-  | { kind: 'agent-change'; id: string; count: number; pageId: BoardId; pageTitle: string; clashes: readonly ClashEntry[]; undoable: boolean; prunedUndo: boolean }
+  | { kind: 'agent-change'; id: string; count: number; /** How many of `count` are new. */ added?: number; pageId: BoardId; pageTitle: string; clashes: readonly ClashEntry[]; undoable: boolean; prunedUndo: boolean }
   /** The agent's change was reverted item by item; the version before it can come back (`restore`). */
   | { kind: 'agent-undone'; id: string; count: number }
   /** Another Design Chamber view of the same board saved something on an item this view was changing. */

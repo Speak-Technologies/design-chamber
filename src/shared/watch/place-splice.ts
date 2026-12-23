@@ -337,8 +337,8 @@ const textCounts = (text: string): Map<string, number> => {
   return map;
 };
 
-/** `sure`: more than the user's own words tells this place from the others. */
-export type Found = Place & { sure: boolean };
+/** `sure`: more than the user's own words tells this place from the others. `beside`: if not, it still has a neighbour it had. */
+export type Found = Place & { sure: boolean; beside?: boolean };
 /** Where one mark finds the value; 'two' when it could be more than one place. */
 const findMark = (text: string, css: boolean, mark: Mark, known: readonly string[], mine: string | undefined, work: Work): Found | 'two' | null => {
   const { elements, rules } = outlineOf(text, css);
@@ -363,9 +363,10 @@ const findMark = (text: string, css: boolean, mark: Mark, known: readonly string
     const sure = mark.signs.length > 0 || mark.olds.some((old) => here.has(old) && textCounts(text).get(old) === 1);
     // What the user wrote in the block stands in another one.
     if (mark.parts.some((part) => Array.isArray(part) && textCounts(text).has(part.at(-1) ?? '') && !here.has(part.at(-1) ?? ''))) return 'two';
-    if (text.slice(one.start, one.end) === mine) return { ...one, sure };
+    const beside = isSame(text, one.block.prev, mark.prev, work) || isSame(text, one.block.next, mark.next, work);
+    if (text.slice(one.start, one.end) === mine) return { ...one, sure, beside };
     if (!sure) return null;
-    return !isSame(text, one.block.prev, mark.prev, work) && !isSame(text, one.block.next, mark.next, work) ? 'two' : { ...one, sure };
+    return beside ? { ...one, sure } : 'two';
   }
   if (mark.by === 'name') {
     const rule = ruleOf(rules, mark.in, mark.selector);
@@ -401,7 +402,7 @@ export const placeOf = (text: string, css: boolean, marks: readonly Mark[], know
     const one = findMark(text, css, mark, texts, known.at(-1), work);
     if (work.left < 0) return null;
     if (one === 'two' || (one !== null && place !== null && (one.start !== place.start || one.end !== place.end))) return 'two';
-    if (one !== null) place = { start: one.start, end: one.end, sure: one.sure || (place as Found | null)?.sure === true };
+    if (one !== null) place = { start: one.start, end: one.end, sure: one.sure || (place as Found | null)?.sure === true, beside: one.beside === true || (place as Found | null)?.beside === true };
   }
   return place;
 };

@@ -5,10 +5,11 @@
  * What a step is about; the bar turns `kind` and this into words ("Adding a note", "Drawing Revenue by region").
  * Board: `section` to `topic`, `item` for every other type. Canvas: `screen` (its first size), `screen-size` (another
  * size; the name is "Checkout, Phone") and `drawings` (what was drawn over the screens). Data page: `number`, `chart`,
- * `table`, `part` for the rest. `page` is a page redrawn as a whole. A step holding a mix is `item` with its count.
+ * `table`, `heading` or `text`
+ * for a text part, `part` for the rest. `page` is a page redrawn as a whole. A step holding a mix is `item` with its count.
  */
 export type WatchWord =
-  | 'section' | 'note' | 'text' | 'shape' | 'arrow' | 'picture' | 'mind-map' | 'topic' | 'item'
+  | 'section' | 'note' | 'text' | 'heading' | 'shape' | 'arrow' | 'picture' | 'mind-map' | 'topic' | 'item'
   | 'screen' | 'screen-size' | 'drawings'
   | 'number' | 'chart' | 'table' | 'part'
   | 'page';
