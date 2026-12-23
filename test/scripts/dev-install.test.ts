@@ -17,6 +17,7 @@ import {
   DevInstallError,
   devVersion,
   git,
+  homeFolderLeaks,
   installLink,
   MANIFEST_LIMITS,
   manifestCounts,
@@ -206,6 +207,23 @@ test('checkTree accepts exactly the install list plus DEV-BUILD.md with the bund
   rmSync(path.join(tree, 'extra.txt'));
   rmSync(path.join(tree, 'dist', 'cli'), { recursive: true });
   assert.deepEqual(checkTree(tree), ['dist/cli/dc.mjs is missing']);
+});
+
+test('homeFolderLeaks matches a Windows or macOS home folder in native, other-slash and encoded forms', () => {
+  const tree = tmp();
+  const file = path.join(tree, 'bundle.js');
+  for (const [home, text] of [
+    ['C:\\Users\\Alex', '// C:/Users/alex/code/app.js'],
+    ['C:\\Users\\Alex', '"C:\\\\Users\\\\alex\\\\code/app.js"'],
+    ['C:\\Users\\Alex', 'C%3A%2FUsers%2FAlex%2Fcode%2Fapp.js'],
+    ['/Users/Alex', '// /users/alex/code/app.js'],
+    ['/home/Alex', 'x %2Fhome%2Falex%2Fcode%2Fapp.js y'],
+  ] as const) {
+    writeFileSync(file, text);
+    assert.deepEqual(homeFolderLeaks(tree, home), ['bundle.js'], `${home}: ${text}`);
+  }
+  writeFileSync(file, '// node_modules/foo/index.js');
+  assert.deepEqual(homeFolderLeaks(tree, 'C:\\Users\\Alex'), []);
 });
 
 test('checkTree refuses a tree that contains this machine\'s home folder, in plain or encoded form', () => {

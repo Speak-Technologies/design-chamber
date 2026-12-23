@@ -52,7 +52,7 @@ const run = async (t: TestContext, files: Record<string, string>, ids: string[])
   });
 };
 
-const runFixture = async (t: TestContext, html: string): Promise<RunCheckResult> => {
+const runFixtureOnce = async (t: TestContext, html: string): Promise<RunCheckResult> => {
   const browserPath = chromeOrSkip(t);
   if (browserPath === null) throw new Error('skipped');
   const tmp = await useTmpRoot(t);
@@ -84,6 +84,16 @@ const runFixture = async (t: TestContext, html: string): Promise<RunCheckResult>
     now: () => new Date(),
     budgets: { artboardMs: 20_000, runMs: 120_000 },
   });
+};
+
+// A browser launch can fail at once on a loaded CI runner; the check reports the whole browser as undrivable.
+// Retry that once: every finding assertion still has to pass on the second run, and a real failure fails both.
+const runFixture = async (t: TestContext, html: string): Promise<RunCheckResult> => {
+  const first = await runFixtureOnce(t, html);
+  const unavailable =
+    first.report.render?.state === 'failed' &&
+    (first.report.render.findings ?? []).some((finding) => finding.code === 'render-failed' && finding.screen === null && finding.viewport === null);
+  return unavailable ? runFixtureOnce(t, html) : first;
 };
 
 const codes = (result: RunCheckResult, screen: string | null = null): string[] =>
