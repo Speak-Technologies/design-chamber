@@ -11,10 +11,11 @@ import { ARTIFACT_JSON_FILE, ARTIFACT_SCHEMA, artifactTypeOf, type ArtifactState
 import { serializeJson } from '../../shared/design-json.ts';
 import { BRIEF_MAX, TITLE_MAX } from '../../shared/limits.ts';
 import type { IsoDate } from '../../shared/types.ts';
-import type { ChangeHub, Logger, SettingsStore } from '../context.ts';
+import type { ChangeHub, Logger, SelfWrites, SettingsStore } from '../context.ts';
 import { ApiError } from '../http.ts';
 import { isSafeRel } from '../versions-index.ts';
 import { resolveInside, resolvePlainTarget, slugify, uniqueSlug, writeFileAtomic } from '../paths.ts';
+import { recordOwnWrite } from '../self-writes.ts';
 import { folderErrorSentence } from '../root.ts';
 import { notShippedMessage, unsupportedMessage, type ArtifactAdapter, type ArtifactRegistry } from './registry.ts';
 import { writeArtifactState, type ArtifactStore } from './store.ts';
@@ -70,6 +71,8 @@ export type CreateDeps = {
   store: ArtifactStore;
   log: Logger;
   hub?: ChangeHub;
+  /** For a library create: the files written are recorded, so the folder watcher does not take them for an agent's. */
+  selfWrites?: Pick<SelfWrites, 'record'>;
   now?: () => Date;
 };
 
@@ -111,7 +114,14 @@ export const createArtifact = async (deps: CreateDeps, input: CreateArtifactInpu
       if (input.from === 'library' && brief.trim() === '') state.byHand = true;
       await writeArtifactState(dir, state);
       const contract = { schema: ARTIFACT_SCHEMA, type, title, updated: nowIso };
-      await writeFileAtomic(await resolvePlainTarget(dir, [ARTIFACT_JSON_FILE], { allowAbsent: true }), serializeJson(contract), { createDirs: false });
+      // Recorded before each write, so the watcher can't see a file it has no record of. Not for the chip's creates:
+      // the agent is about to write those.
+      const own = (rel: string, bytes: Uint8Array): void => {
+        if (input.from === 'library' && deps.selfWrites !== undefined) recordOwnWrite(deps.selfWrites, minted, rel, bytes);
+      };
+      const contractBytes = Buffer.from(serializeJson(contract), 'utf8');
+      own(ARTIFACT_JSON_FILE, contractBytes);
+      await writeFileAtomic(await resolvePlainTarget(dir, [ARTIFACT_JSON_FILE], { allowAbsent: true }), contractBytes, { createDirs: false });
       for (const file of files) {
         const segments = file.rel.split('/');
         // Each folder on the way is made inside the item and re-resolved, so a link can't carry a write out.
@@ -121,6 +131,7 @@ export const createArtifact = async (deps: CreateDeps, input: CreateArtifactInpu
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
           });
         }
+        own(file.rel, file.bytes);
         await writeFileAtomic(await resolvePlainTarget(dir, segments, { allowAbsent: true }), file.bytes, { createDirs: false });
       }
     } catch (error) {

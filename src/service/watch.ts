@@ -90,8 +90,17 @@ export const isImportedFolder = async (dir: string): Promise<boolean> => {
   }
 };
 
-/** The `added` event for a design folder seen for the first time; Design Chamber's own copies carry `origin: 'user'`. */
-const addedEvent = async (slug: string, dir: string): Promise<ChangeEmit> => ({ slug, kind: 'added', ...((await isImportedFolder(dir)) ? { origin: 'user' as const } : {}) });
+/** True when artifact-state.json says a person made this item by hand. Unreadable or anything else is no. */
+const isMadeByHand = async (dir: string): Promise<boolean> => {
+  const text = await readChamberText(dir, 'artifact-state.json', IMPORTED_STATE_READ_MAX);
+  if (text === null) return false;
+  try {
+    const raw: unknown = JSON.parse(text);
+    return typeof raw === 'object' && raw !== null && (raw as { byHand?: unknown }).byHand === true; // Safe cast: an object, just checked.
+  } catch {
+    return false;
+  }
+};
 
 /** `<design>/.chamber/check.json`, written by the check CLI or the service's own run: a `checks` event, not a `files` one. */
 const CHECK_REPORT = '.chamber/check.json';
@@ -420,6 +429,26 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     pending.set(key, entry);
   };
 
+  /**
+   * A new folder holding nothing but the service's own bytes: an item the user just made in Design Chamber (a blank
+   * whiteboard). One file with other bytes is the agent's. A folder seen before its first file is judged by its state.
+   */
+  const isOwnFolder = async (slug: string, dir: string, print: Fingerprint): Promise<boolean> => {
+    const selfWrites = options.selfWrites;
+    if (selfWrites === undefined) return false;
+    const files = [...print.keys()].filter((key) => !key.endsWith('/'));
+    if (files.length === 0) return isMadeByHand(dir);
+    for (const rel of files) if (!(await selfWrites.isEcho(slug, rel, dir))) return false;
+    return true;
+  };
+
+  /** The `added` event for a folder seen for the first time; what Design Chamber made itself carries `origin: 'user'`. */
+  const addedEvent = async (slug: string, dir: string, print: Fingerprint): Promise<ChangeEmit> => ({
+    slug,
+    kind: 'added',
+    ...((await isImportedFolder(dir)) || (await isOwnFolder(slug, dir, print)) ? { origin: 'user' as const } : {}),
+  });
+
   /** Fill knownSlugs/knownLoose/fingerprints WITHOUT emitting — used at startup and after a root switch. */
   const seedScan = async (): Promise<void> => {
     const root = currentRoot;
@@ -474,8 +503,9 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     }
     for (const slug of current) {
       if (knownSlugs.has(slug)) continue;
-      fingerprints.set(slug, await fingerprint(path.join(root, slug), { nested: true }));
-      hub.emit(await addedEvent(slug, path.join(root, slug)));
+      const print = await fingerprint(path.join(root, slug), { nested: true });
+      fingerprints.set(slug, print);
+      hub.emit(await addedEvent(slug, path.join(root, slug), print));
     }
     knownSlugs = current;
     for (const id of knownSystems) {
@@ -534,8 +564,9 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     }
     if (!knownSlugs.has(slug)) {
       knownSlugs.add(slug);
-      fingerprints.set(slug, await fingerprint(dir, { nested: true }));
-      hub.emit(await addedEvent(slug, dir));
+      const print = await fingerprint(dir, { nested: true });
+      fingerprints.set(slug, print);
+      hub.emit(await addedEvent(slug, dir, print));
       return;
     }
     const previous = fingerprints.get(slug);
