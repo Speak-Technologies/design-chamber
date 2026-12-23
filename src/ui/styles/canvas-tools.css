@@ -27,6 +27,11 @@
 .dc-tool-row > .dc-wb-bottom {
   grid-row: 3;
 }
+/* The notices sit over the row on the page too: at the top of the wall they would cover the watch bar. */
+.dc-tool-row[data-layout='page'] .dc-wb-bottom .dc-wb-notices {
+  position: static;
+  transform: none;
+}
 /* While the drawings now are out of sight, nothing here changes them: a notice waits with its Undo until they are back. */
 .dc-tool-row[data-quiet] :is(.dc-wb-notices, .dc-wb-format, .dc-wb-tool, .dc-wb-toolbar > :not(.dc-wb-ask)) {
   display: none;

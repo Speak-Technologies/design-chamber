@@ -97,7 +97,9 @@ narrower than 760 px: it keeps the words, Pause or Play, and puts speed, Skip to
   covers neither the top of the board nor the bar and the Kept button under it.
 - On a canvas, only screens on the open wall play. A screen listed with no file written yet has no step. Drawings and
   notes the agent adds to the canvas are not played one by one: they are all there as soon as the save lands, and the
-  playback ends with one step, "Adding notes to the canvas". Drawings you made yourself are never held.
+  playback ends with one step, "Adding notes to the canvas". Drawings you made yourself are never held. The canvas's
+  notice about the agent's drawings also sits above the toolbar, on the page as in the rail, so it covers nothing of the
+  bar or the Kept button.
 - On a data page the plan decides the order, so every held part already has its box. A `data.json` that can't be read
   keeps today's behaviour, and nothing plays. A part already on screen, one the user is in (focus, an open comment, a
   trace), or one holding the user's own change is never held.

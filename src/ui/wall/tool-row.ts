@@ -25,7 +25,7 @@ export type ToolRow = {
   askButton: () => HTMLElement | null;
   /** Px from the bottom of the wall to the top of the row. */
   height: () => number;
-  /** The same with what stands on top of the tools now: their options, and in the rail the notices. */
+  /** The same with what stands on top of the tools now: their options and the notices. */
   fullHeight: () => number;
   dispose: () => void;
 };
@@ -39,13 +39,10 @@ export const mountToolRow = (options: { surface: 'panel' | 'page'; actions: Chro
   const bottom = h('div', { class: 'dc-wb-bottom' });
   const notices = mountNoticesBand(actions, state, coarse, DRAWINGS_WORDS);
   const el = h('div', { class: 'dc-wb-chrome dc-tool-row', 'data-layout': layout }, bottom);
-  // The page's notices come in at the top; the rail's sit over its row, where the whiteboard has them.
-  if (layout === 'page') el.append(notices.el);
-
   let set = options.set;
   let format = mountFormatRow(actions, popupHost, state, coarse, set);
   let toolbar = mountToolbar(actions, state, coarse, popupHost, set);
-  const place = (): void => bottom.replaceChildren(...(layout === 'page' ? [] : [notices.el]), format.el, toolbar.el);
+  const place = (): void => bottom.replaceChildren(notices.el, format.el, toolbar.el);
   place();
 
   const paint = (): void => {

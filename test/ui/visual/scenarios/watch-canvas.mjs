@@ -11,7 +11,8 @@
 //   camera   a camera the user moved, before the first save or with the toolbar, stays for the rest of the turn
 //   mine     a picked screen or one with the user's arrow is not held; Watch again leaves what the user moved
 //   drawings a canvas with drawings on it, at full page and in the rail: screens still play; what the agent draws is there
-//            at once, not held, and the playback ends by saying so
+//            at once, not held, and the playback ends by saying so; on the full page the notice about them covers
+//            nothing of the watch bar or the Kept button, during play or after the turn
 // WATCH_CANVAS=<part> runs one part (development only).
 
 const SLUG = 'coffee-subscription';
@@ -401,7 +402,20 @@ export const run = async ({ openPage, check, sleep, listReady, thumbsReady, wall
     const theirs = { id: 'sh_agent', type: 'shape', shape: 'rect', x: 1100, y: 200, w: 500, h: 300, color: 'blue', fill: 'hollow', text: 'From the agent' };
     const draw = (p, items) => p.guest(`${FAKE}.drawings.agentWrite(${JSON.stringify(SLUG)}, ${JSON.stringify(JSON.stringify({ schema: 'design-chamber/board@1', pages: [{ id: 'main', title: 'Main', items }] }))}); return true`);
     const drawn = (p) => p.guest('const n = doc.querySelector(".dc-draw-layer"); return !n || win.getComputedStyle(n).visibility === "hidden" ? "" : [...n.querySelectorAll(".dc-wb-a11y [aria-label]")].map((one) => one.getAttribute("aria-label")).join(" / ")');
-    for (const [surface, width, height, theme] of [['page', 1400, 900, 'dark'], ['panel', 480, 780, 'light'], ['panel', 320, 780, 'dark']]) {
+    const keep = { entries: [{ id: 'e_1', at: '2026-01-01T10:00:00.000Z', state: 'kept', what: { kind: 'item', where: 'Home', words: 'Headline' }, canUseAgents: true }], more: 0, stopped: false, dropped: false };
+    /** Which of these can't be pressed or read where they are: not there, or something else is on top of its middle. */
+    const under = (p, things) =>
+      p.guest(`return ${JSON.stringify(things)}.flatMap(([name, selector]) => {
+        const el = [...doc.querySelectorAll(selector)].find((n) => n.getClientRects().length > 0 && win.getComputedStyle(n).visibility !== 'hidden');
+        if (!el) return [name + ' is not there'];
+        const r = el.getBoundingClientRect();
+        const hit = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return el.contains(hit) ? [] : [name + ' is under ' + (hit?.className || hit?.nodeName)];
+      })`);
+    const noticed = (p) => p.guest('const n = [...doc.querySelectorAll(".dc-tool-row .dc-wb-notice")].find((x) => x.getClientRects().length > 0); return n?.textContent ?? ""');
+    const WORDS = ['the words', '.dc-watch .dc-build-text'];
+    const KEPT = ['Kept', '.dc-kept-pill'];
+    for (const [surface, width, height, theme] of [['page', 1400, 900, 'dark'], ['page', 1000, 800, 'light'], ['panel', 480, 780, 'light'], ['panel', 320, 780, 'dark']]) {
       const tag = `${surface === 'panel' ? 'rail' : 'page'}-${width}-${theme}-watch-canvas-drawings`;
       const p = await open(surface, width, height, theme, tag);
       await draw(p, mine);
@@ -410,10 +424,16 @@ export const run = async ({ openPage, check, sleep, listReady, thumbsReady, wall
       await list(p, ['shipping']);
       await p.waitFor('return !!doc.querySelector(".dc-board[data-board^=shipping]")', 'the listed screen');
       await p.guest(`win.__said = []; win.__saidAt = win.setInterval(() => { const t = doc.querySelector(".dc-watch .dc-build-text")?.textContent ?? ""; if (win.__said.at(-1) !== t) win.__said.push(t); }, 50); return true`);
+      await p.guest(`${FAKE}.kept.set(${JSON.stringify(SLUG)}, ${JSON.stringify(keep)}); return true`);
       await write(p, ['shipping']);
       await draw(p, [...mine, theirs]);
       await p.waitFor('return doc.querySelectorAll(".dc-board[data-held]").length > 0', 'the screen to be held', 8000);
       await p.settle(400);
+      if (surface === 'page') {
+        check((await noticed(p)).includes('The agent added'), `${tag}: the notice about the drawings is up (${await noticed(p)})`);
+        const hidden = await under(p, [WORDS, ['Pause', '.dc-watch [data-watch-control=pause]'], ['Skip', '.dc-watch [data-watch-control=skip], .dc-watch [data-watch-control=more]'], KEPT]);
+        check(hidden.length === 0, `${tag}: while it plays, nothing of the bar or Kept is covered (${hidden.join(', ')})`);
+      }
       const during = await drawn(p);
       check((await heldIds(p)).length > 0 && during.includes('From the agent') && during.includes('Mine already'), `${tag}: the screens wait and the drawings, the agent's new one too, are all there (${during})`);
       await p.shot(`${tag}-01-playing`);
@@ -424,6 +444,14 @@ export const run = async ({ openPage, check, sleep, listReady, thumbsReady, wall
       const notesAt = said.findLastIndex((text) => text.includes('Adding notes to the canvas'));
       check(screenAt >= 0 && notesAt > screenAt, `${tag}: the screen is played, then one step for what was drawn (${said.join(' | ')})`);
       check((await drawn(p)).includes('From the agent'), `${tag}: and it is still there afterwards`);
+      if (surface === 'page') {
+        await activity(p, 'idle');
+        await p.waitFor('return !!doc.querySelector(".dc-watch [data-watch-control=again]:not([hidden])")', 'Watch again', 8000);
+        await p.settle(400);
+        check((await noticed(p)).includes('The agent added'), `${tag}: after the turn the notice is still up`);
+        const hidden = await under(p, [WORDS, ['Watch again', '.dc-watch [data-watch-control=again]'], KEPT]);
+        check(hidden.length === 0, `${tag}: and nothing of the bar or Kept is covered (${hidden.join(', ')})`);
+      }
       await p.shot(`${tag}-02-done`);
       await p.close();
     }
