@@ -1,12 +1,12 @@
-# Dev build 11 (version 0.11.0-dev.11)
+# Dev build 12 (version 0.11.0-dev.12)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/dev at 6d7288f9b89fc79daae111a459900c3bad797316
+- Source: origin/dev at 3871bf5e842549acc4b6b6c2e632ac1e5add00a3
 - Merged on top: nothing
-- Built: 2026-12-23T10:23:39.754Z
+- Built: 2026-12-23T11:43:46.203Z
 - Node: v26.13.0
-- CI when it was built: typecheck, build and SDK package check passed; full test suite passed in CI on all three systems
+- CI when it was built: typecheck, build and SDK package check passed; full test suite passed in CI on Ubuntu, Windows and Fedora
 
 ## Go back to the release
 
@@ -18,6 +18,11 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
+3871bf5e Merge pull request #83 from Speak-Technologies/fix/blank-board-writing
+1c21c6c8 docs: log three rough edges the user found (KI-602 to KI-604)
+9d10f99c docs: a new blank whiteboard does not read as the agent writing
+f3116116 docs: bring the Where we are line in AGENTS.md up to date
+64a9d2ce fix(watch): a blank whiteboard the user just made no longer reads as the agent writing
 6d7288f9 Merge pull request #81 from Speak-Technologies/feat/watch-live
 d933257a Merge feat/one-whiteboard-button (f49eebe7: one Whiteboard button, Create blank in the New dialog) into feat/watch-live
 020f44be fix(watch): one agent save told twice by Windows is announced once, and a put-back just written is never taken for the agent's; CI: 60 minutes for the Windows and Ubuntu checks
@@ -43,9 +48,4 @@ f01c09de test(watch): the drawings walk looks for the drawings step after the sc
 a2f59e92 fix(data): a filter's own default the data doesn't take is refused like a step value: no chip or export header names it, and dc check reports it when the source has rows
 95e07ac9 fix(merge): the data guide's cap is 11,000: data pages and Watch both added to it (10,970 characters); the Watch doc says what happens to drawings
 d45b8a56 Merge feat/data-steps (a3754aec, with origin/dev e3720380) into feat/watch-live
-a3754aec docs(data): Duplicate is in the page menu, and what a part's CSV download holds
-690d73eb build(skill): raise the reference docs' total cap by 1,000; data pages and canvas tools both added guidance
-27d9402a Merge remote-tracking branch 'origin/dev' into feat/data-steps
-37655807 Merge branch 'docs/readme-pictures' into feat/data-steps
-dd1828c7 Merge commit '944a574b' into feat/data-steps
 ```

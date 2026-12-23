@@ -40693,7 +40693,16 @@ var isImportedFolder = async (dir) => {
     return false;
   }
 };
-var addedEvent = async (slug, dir) => ({ slug, kind: "added", ...await isImportedFolder(dir) ? { origin: "user" } : {} });
+var isMadeByHand = async (dir) => {
+  const text6 = await readChamberText(dir, "artifact-state.json", IMPORTED_STATE_READ_MAX);
+  if (text6 === null) return false;
+  try {
+    const raw = JSON.parse(text6);
+    return typeof raw === "object" && raw !== null && raw.byHand === true;
+  } catch {
+    return false;
+  }
+};
 var CHECK_REPORT = ".chamber/check.json";
 var FINGERPRINT_ENTRIES_MAX = 256;
 var FINGERPRINT_DEPTH_MAX = 6;
@@ -40878,6 +40887,19 @@ var startWatcher = (options) => {
     entry.timer.unref?.();
     pending.set(key, entry);
   };
+  const isOwnFolder = async (slug, dir, print) => {
+    const selfWrites = options.selfWrites;
+    if (selfWrites === void 0) return false;
+    const files2 = [...print.keys()].filter((key) => !key.endsWith("/"));
+    if (files2.length === 0) return isMadeByHand(dir);
+    for (const rel of files2) if (!await selfWrites.isEcho(slug, rel, dir)) return false;
+    return true;
+  };
+  const addedEvent = async (slug, dir, print) => ({
+    slug,
+    kind: "added",
+    ...await isImportedFolder(dir) || await isOwnFolder(slug, dir, print) ? { origin: "user" } : {}
+  });
   const seedScan = async () => {
     const root = currentRoot;
     const listing = await readRoot(root);
@@ -40919,8 +40941,9 @@ var startWatcher = (options) => {
     }
     for (const slug of current) {
       if (knownSlugs.has(slug)) continue;
-      fingerprints.set(slug, await fingerprint(path24.join(root, slug), { nested: true }));
-      hub.emit(await addedEvent(slug, path24.join(root, slug)));
+      const print = await fingerprint(path24.join(root, slug), { nested: true });
+      fingerprints.set(slug, print);
+      hub.emit(await addedEvent(slug, path24.join(root, slug), print));
     }
     knownSlugs = current;
     for (const id2 of knownSystems) {
@@ -40967,8 +40990,9 @@ var startWatcher = (options) => {
     }
     if (!knownSlugs.has(slug)) {
       knownSlugs.add(slug);
-      fingerprints.set(slug, await fingerprint(dir, { nested: true }));
-      hub.emit(await addedEvent(slug, dir));
+      const print = await fingerprint(dir, { nested: true });
+      fingerprints.set(slug, print);
+      hub.emit(await addedEvent(slug, dir, print));
       return;
     }
     const previous = fingerprints.get(slug);
@@ -72743,7 +72767,12 @@ var createArtifact = async (deps, input) => {
       if (input.from === "library" && brief.trim() === "") state.byHand = true;
       await writeArtifactState(dir, state);
       const contract = { schema: ARTIFACT_SCHEMA, type, title, updated: nowIso };
-      await writeFileAtomic(await resolvePlainTarget(dir, [ARTIFACT_JSON_FILE], { allowAbsent: true }), serializeJson(contract), { createDirs: false });
+      const own11 = (rel, bytes) => {
+        if (input.from === "library" && deps.selfWrites !== void 0) recordOwnWrite(deps.selfWrites, minted, rel, bytes);
+      };
+      const contractBytes = Buffer.from(serializeJson(contract), "utf8");
+      own11(ARTIFACT_JSON_FILE, contractBytes);
+      await writeFileAtomic(await resolvePlainTarget(dir, [ARTIFACT_JSON_FILE], { allowAbsent: true }), contractBytes, { createDirs: false });
       for (const file of files2) {
         const segments = file.rel.split("/");
         for (let depth2 = 1; depth2 < segments.length; depth2 += 1) {
@@ -72752,6 +72781,7 @@ var createArtifact = async (deps, input) => {
             if (error.code !== "EEXIST") throw error;
           });
         }
+        own11(file.rel, file.bytes);
         await writeFileAtomic(await resolvePlainTarget(dir, segments, { allowAbsent: true }), file.bytes, { createDirs: false });
       }
     } catch (error) {
@@ -76733,7 +76763,7 @@ function registerArtifactsRoutes(router, ctx) {
     const input = parseCreateArtifactBody(body);
     const store = ensureArtifactStore(ctx);
     const slug = await createArtifact(
-      { settings: ctx.settings, store, log: ctx.log, hub: ctx.hub },
+      { settings: ctx.settings, store, log: ctx.log, hub: ctx.hub, selfWrites: ctx.selfWrites },
       { ...input, from: "library" }
     );
     return { slug, summary: await store.summary(slug) };
