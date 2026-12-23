@@ -28,6 +28,7 @@ import {
 } from '../model/watch-bar-model.ts';
 import { currentDevice } from './device.ts';
 import { h } from './dom.ts';
+import { mountKeptList } from './kept-list.ts';
 import { btn, iconBtn, openMenu, type BtnHandle, type MenuEntry } from './kit.ts';
 
 /** The player's methods the bar calls (`createWatchPlayer` fits). */
@@ -40,6 +41,8 @@ export type WatchBarOptions = {
   player: WatchBarPlayer;
   onOpenChat: () => void;
   onDismiss: () => void;
+  /** Opens this view's Versions; without it the kept list only says where they are. */
+  onOpenVersions?: () => void;
   /** Puts the keyboard on the wall, when the last control goes while it has focus. */
   focusView: () => void;
 };
@@ -55,9 +58,9 @@ export type WatchBarHandle = {
 };
 
 /** What a feature under the bar is given ("Kept 2 of your changes"): a box of its own, shown when it says so. */
-export type WatchBarSlot = (slot: { el: HTMLElement; slug: string; show: (on: boolean) => void; focusView: () => void }) => () => void;
+export type WatchBarSlot = (slot: { el: HTMLElement; slug: string; compact: boolean; show: (on: boolean) => void; focusView: () => void; openVersions?: () => void }) => () => void;
 /** Mounted under every bar, in this order. */
-const SLOTS: readonly WatchBarSlot[] = [];
+const SLOTS: readonly WatchBarSlot[] = [mountKeptList];
 
 let prefs: WatchPrefsState | null = null;
 /** The user's choice, one per frame: the bar and Settings read and set the same one. */
@@ -242,7 +245,7 @@ export const mountWatchBar = (host: HTMLElement, options: WatchBarOptions): Watc
   const slots = SLOTS.map((mount) => {
     const el = h('div', { class: 'dc-watch-slot', hidden: true });
     root.append(el);
-    return mount({ el, slug: options.slug, show: (on) => void (el.hidden = !on), focusView: options.focusView });
+    return mount({ el, slug: options.slug, compact: options.compact, show: (on) => void (el.hidden = !on), focusView: options.focusView, openVersions: options.onOpenVersions });
   });
   paint();
 

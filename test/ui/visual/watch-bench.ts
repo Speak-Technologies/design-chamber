@@ -38,6 +38,7 @@ const mount = (compact: boolean) => {
     },
     onOpenChat: () => calls.push('open-chat'),
     onDismiss: () => calls.push('dismiss'),
+    onOpenVersions: () => calls.push('open-versions'),
     focusView: () => {
       calls.push('focus-view');
       wall.focus();

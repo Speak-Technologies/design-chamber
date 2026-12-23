@@ -79,6 +79,7 @@ import { register as registerSystemsCodeChangedFakes } from './fakes/systems-cod
 import { register as registerSystemsFilesFakes } from './fakes/systems-files.ts';
 import { register as registerSystemsReviewFakes } from './fakes/systems-review.ts';
 import { register as registerDrawingsFakes, type DrawingsFakes } from './fakes/drawings.ts';
+import { register as registerKeptFakes, type KeptFakes } from './fakes/kept.ts';
 import { register as registerWhiteboardFakes, type WhiteboardFakes } from './fakes/whiteboard.ts';
 import { createGuestHost, type GuestHost, type HostLike } from './host.ts';
 import { createServiceClient, type ServiceClient } from './service-client.ts';
@@ -342,6 +343,8 @@ export type FakeService = {
   readonly drawings: DrawingsFakes;
   /** Phase 4 data pages held in memory (src/guest/fakes/data.ts). */
   readonly data: DataFakes;
+  /** The "kept yours" list (src/guest/fakes/kept.ts). */
+  readonly kept: KeptFakes;
 };
 
 /** F1: a seeded folder in the fake service. */
@@ -1327,6 +1330,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
   const whiteboardFakes = registerWhiteboardFakes(lane);
   const drawingsFakes = registerDrawingsFakes(lane);
   const dataFakes = registerDataFakes(lane);
+  const keptFakes = registerKeptFakes(lane);
 
   const route = async ({ key, params }: Matched, query: Record<string, string>, body: Record<string, unknown>): Promise<unknown> => {
     const slug = params.slug ?? '';
@@ -2006,6 +2010,7 @@ export const createFakeService = (options: FakeServiceOptions = {}): FakeService
     whiteboards: whiteboardFakes,
     drawings: drawingsFakes,
     data: dataFakes,
+    kept: keptFakes,
     set fromFileLeft(value: FromFileResponse['left']) {
       fromFile.left = value;
     },
