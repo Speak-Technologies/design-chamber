@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 
 import { createFrameDocument } from '../../src/guest/frame-doc.ts';
-import { checkBrowserArgs, openCdp } from '../../src/service/check/cdp.ts';
+import { type CdpSession, checkBrowserArgs, openCdp } from '../../src/service/check/cdp.ts';
 import { chromeOrSkip } from '../helpers/chrome-or-skip.ts';
 
 const SRC = path.resolve(import.meta.dirname, '..', '..', 'src');
@@ -53,16 +53,21 @@ addEventListener('message', (event) => {
 frame.srcdoc = ${JSON.stringify(srcdoc).replace(/</g, '\\u003c')};
 </script></body></html>`;
 
-test('in Chrome: a highlighted element narrowed with its frame leaves nothing to scroll sideways to', async (t) => {
+test('in Chrome: a highlighted element narrowed with its frame leaves nothing to scroll sideways to', { timeout: 120_000 }, async (t) => {
   const chrome = chromeOrSkip(t);
   if (chrome === null) return;
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dc-highlight-'));
-  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  let session: CdpSession | null = null;
+  // One hook, in this order: Chrome holds its profile inside the folder until it has gone (Windows refuses the delete).
+  t.after(async () => {
+    await session?.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
+  });
   const doc = createFrameDocument(FRAME, { artboardId: ARTBOARD, file: 'index.html', mode: 'edit', nonce: NONCE }, await bridge(), 'srcdoc');
   const page = path.join(dir, 'highlight.html');
   await writeFile(page, PAGE(doc.html));
   const cdp = await openCdp(chrome, checkBrowserArgs({ workDir: dir, platform: process.platform, isRoot: process.getuid?.() === 0, join: path.join }), { timeoutMs: 20_000 });
-  t.after(() => cdp.close());
+  session = cdp;
   // Open blank and navigate once attached: a target created with the page's address can be asked while about:blank is
   // still there, and the page replacing it takes the question's context with it.
   const { targetId } = await cdp.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
