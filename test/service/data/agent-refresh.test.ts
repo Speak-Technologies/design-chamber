@@ -693,9 +693,11 @@ test('project: changed in the file and approved again there, the old chat gets n
   }
 });
 
-test('project: a link that leads to a drive or the designs folder is no project', async (t) => {
+test('project: a link that leads to a drive, the designs folder or a chat\'s own folder is no project', async (t) => {
   const s = await inProject(t, null);
-  for (const [at, target] of [path.parse(s.a).root, s.rig.tmp.root, s.rig.dir].entries()) {
+  const chat = path.join(path.dirname(s.a), 'chats', '2026-10-26', 'session-1');
+  await mkdir(chat, { recursive: true });
+  for (const [at, target] of [path.parse(s.a).root, s.rig.tmp.root, s.rig.dir, chat].entries()) {
     const link = path.join(path.dirname(s.a), `link-${at}`);
     await symlink(target, link, 'junction');
     assert.equal((await s.rig.call('PATCH', `/designs/${SLUG}`, { projectDirectory: link })).status, 400, target);
