@@ -110,6 +110,26 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     }
   }
 
+  if (part('unloaded')) {
+    PAGE = 'support-desk';
+    for (const [s, theme] of [[SIZES[0], 'dark'], [SIZES[3], 'light']]) {
+      const tag = `${s.name}-${theme}-data-sources-unloaded`;
+      console.log(tag);
+      const p = await open(s, theme, tag);
+      await seed(p, [{ id: 'tickets', title: 'Tickets', kind: 'web', status: 'never-loaded' }]);
+      await sleep(700);
+      const card = '.dc-data-part[data-part="csat"]';
+      const label = await p.guest(`return doc.querySelector(${JSON.stringify(`${card} .dc-data-part-message button`)})?.textContent.trim() ?? ''`);
+      check(label === 'Review', `${tag}: a source that was never loaded offers Review first (${label})`);
+      check(await p.guest('return doc.querySelector(".dc-data-sources-btn")?.dataset.attention === "true"'), `${tag}: the Sources button shows its dot`);
+      await p.guest(`doc.querySelector(${JSON.stringify(`${card} .dc-data-part-message button`)}).click(); return true`);
+      await p.waitFor('return !!doc.querySelector(".dc-data-sources-sheet")', 'the Sources sheet from Review');
+      await fits(p, tag);
+      await p.shot(`${tag}-01-review`);
+      await p.close();
+    }
+  }
+
   if (part('refresh')) {
     PAGE = FILTERED;
     for (const [s, theme] of [[SIZES[0], 'dark'], [SIZES[3], 'light']]) {
@@ -160,6 +180,8 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
       await sleep(700);
       await press(p, 'signups');
       await checkSoon(async () => (await says(p, 'signups')).status === 'stale', `${tag}: Stop leaves it as it was`);
+      const stopped = await says(p, 'signups');
+      check(stopped.chip === 'Stopped' && stopped.line.startsWith('Stopped.'), `${tag}: and says Stopped rather than going back to Fresh (${JSON.stringify(stopped)})`);
 
       await press(p, 'signups');
       await checkSoon(async () => (await says(p, 'signups')).status === 'refreshing', `${tag}: refreshing again`);

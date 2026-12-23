@@ -53,7 +53,7 @@ import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, refreshOnOpen, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partActionFor, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
 import { chipsOf, columnIndexOf, filterDefsOf, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, valueFormulaOf, type FilterChip } from '../model/data-filters-model.ts';
 import { mountFilters } from './filters-bar.ts';
 import { openFormulaCard, type FormulaCard } from './formula-card.ts';
@@ -656,7 +656,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       return;
     }
     if (width <= 0) return;
-    plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone });
+    plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone, touch: coarse });
     // The plan's fingerprint (a hash, no data text): the parity scenario holds it to the check document's own.
     root.dataset.plan = planFingerprint(plan);
 
@@ -1032,6 +1032,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     if (action === 'retry') void query([part.id]);
     else if (action === 'reset-filters') filters.reset();
     else if (action === 'show-rows') showPartRows(part);
+    else if (action === 'review') openSources();
     else void continueChat();
   };
 
@@ -1089,7 +1090,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const line = page === null ? '' : sourcesHeadLine(page.datasets);
     sourcesButton.setAttribute('aria-label', line === '' ? 'Sources' : `Sources: ${line}`);
     sourcesButton.title = line === '' ? 'Sources' : `Sources: ${line}`;
-    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => d.status === 'failed' || d.status === 'unreadable' || d.status === 'held'));
+    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => d.status === 'failed' || d.status === 'unreadable' || d.status === 'held' || d.status === 'never-loaded'));
   };
   /** A route answered the page as it is now: draw it, ask for its numbers again, and let the panel follow. */
   const pageChanged = (next: DataPageResponse): void => {
@@ -1203,7 +1204,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // ---------------------------------------------------------------- Story, Present and Read aloud (WP-D6)
   const noop = (): void => undefined;
-  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, onAction, onMenu, onHint: showTip, onLink });
+  const partAction = (part: PlannedPart): PartAction | null => {
+    const dataset = datasetOfPart(page?.definition, part.id);
+    const status = dataset === null ? null : (page?.datasets.find((one) => one.id === dataset)?.status ?? null);
+    return partActionFor(part, status);
+  };
+  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, partAction, onAction, onMenu, onHint: showTip, onLink });
 
   /** The numbers as one list, the same array until they change (the Story view asks the service again for a new one). */
   let listedFor: Map<string, PartResult> | null = null;

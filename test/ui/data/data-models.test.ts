@@ -9,7 +9,7 @@ import type { DataTraceResponse } from '../../../src/shared/api.ts';
 import type { PlannedPart, ViewPlan } from '../../../src/shared/data/view-plan.ts';
 import type { TraceRef } from '../../../src/shared/data/types.ts';
 import { fallbackTable, FALLBACK_ROWS_MAX, resultNotes, sceneInputOf, textNodesOf } from '../../../src/ui/model/data-result-model.ts';
-import { dataLayoutOf, hostPaletteTokens, partAsOf, partLink, partMenuEntries, partStateAction, viewStatus, changeAction } from '../../../src/ui/model/data-view-model.ts';
+import { dataLayoutOf, hostPaletteTokens, partActionFor, partAsOf, partLink, partMenuEntries, partStateAction, viewStatus, changeAction } from '../../../src/ui/model/data-view-model.ts';
 import { DATA_PART_REF_PATTERN } from '../../../src/shared/limits.ts';
 import { traceView, TRACE_SOURCE_LINES } from '../../../src/ui/model/data-trace-model.ts';
 import { pagesNeeded, rowsCaption, rowsWindow, ROW_HEIGHT } from '../../../src/ui/model/data-rows-model.ts';
@@ -221,6 +221,9 @@ test('a part says its own As of only when it is not the page’s', () => {
 test('each state that is not ok gives at most one action, and the right one', () => {
   assert.equal(partStateAction(part({ state: 'error' })), 'retry');
   assert.equal(partStateAction(part({ state: 'empty' })), 'ask');
+  assert.equal(partActionFor(part({ state: 'empty' }), 'never-loaded'), 'review');
+  assert.equal(partActionFor(part({ state: 'empty' }), 'fresh'), 'ask');
+  assert.equal(partActionFor(part({ state: 'error' }), 'never-loaded'), 'retry');
   assert.equal(partStateAction(part({ state: 'no-rows' })), 'reset-filters');
   assert.equal(partStateAction(part({ state: 'too-many' })), 'show-rows');
   assert.equal(partStateAction(part({ state: 'gone' })), null);

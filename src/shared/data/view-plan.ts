@@ -62,6 +62,11 @@ export const DATA_VIEW_METRICS = Object.freeze({
    * result is known it holds that many rows, at least `minRows` and at most `rows` (it scrolls inside past them).
    */
   table: Object.freeze({ head: TABLE.headerH, row: TABLE.rowH, footer: TABLE.footerH, rows: 12, minRows: 3 }),
+  /**
+   * An editable table on a finger-sized page: its cells and its header (with Add row) are `--dc-touch` tall, so the
+   * plan gives it that many rows instead (still at most 8, so the card stays a card).
+   */
+  savedTouch: Object.freeze({ row: 45, title: 44, rows: 8 }),
   text: Object.freeze({
     /** The estimator's average advance of one character, in em, for wrapping text before it is drawn. */
     advance: 0.52,
@@ -94,6 +99,8 @@ export type PlanDataViewInput = {
   locale?: string;
   /** IANA; an invalid one falls back to UTC. */
   timeZone?: string;
+  /** A finger-sized page (coarse pointer): editable tables plan with touch-sized rows. */
+  touch?: boolean;
 };
 
 export type PlanPartKind = 'number' | 'line' | 'area' | 'bar' | 'scatter' | 'combo' | 'donut' | 'table' | 'text' | 'unknown';
@@ -402,7 +409,7 @@ const tableRowsOf = (data: unknown): { rows: number; footer: boolean } => {
  * loading and error keep the shape they had. Once a result is known, a chart is as tall as `chartShape` says its
  * drawing needs (never under its usual height) and a table as tall as its rows.
  */
-const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow: boolean, result: ReadResult | null | undefined, format: { locale?: string; timeZone?: string }): number => {
+const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow: boolean, result: ReadResult | null | undefined, format: { locale?: string; timeZone?: string }, touch: boolean): number => {
   const { card } = DATA_VIEW_METRICS;
   switch (kind) {
     case 'number':
@@ -416,13 +423,18 @@ const naturalHeight = (part: DefPart, kind: PlanPartKind, width: number, narrow:
       return Math.max(base, card.padding * 2 + card.title + Math.ceil(need));
     }
     case 'table': {
-      const { table } = DATA_VIEW_METRICS;
+      const { table, savedTouch } = DATA_VIEW_METRICS;
       if (result === undefined) return card.padding * 2 + card.title + table.head + table.rows * table.row;
-      const got = tableRowsOf(result?.state === 'ok' ? result.data : null);
-      const rows = Math.min(table.rows, Math.max(table.minRows, got.rows));
+      const data = result?.state === 'ok' ? result.data : null;
+      const saved = touch && isObject(data) && data.editable === true;
+      const rowH = saved ? savedTouch.row : table.row;
+      const titleH = saved ? savedTouch.title : card.title;
+      const most = saved ? savedTouch.rows : table.rows;
+      const got = tableRowsOf(data);
+      const rows = Math.min(most, Math.max(table.minRows, got.rows));
       // The "N of M rows" line is drawn under the last row: room for it when every row is shown.
-      const footer = got.footer && got.rows <= table.rows ? table.footer : 0;
-      return card.padding * 2 + card.title + table.head + rows * table.row + footer;
+      const footer = got.footer && got.rows <= most ? table.footer : 0;
+      return card.padding * 2 + titleH + table.head + rows * rowH + footer;
     }
     case 'text': {
       const style = DATA_VIEW_METRICS.text[part.textStyle ?? 'body'];
@@ -586,7 +598,7 @@ export const planDataView = (input: PlanDataViewInput): ViewPlan => {
     lastSource = slot.source;
     const boxWidth = floor2(trackWidth * span + gap * (span - 1));
     const result = results === null ? undefined : (results.get(slot.part.id) ?? null);
-    placed.push({ slot, kind, col, span, row: rowSources.length - 1, width: boxWidth, natural: naturalHeight(slot.part, kind, boxWidth, narrow, result, { locale: input.locale, timeZone: input.timeZone }) });
+    placed.push({ slot, kind, col, span, row: rowSources.length - 1, width: boxWidth, natural: naturalHeight(slot.part, kind, boxWidth, narrow, result, { locale: input.locale, timeZone: input.timeZone }, input.touch === true) });
     col += span;
   }
 

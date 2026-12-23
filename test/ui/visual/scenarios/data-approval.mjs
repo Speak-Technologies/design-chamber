@@ -326,6 +326,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         await p.waitFor('return doc.querySelectorAll(".dc-source-choice").length > 0', 'the choices');
         await sleep(400);
         check((await p.guest('return doc.querySelectorAll(".dc-source-choice").length')) === 2, `${tag}: a file and a web address; the agent waits for its slice`);
+        check(/CSV, TSV, JSON or XLSX/.test(await p.guest('return [...doc.querySelectorAll(".dc-source-choice")].find((n) => n.textContent.includes("A file"))?.textContent ?? ""')), `${tag}: the file choice names XLSX too`);
         await fits(p, tag);
         await p.shot(`${tag}-01-choose`);
         await p.click('.dc-source-choice', { text: 'A public web address' });

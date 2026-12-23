@@ -196,6 +196,22 @@ test('a live source says its kind and age, and what it holds', () => {
   assert.equal(live(liveDataset('never-loaded')).age, 'Not loaded yet');
 });
 
+test('an agent source says Through the agent once, not again as its summary', () => {
+  const row = live(liveDataset('stale', { kind: 'agent', source: { summary: 'Through the agent', full: 'select 1', tool: 'warehouse_query', link: null, file: null } }));
+  assert.equal(row.kind, 'Through the agent');
+  assert.equal(row.facts, '1,204 rows × 2 columns · 48 KB');
+});
+
+test('after Stop the source says Stopped; a finished run says Fresh again', () => {
+  const cancelled = liveRun('cancelled', { kind: 'web' });
+  const stopped = live(liveDataset('fresh', { kind: 'web' }), { page: { runs: [cancelled] } });
+  assert.equal(stopped.chip.label, 'Stopped');
+  assert.match(stopped.sentence, /^Stopped\. Showing data from 09:14\.$/);
+  const done = live(liveDataset('fresh', { kind: 'web' }), { page: { runs: [liveRun('done', { kind: 'web' })] } });
+  assert.equal(done.chip.label, 'Fresh');
+  assert.doesNotMatch(done.sentence, /^Stopped/);
+});
+
 test('old numbers keep their age while refreshing and after a failure; rows that can’t be read are never said to show', () => {
   assert.equal(live(liveDataset('failed', { kind: 'web' })).sentence, 'reports.example.com answered 503. Showing data from 09:14.');
   assert.equal(live(liveDataset('refreshing', { kind: 'web' }), { page: { runs: [liveRun('running', { kind: 'web' })] } }).sentence, 'Asking reports.example.com… The numbers from 09:14 stay until it’s done.');
