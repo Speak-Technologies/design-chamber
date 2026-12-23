@@ -38,10 +38,10 @@ const pageWalk = async (h, theme) => {
   const p = await h.openPage({ width: 1400, height: 900, surface: 'page', theme, label: tag, storage: { 'library-view:page': 'tiles' } });
   await h.listReady(p);
 
-  // The tile row: seven tiles in library order, one tab stop, arrows and Home/End move along it.
+  // The tile row: six tiles in library order, one tab stop, arrows and Home/End move along it.
   h.check(
-    await p.guest('return JSON.stringify([...doc.querySelectorAll(".dc-make-tile .dc-make-name")].map((n) => n.textContent)) === JSON.stringify(["Canvas", "Page", "Design system", "Data", "Whiteboard", "Blank whiteboard", "Something else"])'),
-    `${tag}: the tile row lists Canvas, Page, Design system, Data, Whiteboard, Blank whiteboard, then Something else`,
+    await p.guest('return JSON.stringify([...doc.querySelectorAll(".dc-make-tile .dc-make-name")].map((n) => n.textContent)) === JSON.stringify(["Canvas", "Page", "Design system", "Data", "Whiteboard", "Something else"])'),
+    `${tag}: the tile row lists Canvas, Page, Design system, Data, Whiteboard, then Something else`,
   );
   h.check(await p.guest('return [...doc.querySelectorAll(".dc-make-tile")].filter((t) => t.tabIndex === 0).length === 1 && doc.querySelector(".dc-make-tiles")?.getAttribute("role") === "toolbar"'), `${tag}: the tiles are one roving-tabindex toolbar`);
   h.check(await p.guest('return [...doc.querySelectorAll(".dc-make-tile")].every((t) => (t.getAttribute("aria-label") || "").length > 10)'), `${tag}: every tile has a full accessible name`);
@@ -113,7 +113,7 @@ const pageWalk = async (h, theme) => {
   // New ▾ lists Something else after a line.
   await p.click('.dc-library-bar .oc-sdk-btn', { text: 'New' });
   await p.waitFor('return !!doc.querySelector(".oc-sdk-popup [role=menuitem], .oc-sdk-menu [role=menuitem]")', 'the New menu');
-  h.check(await p.guest('const items = [...doc.querySelectorAll("[role=menuitem]")].map((n) => n.textContent.trim()); return items.length === 7 && items[items.length - 1].startsWith("Something else") && !!doc.querySelector(".oc-sdk-popup .oc-sdk-separator")'), `${tag}: New lists the types, a line, then Something else`);
+  h.check(await p.guest('const items = [...doc.querySelectorAll("[role=menuitem]")].map((n) => n.textContent.trim()); return items.length === 6 && items[items.length - 1].startsWith("Something else") && !!doc.querySelector(".oc-sdk-popup .oc-sdk-separator")'), `${tag}: New lists the types, a line, then Something else`);
   h.check(await p.guest('return [...doc.querySelectorAll(".oc-sdk-popup .oc-sdk-option-label")].every((n) => n.scrollWidth <= n.clientWidth + 1)'), `${tag}: no New label is cut off by its hint`);
   await p.shot(`${tag}-5-new-menu`);
   await p.key('Escape');
@@ -151,7 +151,7 @@ const firstRun = async (h, theme) => {
   await p.waitFor('return !!doc.querySelector(".oc-sdk-empty-title")', 'the first-run state');
   await p.settle(400);
   h.check(await p.guest('return doc.querySelector(".oc-sdk-empty-title")?.textContent?.trim() === "Nothing here yet"'), `${tag}: the first-run title`);
-  h.check(await p.guest('return doc.querySelectorAll(".dc-empty-first-run .dc-make-tile").length === 7 && !doc.querySelector(".dc-empty-first-run .dc-make-toggle")'), `${tag}: the empty state offers the seven tiles, which can't be hidden`);
+  h.check(await p.guest('return doc.querySelectorAll(".dc-empty-first-run .dc-make-tile").length === 6 && !doc.querySelector(".dc-empty-first-run .dc-make-toggle")'), `${tag}: the empty state offers the six tiles, which can't be hidden`);
   h.check(await p.guest('const row = [...doc.querySelectorAll(".dc-make")].find((m) => !m.closest(".dc-empty-first-run")); return !row || row.hidden'), `${tag}: the row above the toolbar steps aside`);
   await p.shot(`${tag}`);
   await p.close();

@@ -240,10 +240,6 @@
   cursor: pointer;
   transition: border-color 120ms ease-out, background 120ms ease-out, transform 120ms ease-out;
 }
-/* The one name longer than a tile: shown whole, on a tile a little wider. */
-.dc-make-tile[data-type='blank-whiteboard'] {
-  width: 140px;
-}
 .dc-make-tile:hover {
   border-color: color-mix(in srgb, var(--oc-fg) 26%, transparent);
   background: color-mix(in oklab, var(--oc-sdk-raised-bg, var(--oc-bg)) 94%, var(--oc-fg));
@@ -371,6 +367,10 @@
 /* ---- the New dialog's Something else: the fields that belong to a type step aside ---- */
 .dc-new-off {
   display: none !important;
+}
+/* The New dialog's footer has a third button on a whiteboard: it wraps under rather than running off a narrow window. */
+.dc-new-foot {
+  flex-wrap: wrap;
 }
 
 @media (prefers-reduced-motion: reduce) {

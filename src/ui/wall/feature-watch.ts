@@ -215,9 +215,9 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
     }
   };
 
-  /** Whether a save made now is the agent at work, and may be played. */
   /** A save that comes well after the chat went idle isn't the agent's work. */
   const late = (track: BuildTrack): boolean => linked(track) && track.activity === 'idle' && (track.idleAt === null || Date.now() - track.idleAt > LAST_SAVE_MS);
+  /** Whether a save made now is the agent at work, and may be played. */
   const plays = (): boolean => {
     const track = watcher.get();
     if (!linked(track)) {

@@ -1,4 +1,4 @@
-// A blank whiteboard made without a chat (New ▾ → Blank whiteboard): the UI sends `POST /artifacts` with no brief and
+// A blank whiteboard made without a chat (New dialog → Create blank): the UI sends `POST /artifacts` with no brief and
 // no session. Behind the real router and the board adapter this build ships: what is written, two at once, a designs
 // folder that is missing, taken names, a folder that can't be written to, and the board living like any other item.
 

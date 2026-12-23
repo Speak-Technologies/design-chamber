@@ -24,7 +24,7 @@ import { mountDesignRow, type DesignRowView } from '../components/design-row.ts'
 import { currentDevice } from '../components/device.ts';
 import { loadOpened, openedTimes, subscribeOpened } from '../components/opened-store.ts';
 import { mountArtifactItem, mountUnknownItem } from '../components/unknown-card.ts';
-import { BLANK_WHITEBOARD, newEntries, newMenuEntries, type NewId } from '../model/new-model.ts';
+import { newEntries, newMenuEntries, type NewId } from '../model/new-model.ts';
 import { createScope, h } from '../components/dom.ts';
 import { deleteFolder, mountUndoNotice, openNewFolder, openRenameFolder, type DesignMenuView, type FolderRef } from '../components/folder-actions.ts';
 import { folders as foldersStore, type FoldersState } from '../components/folders-store.ts';
@@ -99,7 +99,7 @@ import { foldBlock } from '../components/motion.ts';
 
 export type ListViewOptions = {
   actions: ActionContext;
-  /** Start a new item of a type, a blank whiteboard, or Something else (`any`). */
+  /** Start a new item of a type, or Something else (`any`). */
   onNew: (type: NewId) => void;
   onSettings: () => void;
   /** Opens the design systems list (Phase 2.5): from the header icon and from the entry under the list. */
@@ -691,7 +691,7 @@ export const mountListView = (options: ListViewOptions): ListViewHandle => {
     if (empty) {
       const wrap = h('div');
       mountLibraryEmpty(wrap, empty, {
-        onBlankBoard: () => options.onNew(BLANK_WHITEBOARD),
+        onNewBoard: () => options.onNew('whiteboard'),
         ...(systemsState.systems !== null && systemList.length === 0 && !systemsFailed ? { firstRun: { onNewSystem: () => newSystem(), onExistingSystem: () => newSystem('existing') } } : {}),
         onAction: () => {
           if (empty.action === 'new') options.onNew('canvas');
