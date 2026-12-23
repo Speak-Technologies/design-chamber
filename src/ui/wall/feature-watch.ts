@@ -10,7 +10,7 @@ import { batchAgentFiles, inRestoreQuiet, type BuildActivity, type BuildTrack } 
 import { createWatchPlayer, type WatchState } from '../../guest/watch/player.ts';
 import type { DesignDetailResponse } from '../../shared/api.ts';
 import { GUARD_QUIET_TURN_MS } from '../../shared/limits.ts';
-import { boardKeyOf } from '../../shared/wall-place.ts';
+import { boardKeyOf, unitKeyOf } from '../../shared/wall-place.ts';
 import { canvasSteps } from '../../shared/watch/canvas-steps.ts';
 import type { WatchStep } from '../../shared/watch/types.ts';
 import { mountWatchBar, watchPrefs, type WatchBarHandle } from '../components/watch-bar.ts';
@@ -52,7 +52,11 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
   let hiddenUntil = 0;
   /** No screen was written when the turn began, and the user has not moved the camera since: each save fits the wall. */
   let follow = false;
+  /** The user has moved the camera, or been at work, since the turn began. */
+  let moved = false;
   let firstSave = true;
+  /** The boards the user has reached for or changed this turn: Watch again leaves them on the wall. */
+  const touched = new Set<string>();
 
   const playable = (): boolean => wall.el.dataset.mode !== 'play' && ctx.viewing() === null && root?.dataset.presenting !== 'true';
 
@@ -93,6 +97,38 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
         wall.setHeld(new Set());
       }
     }
+  };
+
+  // ---- what is the user's ----
+
+  /** The `a:` keys of the boards these layout keys name: a `r:` key is its whole row. */
+  const boardsNamed = (keys: Iterable<string>): string[] => {
+    const named = new Set(keys);
+    const arrangement = wall.arrange?.arrangement() ?? null;
+    if (arrangement === null) return [...named];
+    const rows = arrangement.placement.boards.filter((board) => board.unit !== null && !arrangement.pulled.has(board.key) && named.has(unitKeyOf(board.unit)));
+    return [...named, ...rows.map((board) => board.key)];
+  };
+
+  /** What the user has picked, or drawn their own arrow to or from. */
+  const inHand = (): string[] => {
+    const notes = ctx.detail().layout?.layout?.notes ?? [];
+    return [...(wall.arrange?.selection() ?? []), ...notes.flatMap((note) => (note.kind === 'arrow' ? [note.from, note.to] : []))];
+  };
+
+  /** Everything here the user has worked on: what they moved, grouped, locked, put in a section, or commented on. */
+  const worked = (): Set<string> => {
+    const layout = ctx.detail().layout?.layout ?? null;
+    const design = shownDetail().design;
+    const kept = [
+      ...inHand(),
+      ...Object.keys(layout?.boards ?? {}),
+      ...(layout?.locks?.boards ?? []),
+      ...(layout?.groups ?? []).flatMap((group) => group.members),
+      ...(layout?.notes ?? []).flatMap((note) => (note.kind === 'section' ? note.members : [])),
+    ];
+    const commented = design.comments.flatMap((comment) => (comment.screen === null ? [] : design.viewports.map((viewport) => boardKeyOf(comment.screen ?? '', viewport.id))));
+    return new Set([...boardsNamed(kept), ...commented, ...touched]);
   };
 
   // ---- where things are ----
@@ -155,8 +191,10 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
     if (next === 'started') {
       written.clear();
       for (const file of saved) written.add(file);
+      touched.clear();
       firstSave = true;
       follow = false;
+      moved = false;
     }
     player.turn(next);
   };
@@ -217,10 +255,14 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
     }
     const files = [...saved];
     saved.clear();
-    const steps = canvasSteps(before, after, files).filter((step) => agentMade(step, after));
+    // What the user has in hand is not taken from them: its step plays, and it stays on the wall.
+    const mine = new Set(boardsNamed(inHand()));
+    const steps = canvasSteps(before, after, files)
+      .filter((step) => agentMade(step, after))
+      .map((step) => ({ ...step, hold: step.hold.filter((key) => !mine.has(key)) }));
     writing();
     if (steps.length === 0 || !plays()) return;
-    if (firstSave) follow = before.design.screens.every((screen) => before.files.screens[screen.id]?.exists !== true);
+    if (firstSave) follow = !moved && before.design.screens.every((screen) => before.files.screens[screen.id]?.exists !== true);
     firstSave = false;
     measure();
     if (follow) wall.fit();
@@ -250,6 +292,7 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
         written.delete(file);
       }
       const theirs = shownDetail().design.screens.filter((screen) => own.has(screen.file)).flatMap((screen) => shownDetail().design.viewports.map((viewport) => boardKeyOf(screen.id, viewport.id)));
+      for (const key of theirs) touched.add(key);
       safely(() => player.release(theirs));
     }),
   );
@@ -269,9 +312,9 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
       replay: () => {
         if (!playable()) return false;
         measure();
-        // What the user has picked stays where it is, and so does what is gone from this wall.
-        const picked = new Set(wall.arrange?.selection() ?? []);
-        return player.replay((key) => picked.has(key) || wall.boardByKey(key) === undefined);
+        // What the user has worked on stays where it is, and so does what is gone from this wall.
+        const kept = worked();
+        return player.replay((key) => kept.has(key) || wall.boardByKey(key) === undefined);
       },
     },
     onOpenChat: options.onOpenChat,
@@ -282,7 +325,12 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
   measure();
   bar.playback(player.state());
 
-  cleanups.push(wall.onReach((keys) => safely(() => player.release(keys))));
+  cleanups.push(
+    wall.onReach((keys) => {
+      for (const key of keys) touched.add(key);
+      safely(() => player.release(keys));
+    }),
+  );
   cleanups.push(wall.onCamera(() => pointer.frame()));
   if (wall.arrange !== null) cleanups.push(wall.arrange.onChange(() => pointer.frame()));
   // After the slot has read the message, so its state says ready.
@@ -311,11 +359,19 @@ export const mountCanvasWatch = (ctx: ViewContext, watcher: BuildActivity, optio
   doc.addEventListener('visibilitychange', onVisibility);
   cleanups.push(() => doc.removeEventListener('visibilitychange', onVisibility));
 
-  /** The user took the camera, or is at work: it stays where they put it. */
-  const letGo = (): void => void (follow = false);
+  /**
+   * The user took the camera, or is at work: it stays where they put it for the rest of the turn. Heard on the whole
+   * design view (the toolbar's zoom and Fit and the minimap move the camera too), the watch bar apart.
+   */
+  const letGo = (event: Event): void => {
+    if (event.target instanceof Element && event.target.closest('.dc-watch') !== null) return;
+    moved = true;
+    follow = false;
+  };
+  const view = root ?? wall.el;
   for (const kind of ['pointerdown', 'wheel', 'keydown'] as const) {
-    wall.el.addEventListener(kind, letGo, { capture: true, passive: true });
-    cleanups.push(() => wall.el.removeEventListener(kind, letGo, { capture: true }));
+    view.addEventListener(kind, letGo, { capture: true, passive: true });
+    cleanups.push(() => view.removeEventListener(kind, letGo, { capture: true }));
   }
 
   return {

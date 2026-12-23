@@ -92,6 +92,8 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
   let wasBusy = false;
   /** The page was empty when the turn began, and the user has not moved the camera since: it shows the whole page as it grows. */
   let follow = false;
+  /** The user has moved the camera, or been at work, since the turn began. */
+  let moved = false;
   let firstSave = true;
 
   // ---- what waits ----
@@ -200,6 +202,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
       touched.clear();
       firstSave = true;
       follow = false;
+      moved = false;
     }
     player.turn(next);
   };
@@ -251,7 +254,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
     if (!plays() || on === null) return;
     const steps = boardSteps(before, after, diff, on);
     if (steps.length === 0) return;
-    if (firstSave) follow = (before.pages.find((one) => one.id === on)?.items.length ?? 0) === 0;
+    if (firstSave) follow = !moved && (before.pages.find((one) => one.id === on)?.items.length ?? 0) === 0;
     firstSave = false;
     // Held before the board is drawn with them, so nothing flashes. The player hears of it once the board has them and
     // their places are known: the doc tells its listeners in this same turn of the loop, so nothing is drawn between.
@@ -385,6 +388,7 @@ export const mountBoardWatch = (deps: BoardWatchDeps): BoardWatch => {
   /** The user took the camera, or is at work: it stays where they put it. */
   const letGo = (event: Event): void => {
     if (event.target instanceof Node && layer.contains(event.target)) return;
+    moved = true;
     follow = false;
   };
   for (const kind of ['pointerdown', 'wheel', 'keydown'] as const) {

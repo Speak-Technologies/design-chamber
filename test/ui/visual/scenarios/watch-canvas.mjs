@@ -7,6 +7,9 @@
 //   same     frames are loaded and reloaded the same number of times with watching off, with 12 screens on the wall
 //   modes    Play and Present hold nothing
 //   small    the rail at 320, light
+//   section  a section moved, resized, drawn or grouped round a waiting screen takes it along, as with watching off
+//   camera   a camera the user moved, before the first save or with the toolbar, stays for the rest of the turn
+//   mine     a picked screen or one with the user's arrow is not held; Watch again leaves what the user moved
 // WATCH_CANVAS=<part> runs one part (development only).
 
 const SLUG = 'coffee-subscription';
@@ -198,6 +201,175 @@ export const run = async ({ openPage, check, sleep, listReady, thumbsReady, wall
         await sleep(300);
       }
     }
+    await p.close();
+  }
+
+  // ------------------------------------------------------------ section, camera, mine
+  const SHIPPING = '.dc-board[data-board="shipping@laptop"]';
+  const SECTION = '.dc-note[data-kind="section"]';
+  const layout = async (p) => JSON.parse((await p.guest(`return ${FAKE}.layout.text('${SLUG}')`)) ?? 'null');
+  const setLayout = (p, parts) => p.guest(`${FAKE}.layout.set('${SLUG}', ${JSON.stringify(JSON.stringify({ schema: 'design-chamber/layout@1', ...parts }))}); return true`);
+  const members = async (p) => JSON.stringify(((await layout(p))?.notes ?? []).filter((note) => note.kind === 'section').map((note) => [...note.members].sort()));
+  const shiftClick = async (p, selector) => {
+    const r = await box(p, selector);
+    for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, x: r.x + r.w / 2, y: r.y + r.h / 2, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1, modifiers: 8 });
+    await sleep(200);
+  };
+  /** Shipping listed and not written yet, in a running turn. */
+  const listed = async (tag, on = true) => {
+    const p = await open('page', 1400, 900, 'dark', tag, { storage: { watch: { on, speed: 1 } } });
+    await activity(p, 'running');
+    await list(p, ['shipping']);
+    await p.waitFor(`return !!doc.querySelector('${SHIPPING}')`, 'the listed screen');
+    await sleep(500);
+    return p;
+  };
+  /** Saves it and leaves the playback paused, so what has not played yet stays held. */
+  const saveAndPause = async (p) => {
+    await write(p, ['shipping']);
+    await p.waitFor('return doc.querySelectorAll(".dc-board[data-held]").length > 0', 'held', 8000);
+    await barButton(p, 'Pause');
+    await sleep(400);
+  };
+  const newSection = async (p) => {
+    await p.key('S', { focus: '.dc-wall', shift: true });
+    await p.waitFor('return !!doc.querySelector(".dc-note[data-draft=true] input")', 'the new section', 5000);
+    await p.send('Input.insertText', { text: 'Later' });
+    await p.key('Enter');
+    await sleep(800);
+    await p.key('Escape', { focus: '.dc-wall' });
+  };
+  /** A point of the section's title that nothing covers. */
+  const titlePoint = (p) => p.guest(`const t = doc.querySelector('${SECTION} .dc-note-title'); const r = t.getBoundingClientRect(); for (let dy = r.height - 2; dy > 0; dy -= 2) for (let dx = 2; dx < r.width; dx += 4) { const hit = doc.elementFromPoint(r.left + dx, r.top + dy); if (hit && t.contains(hit)) return { x: r.left + dx, y: r.top + dy }; } return null`);
+
+  if (part('section')) {
+    const resized = [];
+    for (const on of [true, false]) {
+      const tag = `page-1400-dark-watch-canvas-section-${on ? 'on' : 'off'}`;
+      let p = await listed(`${tag}-move`, on);
+      await shiftClick(p, SHIPPING);
+      await newSection(p);
+      if (on) await saveAndPause(p);
+      else await write(p, ['shipping']);
+      await sleep(400);
+      const before = { board: await box(p, SHIPPING), section: await box(p, SECTION) };
+      const title = await titlePoint(p);
+      await p.drag(title.x, title.y, title.x + 120, title.y + 20);
+      await sleep(700);
+      const after = { board: await box(p, SHIPPING), section: await box(p, SECTION) };
+      const by = (key) => [after[key].x - before[key].x, after[key].y - before[key].y];
+      check(by('section')[0] > 100 && Math.abs(by('board')[0] - by('section')[0]) <= 2 && Math.abs(by('board')[1] - by('section')[1]) <= 2, `${tag}: a moved section takes its screen (section ${by('section')}, screen ${by('board')})`);
+      await p.close();
+
+      p = await listed(`${tag}-resize`, on);
+      await shiftClick(p, SHIPPING);
+      await newSection(p);
+      if (on) await saveAndPause(p);
+      else await write(p, ['shipping']);
+      await sleep(400);
+      const at = await titlePoint(p);
+      await p.clickAt(at.x, at.y);
+      await sleep(400);
+      const corner = await box(p, `${SECTION} .dc-note-handle[data-corner="se"], ${SECTION} .dc-note-handle:last-of-type`);
+      await p.drag(corner.x + corner.w / 2, corner.y + corner.h / 2, corner.x + 40, corner.y + 20);
+      await sleep(700);
+      resized.push(await members(p));
+      await p.close();
+    }
+    check(resized[0] === resized[1] && resized[0].includes('shipping@laptop'), `a resized section has the same screens with watching on and off (${resized.join(' / ')})`);
+
+    // A section drawn where a waiting screen is takes it.
+    let tag = 'page-1400-dark-watch-canvas-section-new';
+    let p = await listed(tag);
+    await saveAndPause(p);
+    const [id] = await heldIds(p);
+    const wallBox = await box(p, '.dc-wall');
+    const screen = await box(p, `.dc-board[data-board="${id}"]`);
+    await p.wheel(wallBox.x + wallBox.w / 2, wallBox.y + wallBox.h / 2, screen.x + screen.w / 2 - (wallBox.x + wallBox.w / 2), screen.y + screen.h / 2 - (wallBox.y + wallBox.h / 2));
+    await p.settle(500);
+    await newSection(p);
+    check((await members(p)).includes(`a:${id}`), `${tag}: a new section round a waiting screen takes it (${await members(p)})`);
+    await p.close();
+
+    // A group moved by one of its screens takes the one still waiting.
+    tag = 'page-1400-dark-watch-canvas-section-group';
+    p = await listed(tag);
+    await setLayout(p, { groups: [{ id: 'g1', wall: 'main', members: ['a:home@laptop', 'a:shipping@laptop'] }] });
+    await list(p, ['shipping']);
+    await sleep(700);
+    await saveAndPause(p);
+    const HOME = '.dc-board[data-board="home@laptop"]';
+    const from = { home: await box(p, HOME), shipping: await box(p, SHIPPING) };
+    check((await heldIds(p)).includes('shipping@laptop'), `${tag}: the group mate waits (${await heldIds(p)})`);
+    await p.drag(from.home.x + 40, from.home.y + 60, from.home.x + 200, from.home.y + 60);
+    await sleep(700);
+    const to = { home: await box(p, HOME), shipping: await box(p, SHIPPING) };
+    check(to.home.x - from.home.x > 100 && Math.abs(to.shipping.x - from.shipping.x - (to.home.x - from.home.x)) <= 2, `${tag}: the whole group moved (${to.home.x - from.home.x}, ${to.shipping.x - from.shipping.x})`);
+    await p.close();
+  }
+
+  if (part('camera')) {
+    const HOME = '.dc-board[data-board="home@laptop"]';
+    for (const how of ['before-the-first-save', 'with-the-toolbar']) {
+      const tag = `page-1400-dark-watch-canvas-camera-${how}`;
+      const p = await open('page', 1400, 900, 'dark', tag);
+      await p.guest(`for (const id of ['home', 'pricing', 'checkout']) ${FAKE}.unwriteScreen('${SLUG}', id); return true`);
+      await sleep(700);
+      await activity(p, 'running');
+      await sleep(400);
+      if (how === 'before-the-first-save') {
+        for (let n = 0; n < 4; n += 1) await p.wheel(640, 420, 0, -120, { ctrl: true });
+      } else {
+        await write(p, ['home']);
+        await p.waitFor('return doc.querySelectorAll(".dc-board[data-held]").length > 0', 'held', 8000);
+        await done(p);
+        await p.click('.dc-toolbar [aria-label="Zoom in"]');
+        await p.click('.dc-toolbar [aria-label="Zoom in"]');
+      }
+      await sleep(500);
+      const at = JSON.stringify(await box(p, HOME));
+      await write(p, [how === 'before-the-first-save' ? 'home' : 'pricing']);
+      await p.waitFor('return doc.querySelectorAll(".dc-board[data-held]").length > 0', 'held', 8000);
+      await sleep(700);
+      check(JSON.stringify(await box(p, HOME)) === at, `${tag}: the camera stays where the user put it`);
+      await p.close();
+    }
+  }
+
+  if (part('mine')) {
+    let tag = 'page-1400-dark-watch-canvas-mine-picked';
+    let p = await listed(tag);
+    await shiftClick(p, SHIPPING);
+    await saveAndPause(p);
+    check((await heldIds(p)).join() === 'shipping@phone', `${tag}: a picked screen is not held (${await heldIds(p)})`);
+    await p.close();
+
+    tag = 'page-1400-dark-watch-canvas-mine-arrow';
+    p = await listed(tag);
+    await setLayout(p, { notes: [{ id: 'ar1', kind: 'arrow', wall: 'main', from: 'a:home@laptop', to: 'a:shipping@laptop', shape: 'elbow' }] });
+    await list(p, ['shipping']);
+    await sleep(700);
+    await saveAndPause(p);
+    check((await heldIds(p)).join() === 'shipping@phone', `${tag}: a screen with the user's arrow is not held (${await heldIds(p)})`);
+    await p.close();
+
+    tag = 'page-1400-dark-watch-canvas-mine-again';
+    p = await listed(tag);
+    await write(p, ['shipping']);
+    await p.waitFor('return doc.querySelectorAll(".dc-board[data-held]").length > 0', 'held', 8000);
+    await done(p);
+    await sleep(500);
+    const from = await box(p, SHIPPING);
+    await p.drag(from.x + 60, from.y + 60, from.x + 200, from.y + 60);
+    await sleep(700);
+    await p.key('Escape', { focus: '.dc-wall' });
+    await activity(p, 'idle');
+    await sleep(1200);
+    check(await barButton(p, 'Watch again'), `${tag}: Watch again is there`);
+    await sleep(150);
+    await barButton(p, 'Pause');
+    await sleep(400);
+    check((await heldIds(p)).join() === 'shipping@phone', `${tag}: Watch again leaves the screen the user moved (${await heldIds(p)})`);
     await p.close();
   }
 

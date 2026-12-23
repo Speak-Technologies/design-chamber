@@ -45,6 +45,7 @@ import {
   type Rect as ModelRect,
 } from '../model/arrange-model.ts';
 import { createListeners } from '../model/listeners.ts';
+import { keysInside } from '../model/note-model.ts';
 import { distanceLines, snapMove, SNAP_SCREEN_PX, type SnapGuide } from '../model/snap-model.ts';
 import { arrangeKeyAction, arrangePressAction, dragThreshold, isDrag } from '../model/wall-input.ts';
 import { screenToFrame, type Point } from '../model/wall-model.ts';
@@ -117,6 +118,11 @@ export type ArrangeSeam = {
   boxOf: (key: string) => ModelRect | null;
   /** Every top-level board (a plain board, a pulled-out member, a grouped row) with its box as it shows now. */
   tops: () => { key: string; box: ModelRect; locked: boolean }[];
+  /**
+   * A change of the user's takes these (`a:` and `r:` keys, and whatever is centred in the box) with it: any the watch
+   * playback still holds is shown first, so it is in `tops()` and moves with the rest.
+   */
+  reachHeld: (keys: readonly string[], box: ModelRect | null) => void;
   /** The board key under a point of the surface (px), or null. */
   keyAt: (point: Point) => string | null;
   /**
@@ -198,15 +204,14 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
   const lockedKeys = (): string[] => [...(storedLayout()?.locks?.boards ?? [])];
 
   /** Rebuild the items from the placement: plain boards and pulled-out members by `a:`, each grouped row by `r:` with its header. */
-  const readItems = (): void => {
+  const readItems = (held: ReadonlySet<string> = boards.heldKeys()): void => {
     items.clear();
     tops = [];
     const arrangement = boards.arrangement();
     if (arrangement === null) return;
     const locks = new Set(lockedKeys());
     const { placement, unitAgent, agentHeads, pulled } = arrangement;
-    // What the watch playback holds is not there to pick, snap to or select yet.
-    const held = boards.heldKeys();
+    // What the watch playback holds (`held`) is not there to pick, snap to or select yet.
     for (const board of placement.boards) {
       if (held.has(board.key)) continue;
       const visual = toModel(board.box);
@@ -267,10 +272,35 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
     changed.emit();
   };
 
-  /** The selection with the board groups it touches made whole. */
+  /** The top-level things with their boxes as they show now. */
+  const shownTops = (): { key: string; box: ModelRect; locked: boolean }[] =>
+    tops.map((item) => {
+      const offset = offsetOf(item.key);
+      return { key: item.key, box: { x: item.visual.x + offset.x, y: item.visual.y + offset.y, w: item.visual.w, h: item.visual.h }, locked: item.locked };
+    });
+
+  const reachHeld = (keys: readonly string[], box: ModelRect | null): void => {
+    if (boards.heldKeys().size === 0) return;
+    // The wall as it is with nothing held, to find what the change takes along.
+    readItems(new Set());
+    const named = new Set(keys);
+    const inside = new Set(box === null ? [] : keysInside(box, shownTops()));
+    const wanted = [...boards.values()].filter((board) => {
+      const key = keyOfBoard(board);
+      const top = topOf(board);
+      return (key !== null && named.has(key)) || (top !== null && (named.has(top.key) || inside.has(top.key)));
+    });
+    readItems();
+    boards.reach(wanted);
+  };
+
+  /** The selection with the board groups it touches made whole, group mates the watch playback holds shown with it. */
   const withTheirGroups = (keys: readonly string[]): string[] => {
     const wall = boards.arrangement()?.wall;
-    return wall === undefined ? [...keys] : withGroups(keys, groupsOn(wall), wall);
+    if (wall === undefined) return [...keys];
+    const whole = withGroups(keys, groupsOn(wall), wall);
+    reachHeld(whole, null);
+    return whole;
   };
 
   // ---------------------------------------------------------------- drawing
@@ -946,11 +976,8 @@ export const createArrangeController = (ctx: WallContext, deps: ArrangeDeps, edi
       const offset = offsetOf(key);
       return { x: item.visual.x + offset.x, y: item.visual.y + offset.y, w: item.visual.w, h: item.visual.h };
     },
-    tops: () =>
-      tops.map((item) => {
-        const offset = offsetOf(item.key);
-        return { key: item.key, box: { x: item.visual.x + offset.x, y: item.visual.y + offset.y, w: item.visual.w, h: item.visual.h }, locked: item.locked };
-      }),
+    tops: shownTops,
+    reachHeld,
     keyAt: (point) => {
       const board = boards.at(point);
       return board === null ? null : keyOfBoard(board);

@@ -162,6 +162,8 @@ const buildLine = (input: WatchBarInput): WatchBarView => {
   const { build, on, compact } = input;
   if (build.phase === 'hidden') return HIDDEN;
   const working = WORKING.has(build.phase);
+  // With watching on, each save has its own sentence, so the file names the strip would read out stay quiet.
+  const sentence = on && (build.phase === 'working' || build.phase === 'writing') ? 'The agent is working' : build.announce;
   return {
     ...HIDDEN,
     mode: 'build',
@@ -172,8 +174,8 @@ const buildLine = (input: WatchBarInput): WatchBarView => {
     tone: build.tone,
     controls: [...actionsOf(build.actions), ...(working ? [on ? 'more' : 'watch'] as const : [])],
     menu: working && on ? ['stop'] : [],
-    // With watching on, each save has its own sentence, so the file names the strip would read out stay quiet.
-    say: on && (build.phase === 'working' || build.phase === 'writing') ? 'The agent is working' : build.announce,
+    // The short bar says its short words, as the strip does.
+    say: compact && sentence === build.text ? build.pill : sentence,
   };
 };
 

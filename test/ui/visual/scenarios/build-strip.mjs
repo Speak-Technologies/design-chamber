@@ -62,8 +62,7 @@ const scenario = async ({ surface, width, theme }, h) => {
   const full = surface === 'page';
   await setTool('edit', 'pricing.html');
   await textIs(full ? 'Editing screens/pricing.html' : 'Editing pricing.html');
-  // The bar announces the whole path at both widths.
-  check(h, (await spoken()) === 'Editing screens/pricing.html', `${tag}: an edit is announced ("${await spoken()}")`);
+  check(h, (await spoken()) === (full ? 'Editing screens/pricing.html' : 'Editing pricing.html'), `${tag}: an edit is announced ("${await spoken()}")`);
   check(h, (await p.guest('return doc.querySelector(".dc-build-text").title')) === 'screens/pricing.html', `${tag}: the tooltip holds the screen's path`);
   await p.settle(300);
   await p.shot(`${tag}-1b-editing-screen`);

@@ -233,6 +233,23 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
     await p.guest('doc.querySelector(".dc-agent-edge").click(); return true');
     await checkSoon(() => inView('far'), `${tag}: "Agent is over here" goes there`);
     await p.close();
+
+    // A linked chat: a camera moved before the first save of the turn stays too.
+    const q = await open('page', 1400, 900, 'dark', `${tag}-moved-first`, 'blank-board');
+    const act = (what) => q.host(`window.__host.setActivity(${JSON.stringify(SESSION)}, ${JSON.stringify(what)}, null)`);
+    await act('idle');
+    await q.host(`${ITEM}.link("blank-board", ${JSON.stringify(SESSION)}, ${JSON.stringify(PROJECT_DIR)}); true`);
+    await sleep(500);
+    await act('running');
+    await q.waitFor('return doc.querySelector(".dc-watch .dc-build")?.dataset.phase === "working"', 'the working line', 8000);
+    await q.guest(`const el = ${ED}.view.element; const r = el.getBoundingClientRect(); el.dispatchEvent(new win.PointerEvent('pointerdown', { button: 1, clientX: r.left + 500, clientY: r.top + 400, bubbles: true })); el.dispatchEvent(new win.PointerEvent('pointerup', { button: 1, clientX: r.left + 500, clientY: r.top + 400, bubbles: true })); el.dispatchEvent(new win.WheelEvent('wheel', { deltaX: 60, clientX: r.left + 500, clientY: r.top + 400, bubbles: true, cancelable: true })); return true`);
+    await sleep(400);
+    const put = await q.guest(`return JSON.stringify(${ED}.view.camera())`);
+    await agentWrite(q, 'blank-board', (file) => file.pages[0].items.push(...TEN.slice(2, 6)));
+    await started(q);
+    await sleep(900);
+    check((await q.guest(`return JSON.stringify(${ED}.view.camera())`)) === put, `${tag}: a camera moved before the first save stays`);
+    await q.close();
   }
 
   // ------------------------------------------------------------ turn
