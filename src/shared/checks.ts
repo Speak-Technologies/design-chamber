@@ -779,7 +779,13 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
   },
   // ---- end Phase 4 whiteboard ----
   // ---- Phase 4 Data (AD-D20, AD-D24): from the code and params only; the part's title travels in `detail` ----
-  'data-definition': { severity: 'warning', sentence: () => "Part of data.json was skipped or can't be read. Fix data.json, then check again." },
+  'data-definition': {
+    severity: 'warning',
+    sentence: (f) =>
+      f.params?.field === 'step-filter'
+        ? "A story step filters by a value the data doesn't take, so the step is drawn without it. Write the value exactly as the data has it, then check again."
+        : "Part of data.json was skipped or can't be read. Fix data.json, then check again.",
+  },
   'data-missing-dataset': { severity: 'error', sentence: () => "Something on the page uses a dataset that isn't in data.json. Add it, or point it at one that is." },
   'data-missing-column': { severity: 'error', sentence: () => "A part uses a column its dataset doesn't have. Use a column the dataset lists." },
   'data-no-explain': { severity: 'warning', sentence: () => 'A formula has no plain words saying what it works out. Add them in its explain.' },
@@ -788,7 +794,11 @@ const RULES: Readonly<Record<CheckCode, CodeRule>> = {
     sentence: (f) =>
       f.params?.field === 'stale'
         ? 'A dataset is older than its cache age, so the pictures show it as Stale.'
-        : 'A dataset has no rows yet, so the parts that use it are empty. Fix its source, then check again.',
+        : f.params?.field === 'unapproved'
+          ? "A source isn't approved for refresh. Only the user can approve it, in Sources on the data page. Tell them."
+          : f.params?.field === 'outside'
+            ? "A source's saved rows changed outside Design Chamber, so they aren't used. The user can refresh it in Sources."
+            : 'A dataset has no rows yet, so the parts that use it are empty. Fix its source, then check again.',
   },
   'data-part-error': { severity: 'warning', sentence: (f) => `${dataAt(f, 'A')} part can't be drawn and shows a message instead. Fix what it says, then check again.` },
   'data-chart-empty': { severity: 'warning', sentence: () => 'A part draws nothing: no rows after the default filters, or every value is n/a. Check its dataset and the filters.' },
@@ -865,8 +875,9 @@ export const severityOf = (code: CheckCode, params?: CheckParams): CheckSeverity
   if (code === 'design-json-flow' && (params?.flow === 'split' || params?.flow === 'paused')) return 'info';
   // Row marks (§8): split, paused and an unusable rowColumns are notes; the other row problems warn.
   if (code === 'design-json-row' && (params?.row === 'split' || params?.row === 'paused' || params?.row === 'columns')) return 'info';
-  // Data AD-D24: a dataset that is only older than its cache age is a note; one with no rows warns.
-  if (code === 'data-stale' && params?.field === 'stale') return 'info';
+  // Data AD-D24: a dataset that is only older than its cache age is a note; one with no rows warns. So is a source that
+  // waits for the user's approval: the agent can't fix it, only say so.
+  if (code === 'data-stale' && (params?.field === 'stale' || params?.field === 'unapproved')) return 'info';
   return RULES[code].severity;
 };
 

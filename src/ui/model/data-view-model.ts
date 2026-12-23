@@ -4,6 +4,7 @@
 
 import { chartPalette, systemTokensOfCss, type ChartPalette, type PaletteHostTokens } from '../../shared/data/scene/palette.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
+import type { DatasetStatus } from '../../shared/api.ts';
 import type { TextNode } from '../../shared/data/types.ts';
 import type { PlannedPart, ViewPlan } from '../../shared/data/view-plan.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
@@ -90,14 +91,12 @@ export const viewStatus = (plan: ViewPlan): string => {
 /** A part's own As of, only when its data is from another time than the page's (the header says the page's). */
 export const partAsOf = (part: Pick<PlannedPart, 'asOf'>, header: ViewPlan['header']): string | null => (part.asOf !== null && part.asOf !== header.asOf ? part.asOf : null);
 
-/** The filter chips under the header: what each filter is set to, so a screenshot says what it shows. */
-export const headerChips = (header: ViewPlan['header']): { id: string; text: string }[] => header.filters.map((f) => ({ id: f.id, text: `${f.label}: ${f.value}` }));
-
-export type PartAction = 'retry' | 'ask' | 'reset-filters' | 'show-rows';
+export type PartAction = 'retry' | 'ask' | 'review' | 'reset-filters' | 'show-rows';
 
 export const PART_ACTION_LABEL: Record<PartAction, string> = {
   retry: 'Try again',
   ask: 'Ask the agent',
+  review: 'Review',
   'reset-filters': 'Reset filters',
   'show-rows': 'Show rows',
 };
@@ -118,19 +117,32 @@ export const partStateAction = (part: Pick<PlannedPart, 'state'>): PartAction | 
   }
 };
 
-export type PartMenuId = 'trace' | 'show-rows' | 'copy-link';
+/** Sources the user can move on from the Sources sheet: never loaded, or waiting for an approval. */
+const WAITS_FOR_THE_USER: ReadonlySet<DatasetStatus> = new Set(['never-loaded', 'not-approved', 'query-changed']);
+
+/** Whether the Sources button carries its dot for a source in this status. */
+export const sourceNeedsAttention = (status: DatasetStatus): boolean => WAITS_FOR_THE_USER.has(status) || status === 'failed' || status === 'unreadable' || status === 'held';
+
+/** A part whose source waits for the user offers the Sources sheet first, so a look costs no chat turn. */
+export const partActionFor = (part: Pick<PlannedPart, 'state'>, datasetStatus: DatasetStatus | null): PartAction | null =>
+  part.state === 'empty' && datasetStatus !== null && WAITS_FOR_THE_USER.has(datasetStatus) ? 'review' : partStateAction(part);
+
+export type PartMenuId = 'trace' | 'formula' | 'show-rows' | 'copy-link';
 
 const HAS_ROWS = new Set<PlannedPart['kind']>(['number', 'line', 'area', 'bar', 'scatter', 'combo', 'donut', 'table']);
 
 /**
- * The part's ⋯ menu (AD-D14). Trace: a drawn headline number. Show rows: any part drawn from rows, also when it was too
- * much to draw. Copy part link (AD-D18): any part that has a picture to embed, whatever its state, unless it is gone.
+ * The part's ⋯ menu (AD-D14). Trace: a drawn headline number. Formula: a part that draws from a named formula.
+ * Show rows: any part drawn from rows, also when it was too much to draw. Copy part link (AD-D18): any part that has a
+ * picture to embed, whatever its state, unless it is gone.
  * Nothing while loading, on text and on a part this build can't draw (the menu button is then left out).
  */
-export const partMenuEntries = (part: Pick<PlannedPart, 'kind' | 'state'>, facts: { hasValueMark: boolean }): { id: PartMenuId; label: string }[] => {
+export const partMenuEntries = (part: Pick<PlannedPart, 'kind' | 'state'>, facts: { hasValueMark: boolean; hasFormula?: boolean }): { id: PartMenuId; label: string }[] => {
   if (!HAS_ROWS.has(part.kind) || part.state === 'loading') return [];
   const out: { id: PartMenuId; label: string }[] = [];
   if (part.state === 'ok' && part.kind === 'number' && facts.hasValueMark) out.push({ id: 'trace', label: 'Where this number comes from' });
+  // The formula in words and as written (the trace card shows it too, for the number it is about).
+  if (part.state === 'ok' && facts.hasFormula === true) out.push({ id: 'formula', label: 'Formula' });
   if (part.state === 'ok' || part.state === 'too-many') out.push({ id: 'show-rows', label: 'Show rows' });
   if (part.state !== 'gone') out.push({ id: 'copy-link', label: 'Copy part link' });
   return out;

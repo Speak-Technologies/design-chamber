@@ -4,7 +4,8 @@
 // says "3 of 6"; the step on show is the one that holds focus of the eye (the others sit back a little, calmly, over
 // 240 ms). Under reduced motion the steps simply stack, with no snapping, easing or smooth scrolling.
 //
-// A step's own filters are not used (they wait for the filters of Phase 5): every step draws the page's numbers.
+// A step with filters of its own shows them as chips and asks the service for its numbers with them on top of the
+// page's. Its bars don't filter on a press (the step holds them as the agent set them); a number still traces.
 //
 // The numbers inside a step's words (`{{revenue:money}}`) are worked out by the service, which knows their units: the
 // view asks `stepScript` for the step's read-aloud line and shows its words without the title. A step with no numbers in
@@ -43,7 +44,13 @@ export type SlideInput = {
   locale: string;
   timeZone: string;
   text: StepText;
+  /** The filters this slide is drawn under, said under its title. */
+  chips?: readonly SlideChip[];
+  /** The step has filters of its own. */
+  filtered?: boolean;
 };
+
+export type SlideChip = { label: string; text: string; name: string; tone?: 'normal' | 'warning'; note?: string | null; pending?: boolean };
 
 export type StepSlide = {
   el: HTMLElement;
@@ -64,13 +71,22 @@ export type StepSlide = {
 export const createStepSlide = (cardDeps: PartCardDeps, label: { index: number; total: number; kind?: 'step' | 'row' }): StepSlide => {
   const title = h('h2', { class: 'dc-story-title', hidden: true });
   const words = h('div', { class: 'dc-story-words' });
+  const chips = h('ul', { class: 'dc-data-chips dc-story-chips', 'aria-label': 'Filters on this step', hidden: true });
   const grid = h('div', { class: 'dc-data-grid dc-story-grid' });
-  const inner = h('div', { class: 'dc-story-inner' }, h('header', { class: 'dc-story-head' }, title, words), grid);
+  const inner = h('div', { class: 'dc-story-inner' }, h('header', { class: 'dc-story-head' }, title, chips, words), grid);
   const el = h('section', { class: 'dc-story-step', 'data-step': String(label.index), role: 'group' }, inner);
   const cards = new Map<string, PartCard>();
   let plan: ViewPlan | null = null;
   let wordsKey = '';
+  let chipsKey = '';
   let near = false;
+  let filtered = false;
+  // The page's "why n/a" and click hint are about its own numbers, not a filtered step's.
+  const deps: PartCardDeps = {
+    ...cardDeps,
+    markHint: (mark) => (filtered ? null : (cardDeps.markHint?.(mark) ?? null)),
+    whyMissing: (part) => (filtered ? null : (cardDeps.whyMissing?.(part) ?? null)),
+  };
 
   const paintWords = (text: StepText, raw: string, stepTitle: string | null): void => {
     const worked = text.state === 'ready' ? stepWords(text.spoken, stepTitle) : '';
@@ -87,7 +103,18 @@ export const createStepSlide = (cardDeps: PartCardDeps, label: { index: number; 
     words.replaceChildren(...lines.filter((line) => line.trim() !== '').map((line) => h('p', { class: 'dc-story-text' }, line)));
   };
 
+  const paintChips = (list: readonly SlideChip[]): void => {
+    const key = JSON.stringify(list);
+    if (key === chipsKey) return;
+    chipsKey = key;
+    chips.hidden = list.length === 0;
+    chips.replaceChildren(...list.map((chip) => h('li', { class: 'dc-data-filter', 'data-tone': chip.tone ?? 'normal', 'data-pending': chip.pending === true ? 'true' : null, title: chip.note == null ? chip.name : `${chip.name}. ${chip.note}` }, `${chip.label}: ${chip.text}`)));
+  };
+
   const update = (input: SlideInput): void => {
+    filtered = input.filtered === true;
+    el.toggleAttribute('data-filtered', filtered);
+    paintChips(input.chips ?? []);
     const width = Math.min(Math.max(1, input.width), input.maxWidth ?? STORY_WIDTH_MAX);
     plan =
       input.row === undefined
@@ -107,7 +134,7 @@ export const createStepSlide = (cardDeps: PartCardDeps, label: { index: number; 
       seen.add(part.id);
       let card = cards.get(part.id);
       if (card === undefined) {
-        card = createPartCard(part, cardDeps);
+        card = createPartCard(part, deps);
         cards.set(part.id, card);
         grid.append(card.el);
         card.setNear(near);
@@ -148,6 +175,13 @@ export const createStepSlide = (cardDeps: PartCardDeps, label: { index: number; 
   };
 };
 
+/** What a filtered step's parts show when its numbers couldn't be asked for. */
+export const failedResults = (definition: unknown, step: number): PartResult[] => {
+  const story = typeof definition === 'object' && definition !== null ? (definition as { story?: unknown }).story : null;
+  const one = Array.isArray(story) ? (story[step] as { parts?: unknown } | undefined) : undefined;
+  return (Array.isArray(one?.parts) ? one.parts : []).filter((id): id is string => typeof id === 'string').map((part) => ({ part, state: 'error', message: 'Couldn’t work out these numbers.', asOf: null, stale: false, data: null }));
+};
+
 // ---------------------------------------------------------------- the Story view
 
 export type StoryInput = { slug: string; title: string; definition: unknown; results: readonly PartResult[] | null };
@@ -156,6 +190,10 @@ export type StoryViewDeps = {
   cardDeps: PartCardDeps;
   /** The service's read-aloud script for one step (cached by the page), whose first line holds the step's words. */
   stepScript: (stepId: string) => Promise<readonly ScriptItem[]>;
+  /** A filtered step's numbers, worked out with its filters on top of the page's. */
+  stepResults: (stepId: string) => Promise<readonly PartResult[]>;
+  /** The step's own filters and the chips that say them. */
+  stepFilters: (step: StoryStepRef) => { filtered: boolean; chips: readonly SlideChip[] };
   /** The step on show changed (the counter, the screen reader's line, and what the page keeps). */
   onStep: (index: number, total: number, title: string | null) => void;
   /** Ask the agent to write a story: the empty state's one action. */
@@ -210,8 +248,12 @@ export const createStoryView = (deps: StoryViewDeps): StoryView => {
   let idle: (() => void) | null = null;
   /** Each step's words, by index. */
   const texts = new Map<number, StepText>();
+  /** A filtered step's numbers, by index: the ones on show stay until the new ones arrive. */
+  const numbers = new Map<number, readonly PartResult[]>();
+  /** The steps already answered since the page's numbers last changed. */
+  const answered = new Set<number>();
   let textRun = 0;
-  /** The step whose words are being asked for now. */
+  /** The step being asked about now. */
   let pendingText: number | null = null;
   let lastResults: readonly PartResult[] | null | undefined;
 
@@ -261,33 +303,49 @@ export const createStoryView = (deps: StoryViewDeps): StoryView => {
     pumpTexts();
   };
 
-  // ------------------------------------------------------------ the words of steps that hold numbers
-  /** The steps whose words need the service, the one on show first and then those nearest it. */
+  // ------------------------------------------------------------ the steps that need the service
+  /** A step needs it for the numbers in its words, or for its own filters. The one on show first, then those nearest it. */
   const pumpTexts = (): void => {
     const mine = textRun;
-    const order = refs.filter((ref) => ref.hasValues && ref.id !== null && !texts.has(ref.index)).sort((a, b) => Math.abs(a.index - index) - Math.abs(b.index - index));
+    const order = refs.filter((ref) => ref.id !== null && !answered.has(ref.index) && (ref.hasValues || deps.stepFilters(ref).filtered)).sort((a, b) => Math.abs(a.index - index) - Math.abs(b.index - index));
     const ref = order[0];
     if (ref === undefined || ref.id === null || disposed) return;
     // One question at a time; the answer starts the next. A step already asked stays `loading` until it answers.
     if (pendingText !== null) return;
     pendingText = ref.index;
-    deps
-      .stepScript(ref.id)
-      .then((script) => {
-        if (mine !== textRun || disposed) return;
-        const first = script.find((line) => line.part === null);
-        texts.set(ref.index, first === undefined ? { state: 'failed' } : { state: 'ready', spoken: first.text });
-      })
-      .catch(() => {
-        if (mine !== textRun || disposed) return;
-        texts.set(ref.index, { state: 'failed' });
-      })
-      .finally(() => {
-        if (mine !== textRun) return;
-        pendingText = null;
-        redraw();
-        pumpTexts();
-      });
+    const id = ref.id;
+    const filtered = deps.stepFilters(ref).filtered;
+    const words = ref.hasValues
+      ? deps
+          .stepScript(id)
+          .then((script) => {
+            if (mine !== textRun || disposed) return;
+            const first = script.find((line) => line.part === null);
+            texts.set(ref.index, first === undefined ? { state: 'failed' } : { state: 'ready', spoken: first.text });
+          })
+          .catch(() => {
+            if (mine !== textRun || disposed) return;
+            texts.set(ref.index, { state: 'failed' });
+          })
+      : Promise.resolve();
+    const values = filtered
+      ? deps
+          .stepResults(id)
+          .then((results) => {
+            if (mine === textRun && !disposed) numbers.set(ref.index, results);
+          })
+          .catch(() => {
+            // Each part says it couldn't be worked out, never the page's numbers in the step's place.
+            if (mine === textRun && !disposed) numbers.set(ref.index, failedResults(input?.definition, ref.index));
+          })
+      : Promise.resolve();
+    void Promise.all([words, values]).then(() => {
+      if (mine !== textRun) return;
+      answered.add(ref.index);
+      pendingText = null;
+      redraw();
+      pumpTexts();
+    });
   };
 
   // ------------------------------------------------------------ drawing
@@ -309,7 +367,9 @@ export const createStoryView = (deps: StoryViewDeps): StoryView => {
         scroller.append(slide.el);
       }
       const ref = refs[i];
-      slide.update({ slug: input.slug, title: input.title, definition: input.definition, results: input.results, width, step: i + 1, locale: deps.cardDeps.locale, timeZone: deps.cardDeps.timeZone, text: ref === undefined ? { state: 'plain' } : textOf(ref) });
+      const own = ref === undefined ? { filtered: false, chips: [] } : deps.stepFilters(ref);
+      const results = own.filtered ? (numbers.get(i) ?? null) : input.results;
+      slide.update({ slug: input.slug, title: input.title, definition: input.definition, results, width, step: i + 1, locale: deps.cardDeps.locale, timeZone: deps.cardDeps.timeZone, text: ref === undefined ? { state: 'plain' } : textOf(ref), chips: own.chips, filtered: own.filtered });
     }
     index = clampStep(index, count);
     settle();
@@ -320,9 +380,10 @@ export const createStoryView = (deps: StoryViewDeps): StoryView => {
     const changed = input === null || input.definition !== next.definition || next.results !== lastResults;
     input = next;
     refs = storyStepsOf(next.definition);
-    // New numbers or a new story: the steps' words are asked again. A new width alone asks nothing.
+    // New numbers or a new story: the steps are asked about again. A new width alone asks nothing.
     if (changed) {
       texts.clear();
+      answered.clear();
       textRun += 1;
       pendingText = null;
     }
@@ -408,6 +469,7 @@ export const createStoryView = (deps: StoryViewDeps): StoryView => {
     focus: () => scroller.focus({ preventScroll: true }),
     refresh: () => {
       texts.clear();
+      answered.clear();
       textRun += 1;
       pendingText = null;
       redraw();

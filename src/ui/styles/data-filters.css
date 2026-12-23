@@ -1,0 +1,520 @@
+/* The filters of a data page (WP-D2: src/ui/data/filters-bar.ts, filters-sheet.ts, formula-card.ts): the chips under the
+   header, the editor a chip opens (a popover on the page, a bottom sheet with 44 px rows on the rail and the phone), a
+   part's formula card and the quiet dim while the numbers load again. Host tokens only (--oc-*), the spacing scale
+   (--dc-s1 to --dc-s6) and the app's touch size (--dc-touch). Colour is never the only sign: a chip that narrows the
+   page also says so in its words and its tint; one that is wrong says so in a sentence. */
+
+/* ---------------------------------------------------------------- the bar */
+
+.dc-data-filters-slot {
+  flex: none;
+  border-bottom: 1px solid var(--dc-hair);
+}
+.dc-data-filters-slot[hidden],
+.dc-data-filters[hidden] {
+  display: none;
+}
+.dc-data-fchips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s3);
+  list-style: none;
+}
+.dc-data-fchip {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 28px;
+  border: 1px solid var(--dc-hair);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--oc-fg);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.dc-data-fchip[hidden] {
+  display: none;
+}
+.dc-data-fchip[data-active='true'] {
+  border-color: color-mix(in srgb, var(--oc-primary) 45%, var(--dc-hair));
+  background: color-mix(in srgb, var(--oc-primary) 9%, transparent);
+}
+/* A bar the user clicked is for this visit only: a dashed edge says so. */
+.dc-data-fchip[data-kind='click'] {
+  border-style: dashed;
+}
+.dc-data-fchip[data-tone='warning'] {
+  border-color: color-mix(in srgb, var(--oc-warning) 55%, var(--dc-hair));
+  background: color-mix(in srgb, var(--oc-warning) 12%, transparent);
+}
+.dc-data-fchip[data-tone='warning'] .dc-data-fchip-value {
+  max-width: none;
+  color: var(--dc-warning-text);
+}
+.dc-data-fchip[data-kind='reset'] {
+  border-color: transparent;
+}
+.dc-data-fchip[data-new='true'] {
+  animation: dc-data-fchip-in 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes dc-data-fchip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dc-data-fchip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s1);
+  min-width: 0;
+  padding: 3px var(--dc-s3);
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+button.dc-data-fchip-main {
+  cursor: pointer;
+}
+button.dc-data-fchip-main:hover {
+  background: color-mix(in srgb, var(--oc-fg) 6%, transparent);
+}
+.dc-data-fchip:has(.dc-data-fchip-clear) .dc-data-fchip-main {
+  padding-inline-end: var(--dc-s1);
+}
+.dc-data-fchip-label {
+  flex: none;
+  color: var(--oc-muted);
+}
+.dc-data-fchip-label::after {
+  content: ':';
+}
+.dc-data-fchip-value {
+  min-width: 0;
+  max-width: 24ch;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-fchip[data-kind='reset'] .dc-data-fchip-main,
+.dc-data-fchip[data-kind='button'] .dc-data-fchip-main {
+  font-weight: 600;
+}
+.dc-data-fchip[data-kind='reset'] .dc-data-fchip-main {
+  color: var(--oc-primary);
+}
+.dc-data-fchip-clear {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  margin: 1px 2px 1px 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--oc-muted);
+  cursor: pointer;
+}
+.dc-data-fchip-clear:hover {
+  background: color-mix(in srgb, var(--oc-fg) 10%, transparent);
+  color: var(--oc-fg);
+}
+.dc-data-fchip-main:focus-visible,
+.dc-data-fchip-clear:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-fchip-main[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--oc-fg) 8%, transparent);
+}
+
+/* A finger gets 44 px on every chip and its clear. */
+.dc-data-view[data-coarse='true'] .dc-data-fchip {
+  min-height: var(--dc-touch);
+}
+.dc-data-view[data-coarse='true'] .dc-data-fchip-main {
+  padding-inline: var(--dc-s4);
+}
+.dc-data-view[data-coarse='true'] .dc-data-fchip:has(.dc-data-fchip-clear) .dc-data-fchip-main {
+  padding-inline-end: var(--dc-s2);
+}
+.dc-data-view[data-coarse='true'] .dc-data-fchip-clear {
+  width: var(--dc-touch);
+  margin: 0;
+}
+.dc-data-view[data-coarse='true'] .dc-data-fchips {
+  gap: var(--dc-s2);
+}
+
+/* ---------------------------------------------------------------- what a chip opens */
+
+.dc-data-ed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  min-width: 0;
+}
+.dc-data-ed-find,
+.dc-data-ed-search {
+  width: 100%;
+  box-sizing: border-box;
+}
+.dc-data-ed-list {
+  display: flex;
+  flex-direction: column;
+  max-height: min(40vh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.dc-data-ed-row {
+  display: flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  padding: var(--dc-s1) var(--dc-s2);
+  border: 0;
+  border-radius: var(--dc-r);
+  background: transparent;
+  color: var(--oc-fg);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: start;
+  cursor: pointer;
+}
+.dc-data-ed-row[hidden] {
+  display: none;
+}
+.dc-data-ed-row:hover {
+  background: color-mix(in srgb, var(--oc-fg) 6%, transparent);
+}
+.dc-data-ed-row:focus-visible,
+.dc-data-ed-row:has(:focus-visible) {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-ed-row[data-selected='true'] {
+  background: color-mix(in srgb, var(--oc-primary) 10%, transparent);
+  font-weight: 600;
+}
+.dc-data-ed-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* One value: a ring that is filled or not, so the choice is never colour alone. */
+.dc-data-ed-tick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 1px solid var(--oc-muted);
+}
+.dc-data-ed-row[data-selected='true'] .dc-data-ed-tick {
+  border-color: var(--oc-primary);
+  background: radial-gradient(circle, var(--oc-primary) 0 3px, transparent 4px);
+}
+.dc-data-ed-box {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--oc-primary);
+}
+/* The row has the ring. */
+.dc-data-ed-box:focus-visible {
+  outline: none;
+}
+.dc-data-ed-count,
+.dc-data-ed-more {
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-ed-foot:empty {
+  display: none;
+}
+.dc-data-ed-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dc-s1) var(--dc-s2);
+}
+.dc-data-ed-preset {
+  min-height: 28px;
+  padding: 2px var(--dc-s3);
+  border: 1px solid var(--dc-hair);
+  border-radius: 9999px;
+  background: transparent;
+  color: var(--oc-fg);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.dc-data-ed-preset:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--oc-fg) 6%, transparent);
+}
+.dc-data-ed-preset[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--oc-primary) 45%, var(--dc-hair));
+  background: color-mix(in srgb, var(--oc-primary) 12%, transparent);
+  font-weight: 600;
+}
+.dc-data-ed-preset:disabled {
+  color: var(--oc-muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.dc-data-ed-preset:focus-visible {
+  outline: none;
+  box-shadow: var(--dc-ring);
+}
+.dc-data-ed-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--dc-s2);
+}
+.dc-data-ed-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-ed-date {
+  min-width: 0;
+  box-sizing: border-box;
+}
+.dc-data-ed-error {
+  margin: 0;
+}
+.dc-data-ed-note {
+  margin: 0 0 var(--dc-s2);
+  padding: var(--dc-s2) var(--dc-s3);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-warning) 12%, transparent);
+  color: var(--dc-warning-text);
+  font-size: 0.75rem;
+}
+.dc-data-ed-note[hidden] {
+  display: none;
+}
+.dc-data-ed-note[data-tone='info'] {
+  background: color-mix(in srgb, var(--oc-info) 12%, transparent);
+  color: var(--oc-info-text);
+}
+.dc-data-fpop {
+  min-width: min(280px, calc(100vw - 16px));
+}
+.dc-data-fpop .dc-pop-foot,
+.dc-data-fsheet .dc-sheet-foot {
+  justify-content: space-between;
+}
+/* Four fields and the two buttons fit without scrolling; a list that opens scrolls in the sheet. */
+.dc-data-fsheet {
+  --dc-sheet-max: 80%;
+}
+/* The one main action is wide and in reach of a thumb. */
+.dc-data-fsheet .dc-sheet-foot > [data-emphasis='primary'] {
+  flex: 1 1 auto;
+}
+.dc-data-view[data-layout='phone'] .dc-data-ffield {
+  font-size: 1rem;
+}
+.dc-data-fsec-title {
+  margin: 0 0 var(--dc-s1);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+/* A filter in the sheet of them all: a field that says its value and folds its editor open under it. */
+.dc-data-fsheet .dc-data-ffield {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dc-s2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--dc-touch);
+  text-align: start;
+  cursor: pointer;
+}
+.dc-data-ffield-value {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--oc-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dc-data-ffield[data-active='true'] .dc-data-ffield-value {
+  color: var(--oc-fg);
+  font-weight: 600;
+}
+.dc-data-ffield svg,
+button.dc-data-fchip-main > svg:last-child:not(:first-child) {
+  flex: none;
+  color: var(--oc-muted);
+  transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+.dc-data-ffield[aria-expanded='true'] svg,
+.dc-data-fchip-main[aria-expanded='true'] > svg:last-child:not(:first-child) {
+  transform: rotate(180deg);
+}
+.dc-data-ffold .dc-data-ed {
+  padding-top: var(--dc-s2);
+}
+
+/* 44 px rows on the rail's sheet and the phone, and wherever the pointer is a finger. */
+.dc-data-fsheet .dc-data-ed-row,
+.dc-data-view[data-coarse='true'] .dc-data-ed-row {
+  min-height: var(--dc-touch);
+}
+.dc-data-fsheet .dc-data-ed-preset,
+.dc-data-fsheet .dc-data-ed-date,
+.dc-data-fsheet .dc-data-ed-search,
+.dc-data-fsheet .dc-data-ed-find {
+  min-height: var(--dc-touch);
+}
+.dc-data-fsheet .dc-data-ed-box {
+  width: 20px;
+  height: 20px;
+}
+
+/* A phone's chips are the values alone, so the ones in use fit beside the Filters button; their names have the rest. */
+.dc-data-view[data-layout='phone'] .dc-data-fchip[data-kind='filter'][data-tone='normal'] .dc-data-fchip-label {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- what a press does, and why a number says n/a */
+
+.dc-data-tip-hint {
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-tip-hint[hidden] {
+  display: none;
+}
+.dc-data-na-why {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ---------------------------------------------------------------- formulas */
+
+.dc-data-formula-part {
+  margin: 0 0 var(--dc-s2);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+}
+.dc-data-formula {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-data-formula + .dc-data-formula {
+  margin-top: var(--dc-s3);
+  padding-top: var(--dc-s3);
+  border-top: 1px solid var(--dc-hair);
+}
+.dc-data-formula-name {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.dc-data-formula-words {
+  margin: 0;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.dc-data-formula-code {
+  align-self: flex-start;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.dc-data-formula-reason {
+  margin: 0;
+  color: var(--dc-warning-text);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.dc-data-formula[data-failed='true'] .dc-data-formula-name::before {
+  content: '! ';
+  color: var(--dc-warning-text);
+}
+.dc-data-trace-note {
+  margin-top: var(--dc-s2);
+}
+
+/* ---------------------------------------------------------------- while the numbers load again */
+
+/* The old drawing stays: it only dims, after a short wait so a quick answer shows no flash at all. Nothing moves. */
+.dc-data-view[data-refreshing='true'] .dc-data-grid {
+  opacity: 0.6;
+  transition: opacity 160ms ease 240ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dc-data-fchip,
+  .dc-data-ffield svg,
+  .dc-data-fchip-main > svg,
+  .dc-data-view[data-refreshing='true'] .dc-data-grid {
+    transition: none;
+  }
+  .dc-data-fchip[data-new='true'] {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .dc-data-fchip {
+    border-color: ButtonBorder;
+  }
+  .dc-data-fchip[data-active='true'] {
+    border-color: Highlight;
+    border-width: 2px;
+  }
+  .dc-data-fchip[data-tone='warning'] {
+    border-style: dotted;
+  }
+  .dc-data-ed-row[data-selected='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .dc-data-ed-row[data-selected='true'] .dc-data-ed-tick {
+    background: Highlight;
+  }
+  .dc-data-fchip-main:focus-visible,
+  .dc-data-fchip-clear:focus-visible,
+  .dc-data-ed-row:focus-visible,
+  .dc-data-ed-row:has(:focus-visible),
+  .dc-data-ed-preset:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+}

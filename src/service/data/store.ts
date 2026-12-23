@@ -10,11 +10,14 @@
 import { createHash } from 'node:crypto';
 
 import { DATA_CACHE_BYTES_MAX } from '../../shared/limits.ts';
+import { sourceFormat } from '../../shared/data/read/bytes.ts';
 import { readSourceFile } from '../../shared/data/read/source.ts';
 import type { ByteSource, ColumnHint } from '../../shared/data/read/types.ts';
 import { tableFromRead } from '../../shared/data/query/build.ts';
 import type { DataTable } from '../../shared/data/query/table.ts';
 import type { Dataset, ReadOptions } from '../../shared/data/types.ts';
+import { readXlsx, typeXlsxTable } from './xlsx/sheet.ts';
+import { bytesSource } from './xlsx/zip-read.ts';
 
 export type DatasetSource =
   /** A file in `sources/` (or a rows file): `key` changes whenever its bytes may have (path, size and time). */
@@ -33,7 +36,8 @@ export type DatasetSource =
   /** Rows the caller turns into a table itself (saved rows, accepted rows): `key` is their content hash. */
   | { kind: 'table'; key: string; dataset: Dataset; load: () => Promise<StoreLoad> };
 
-export type StoreLoad = { ok: true; table: DataTable } | { ok: false; message: string };
+/** `outside`: accepted rows whose bytes are not the ones this service wrote. */
+export type StoreLoad = { ok: true; table: DataTable } | { ok: false; message: string; outside?: true };
 
 export type DataStore = {
   load: (source: DatasetSource) => Promise<StoreLoad>;
@@ -78,17 +82,48 @@ const hashing = (source: ByteSource, hash: ReturnType<typeof createHash>): Async
   },
 });
 
+const sheetOf = (source: DatasetSource & { kind: 'file' }): string | undefined => {
+  const fileSource = source.dataset.source;
+  return fileSource.kind === 'file' ? fileSource.sheet : undefined;
+};
+
 /**
- * How a file is read: its read options, JSON path, the computer's date order and the column types asked for. Two
- * reads of the same bytes that differ in any of these give different tables, so it is part of the cache key and of
- * the table's hash (AD-D4 step 7).
+ * How a file is read: its read options, JSON path, the computer's date order, its sheet and the column types asked
+ * for. Two reads of the same bytes that differ in any of these give different tables, so it is part of the cache key
+ * and of the table's hash (AD-D4 step 7).
  */
 const howRead = (source: DatasetSource & { kind: 'file' }): string =>
   createHash('sha256')
-    .update(JSON.stringify([source.read ?? null, source.jsonPath ?? null, source.localeDateOrder ?? null, source.name, source.dataset.columns.map((column) => [column.name, column.type, column.currency ?? null])]))
+    .update(JSON.stringify([source.read ?? null, source.jsonPath ?? null, source.localeDateOrder ?? null, source.name, source.dataset.columns.map((column) => [column.name, column.type, column.currency ?? null]), sheetOf(source) ?? null]))
     .digest('hex');
 
+const readWorkbookFile = async (source: DatasetSource & { kind: 'file' }, yieldNow: () => Promise<void>): Promise<StoreLoad> => {
+  const hash = createHash('sha256');
+  const chunks: Buffer[] = [];
+  for await (const chunk of source.open()) {
+    hash.update(chunk);
+    chunks.push(Buffer.from(chunk));
+  }
+  const sheet = sheetOf(source);
+  const parsed = await readXlsx(bytesSource(Buffer.concat(chunks)), {
+    name: source.name,
+    ...(sheet === undefined ? {} : { sheet }),
+    ...(source.read === undefined ? {} : { read: source.read }),
+    ...(source.localeDateOrder === undefined ? {} : { localeDateOrder: source.localeDateOrder }),
+    yieldTurn: yieldNow,
+  });
+  if (!parsed.ok) return { ok: false, message: parsed.refusal.message };
+  if (parsed.parsed.refusal !== null) return { ok: false, message: parsed.parsed.refusal.message };
+  const columns: ColumnHint[] = source.dataset.columns.map((column) => ({ name: column.name, type: column.type, ...(column.currency === undefined ? {} : { currency: column.currency }) }));
+  const typed = await typeXlsxTable(parsed.parsed, columns, yieldNow);
+  if (!typed.ok) return { ok: false, message: typed.refusal.message };
+  hash.update(howRead(source));
+  return { ok: true, table: tableFromRead(source.dataset, typed.table, `sha256:${hash.digest('hex')}`) };
+};
+
 const readFile = async (source: DatasetSource & { kind: 'file' }, yieldNow: () => Promise<void>): Promise<StoreLoad> => {
+  const format = sourceFormat(source.name);
+  if (format.ok && format.format === 'xlsx') return readWorkbookFile(source, yieldNow);
   const hash = createHash('sha256');
   const columns: ColumnHint[] = source.dataset.columns.map((column) => ({ name: column.name, type: column.type, ...(column.currency === undefined ? {} : { currency: column.currency }) }));
   const result = await readSourceFile(hashing(source.open(), hash), {

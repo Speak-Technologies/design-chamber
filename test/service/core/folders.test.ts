@@ -40,6 +40,7 @@ import {
 import { ApiError } from '../../../src/service/http.ts';
 import { registerFoldersRoutes } from '../../../src/service/routes/folders.ts';
 import { registerMembershipsRoutes } from '../../../src/service/routes/memberships.ts';
+import { linkTo } from '../../helpers/tmp-root.ts';
 import { createCore, serveCore, type Core } from './harness.ts';
 
 const T0 = '2026-11-01T10:00:00.000Z';
@@ -285,6 +286,15 @@ describe('folders: service', () => {
     assert.equal((await folders.list()).damaged, true);
   });
 
+  test('a designs folder reached through a link keeps its folders', async (t) => {
+    const { core, folders } = await rig(t);
+    await folders.create('Launch');
+    await core.ctx.settings.update({ root: await linkTo(t, core.root) });
+    await folders.create('Later');
+    const list = await folders.list();
+    assert.deepEqual([list.damaged === true, list.folders.map((one) => one.name).sort()], [false, ['Later', 'Launch'].sort()]);
+  });
+
   test('a root change reads the new root fresh and never moves the old file', async (t) => {
     const { core, folders } = await rig(t);
     await folders.create('In A');
@@ -303,7 +313,7 @@ describe('folders: service', () => {
     assert.deepEqual((await folders.list()).folders.map((entry) => entry.name), ['In A']);
   });
 
-  test('a missing root lists no folders and a write refuses without creating it', async (t) => {
+  test('a missing root lists no folders and is never made by a change; New folder makes it', async (t) => {
     const { core, folders } = await rig(t);
     const gone = core.tmp.at('not-there');
     await core.ctx.settings.update({ root: gone }).catch(() => undefined);
@@ -313,8 +323,10 @@ describe('folders: service', () => {
     }
     await rm(gone, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     assert.deepEqual(await folders.list(), { folders: [], projects: [] });
-    await assert.rejects(folders.create('X'), { code: 'bad-path' });
+    await assert.rejects(folders.rename('f_aaaaaaaaaa', 'X'));
     await assert.rejects(readdir(gone), { code: 'ENOENT' });
+    await folders.create('X');
+    assert.deepEqual((await folders.list()).folders.map((folder) => folder.name), ['X']);
   });
 });
 

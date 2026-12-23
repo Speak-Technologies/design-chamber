@@ -291,13 +291,14 @@ type DataLive = {
   schema: 'design-chamber/data-live@1';
   settings: { cacheAge: CacheAge | null; cacheAgeBySource: Record<Id, CacheAge>; refreshOnOpen: boolean };
   approvals: Record<Id, { decision: 'approved' | 'declined'; hash: string; canonical: string; at: IsoDate;
-                         loopback: { host: string; port: number } | null }>;
+                         loopback: { host: string; port: number } | null;
+                         project?: string | null }>;   // an approved query's project; absent: from before it was kept, asks again
   rows: Record<Id, { sha256: string; acceptedAt: IsoDate; by: 'web' | 'agent'; hash: string | null;
                      run: string | null; startedBy: string | null; verified: string | null; count: number }>;
   held: Record<Id, { hash: string; canonical: string; reason: 'changed-query' | 'declined' | 'params'; at: IsoDate; count: number }>;
   history: { at: IsoDate; what: 'approved' | 'declined' | 'removed-approval' | 'refreshed' | 'failed' | 'held' | 'discarded';
              dataset: Id; by: 'click' | 'open' | 'approve' | 'agent' | 'scheduled-task'; result?: string }[];   // ≤ 50, newest first, no values
-  refreshChat: { sessionId: string; startedAt: IsoDate } | null;
+  refreshChat: { sessionId: string; startedAt: IsoDate; project?: string } | null;   // used only while `project` is the page's
   noticeShown: boolean;                 // the one-time "rows are saved in this folder" notice
   mac: string;                          // AD-D8
 };
@@ -555,7 +556,10 @@ route).
    again when it finishes." with Open chat; `idle` → `sessions.send`. Absent, or the send says the session is gone →
    `sessions.start({ prompt, directory: projectDirectory, title: 'Refresh: <title>', agent })` and record the id
    (MAC'd write). No project directory: "This data page isn't linked to a project, so the agent can't refresh it.
-   Continue in chat first." A 429 from the host: "Too many refreshes this hour. Try again later."
+   Link it to a project, then try again." and the card offers Link to a project… (the user's own projects;
+   `PATCH /designs/:slug` takes `projectDirectory` for a data page). `artifact-state.json` isn't signed, so before anything is
+   asked or sent the page's project must equal the approval's `project` (route 12 and 14 take the `project` the sheet showed,
+   409 when it changed); only that PATCH may sign a project into an approval that has `null`. A 429 from the host: "Too many refreshes this hour. Try again later."
 5. States (memory, `RefreshRun`): `asking` until `turn-started` for that session (or the send returns), then
    `running`; while running the service polls `sessions.status` every `DATA_AGENT_STATUS_POLL_MS` 3 s, and `waiting`
    gives `waiting-user` ("The agent is waiting for you in chat." with Open chat; the guest refines it to "waiting for
@@ -1064,7 +1068,7 @@ type DataPreviewResponse = { refused: string | null; encoding: string; delimiter
   columns: { name: string; type: ColumnType; bad: number }[]; rows: string[][] /* ≤ 20, as text */; duplicateNames: string[] };
 type AddDataSourceBody = { uploadId: string; name: string; read: ReadOptions; sheet?: string; columns: { name: string; type: ColumnType }[]; baseSha: string };
 type ApprovalView = { dataset: Id; title: string; kind: 'web' | 'agent'; tool: string | null; language: string | null;
-  text: string /* canonical, full */; hash: string; params: Param[]; expectedColumns: string[];
+  text: string /* canonical, full */; format: 'csv' | 'tsv' | 'json' | null; jsonPath: string | null /* a web address's */; hash: string; params: Param[]; expectedColumns: string[];
   state: 'pending' | 'approved' | 'declined' | 'changed'; looksLikeWrite: boolean; isToolOrScript: boolean;
   loopback: { host: string; port: number } | null; refused: string | null /* key-like, private, own port */;
   held: { text: string; hash: string; count: number; at: IsoDate } | null };
@@ -1242,7 +1246,7 @@ selection `--oc-selection`; sheets and drawer from the SDK kit. Chart colours ar
 | approvals | hash differs | 409 "The query changed while you were reviewing it. Review it again." | reopen sheet |
 | approvals | key file unwritable | 500 "Design Chamber couldn't save your approval: <reason>." nothing approved | fix folder permissions |
 | refresh web | offline, DNS, refused, TLS, timeout, too large, HTML, blocked hop, private, own port | run `failed` with AD-D9 / Phase 3 sentences; old rows stay | Try again |
-| refresh agent | no project | skipped with the sentence | Continue in chat |
+| refresh agent | no project | failed with the sentence | Link to a project… on the card |
 | refresh agent | busy chat | skipped "The refresh chat is busy…" | Open chat |
 | refresh agent | host refused (`NOT_GRANTED`, 429, unavailable) | failed "Couldn't reach the agent: <reason>." | Try again |
 | refresh agent | no rows by turn end | dataset failed with the sentence | Open chat |

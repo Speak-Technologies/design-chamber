@@ -9,7 +9,7 @@
 // - The path goes through `resolveInside` (for `.chamber`) and `resolvePlainTarget` (for the file),
 //   so a `.chamber` link leading out of the root refuses every write, and a `folders.json` that is a
 //   link or not a regular file reads as damaged.
-// - `.chamber` is made with a non-recursive mkdir: a missing root is never re-created here.
+// - `.chamber` is made with a non-recursive mkdir: only New folder (`create`) makes a missing root, as New design does.
 // - The file is untrusted: size-capped before it is read, validated by `parseFoldersRegistry`; a
 //   broken file reads as `damaged` and no write replaces it until the user acts. The first user
 //   action renames it aside to `folders.damaged-<stamp>.json`, then writes fresh. A prune never does.
@@ -45,7 +45,8 @@ import { sameDirectory } from '../shared/path-compare.ts';
 import type { DesignSummary, FolderRecord, IsoDate, ProjectMembersRecord } from '../shared/types.ts';
 import type { ChangeHub, DesignStore, Logger, SettingsStore } from './context.ts';
 import { ApiError } from './http.ts';
-import { isInsideOrEqual, isSlug, resolveInside, resolvePlainTarget, writeFileAtomic } from './paths.ts';
+import { isInsideOrEqual, isSlug, realUserFolder, resolveInside, resolvePlainTarget, writeFileAtomic } from './paths.ts';
+import { makeRoot } from './root.ts';
 
 export const FOLDERS_FILE_SEGMENTS = ['.chamber', 'folders.json'] as const;
 /** A registry larger than this reads as damaged (§2.8). */
@@ -526,7 +527,7 @@ export const createFoldersService = (deps: FoldersDeps): FoldersService => {
     }
     let file: string;
     try {
-      file = await resolvePlainTarget(root, FOLDERS_FILE_SEGMENTS, { allowAbsent: true });
+      file = await resolvePlainTarget(await realUserFolder(root), FOLDERS_FILE_SEGMENTS, { allowAbsent: true });
     } catch (error) {
       // A link (inside or out of the root) or a non-file at the registry's place is unusable.
       if (error instanceof ApiError) return { kind: 'damaged' };
@@ -561,7 +562,7 @@ export const createFoldersService = (deps: FoldersDeps): FoldersService => {
     // A file past the read cap would read back as damaged: refuse the write instead (§13).
     if (Buffer.byteLength(text, 'utf8') > FOLDERS_FILE_MAX_BYTES) throw new ApiError('conflict', FOLDERS_FILE_FULL);
     await chamberDir(root);
-    const file = await resolvePlainTarget(root, FOLDERS_FILE_SEGMENTS, { allowAbsent: true });
+    const file = await resolvePlainTarget(await realUserFolder(root), FOLDERS_FILE_SEGMENTS, { allowAbsent: true });
     await writeFileAtomic(file, text, { createDirs: false });
     hub.emit({ slug: null, kind: 'folders' });
   };
@@ -640,8 +641,9 @@ export const createFoldersService = (deps: FoldersDeps): FoldersService => {
       return listView(read, live);
     },
 
-    create(rawName) {
+    async create(rawName) {
       const name = normalizeFolderName(rawName);
+      await makeRoot(settings.root());
       return mutate((registry, live, at) => {
         assertNameFree(registry, name, null);
         if (registry.folders.filter((folder) => folder.deleted === null).length >= FOLDERS_MAX) throw new ApiError('conflict', FOLDERS_FULL);

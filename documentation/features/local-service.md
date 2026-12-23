@@ -243,15 +243,26 @@ What it keeps to on disk:
   file on every chunk, so a link, a missing target or a pipe put in its place is never written, read or removed. A
   chunk sent twice is written once. Cancel, ten minutes after the upload started, or the next start of the service removes the
   `.part` file; nothing else in that folder is touched, and a `.chamber` or `uploads` folder that is a link is refused.
-- **Judged by content.** Before a file is added the service looks at its bytes, not its name: a workbook (XLSX or old
-  Excel), a zip, a picture, a PDF, a program, markup, or text with NUL or control bytes is refused with a sentence.
+- **Judged by content.** Before a file is added the service looks at its bytes, not its name: an old Excel
+  workbook, a zip that holds no workbook (XLSX is read), a picture, a PDF, a program, markup, or text with NUL or control bytes is refused with a sentence.
   The saved name gets the extension the content calls for.
 - **The data key.** Settings that only Design Chamber may change (`.chamber/data/live.json`) carry a check value made
   with a 32-byte key kept in `data-key` beside `settings.json` (so `DC_SETTINGS_PATH` moves it too). The key is made
   the first time a setting is saved, readable by you only, and never shown, logged or sent. A `live.json` the agent
   edited, or one from another computer, reads as the defaults.
+- **The approval counter.** `data-approvals.json`, beside the key and readable by you only, holds one number per data page.
+  It is raised before an approval is taken back, so an older `live.json` put back approves nothing
+  ([Live data sources](data-sources-and-refresh.md)). It is written whole, and a link in its place is never followed.
 - **No network.** Only files, saved rows and sources worked out from them are read in this build; a web or agent source
   says it is read in a later version.
+- **Web addresses of data pages.** Besides Capture, the one place the service asks the internet for something: an address the
+  user approved, when they click, or when they open a page they set to refresh. Private addresses are refused as in Capture,
+  and there is no timer ([Live data sources](data-sources-and-refresh.md#refreshing-a-web-address)). Off in this version.
+- **The refresh chat of data pages.** The one time the service starts a chat or writes to one: a click on Refresh for a source
+  the user's agent reads. It asks OpenChamber to start, send, look at the status and stop, never for the agent's answers, and
+  listens to the turn events OpenChamber already sends it
+  ([Live data sources](data-sources-and-refresh.md#refreshing-through-the-agent-the-refresh-chat)). OpenChamber asks the user
+  to approve this permission after the update. Off in this version.
 - **The chat prompt.** `POST /designs/:slug/prompt` answers a data page with its own messages (`continue`, `ask`,
   `checks`): the page by title and folder name and the `dc read` outline, never a row or a value (see
   [Data pages](data-pages.md#rules-it-keeps)). The link to its chat is kept in the page's service state, set with

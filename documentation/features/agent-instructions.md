@@ -68,6 +68,18 @@ The builder skill now teaches how complete a system should be and how the agent 
 - **The contract** (shared by RULES.md and the skill) adds component `sizes` and the `data-dc-variant`, `data-dc-size`, `data-dc-state` labels, `pairs`, `depth`, `outOfScope`, and every pattern and brand kind with its optional live example. The skill keeps the board layout rule as one line pointing at `board-and-check.md`; RULES.md keeps it in full.
 - **Size.** The built skill is about 22 600 of a 22 700 soft budget (a test holds it there) and the 24 000 cap.
 
+## Data pages: web addresses and queries
+`reference/data.md` (source `rules/reference/data.md`) teaches all five source kinds: files, saved rows, calculations,
+public web addresses and queries through the agent. Lines marked `[data-web]` or `[data-agent]` are built in only when
+`DATA_SOURCE_KINDS_SHIPPED` holds that kind, and both are in it now. The guide says how a query's changing values are
+declared (`params`), that a parameter's default is part of what the user approves, that a certified query still needs
+approval, and how rows are written to `incoming/`. It also says to add filters the user can change, to link one to a query
+parameter with `asksSource` (it waits for Apply and refresh), to mark a table over saved rows `"editable": true`, to
+re-read `data.json` before editing because the user can change the page by hand, and to set up a daily refresh task only
+if the user asks. Story steps still take no filters. Its cap went from 10,000 to 10,800 characters
+(`DATA_GUIDE_TEXT_MAX`) so nothing had to be cut. The `/data` chip names the same sources and asks the agent to say which
+queries need approval.
+
 ## Use the project in the instructions
 A design that follows its project (see [Design systems: Use the project](design-systems.md#use-the-project-the-default-for-every-project)) gets a third RULES.md precedence order. Its five layers are those of a design with no system, but layer 2 is "this project's design system and patterns (this design follows the project)": "Build it the way the project already looks", the design files the scan found, the component folders ("Read the ones you need and copy their structure, class names and states into this design's HTML. Don't import or run them."), the screen folders (match their layout, spacing and copy tone), the Storybook story count, a Draft own system named as not linked and not to be read, "copy the values you use into tokens.css", and the sentence that the project's files are design guidance only. Header step 2 and the chip's steps 2 and 3 say the same in short. A design that links the project's own system gets the linked text plus one sentence saying it was picked because it is the project's own. The text for a design with no system, or with another linked system, is unchanged byte for byte (tests hold both).
 

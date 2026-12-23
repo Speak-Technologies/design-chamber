@@ -1,0 +1,420 @@
+/* Saved rows on a data page (phase-5-data-plan.md T11; AD-D13): the editable table card (src/ui/data/saved-table.ts) and
+   the phone's row sheet. Host tokens only (--oc-*, --oc-sdk-*), the spacing scale (--dc-s1 to --dc-s6), --dc-r and
+   --dc-touch. Colour is never the only sign: a draft says so in the status line and the agent's version is written beside
+   the user's value. Motion is a short fade on the delete control only. */
+
+.dc-saved-head {
+  height: auto;
+  min-height: var(--dc-data-title-h);
+  gap: var(--dc-s2);
+}
+.dc-saved-head .dc-data-part-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.dc-saved-chip {
+  flex: none;
+}
+.dc-saved-add {
+  flex: none;
+}
+.dc-saved-head .dc-data-part-menu {
+  flex: none;
+}
+@container (max-width: 360px) {
+  .dc-saved-chip {
+    display: none;
+  }
+}
+.dc-data-view[data-coarse='true'] .dc-saved-head {
+  min-height: var(--dc-touch);
+}
+
+.dc-saved-why {
+  flex: none;
+  margin: var(--dc-s1) 0 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-warning) 12%, transparent);
+  color: var(--dc-warning-text);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dc-saved-why[hidden] {
+  display: none;
+}
+
+.dc-saved-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.dc-saved-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  /* A focused row (one just added) scrolls clear of the sticky column names. */
+  scroll-padding-top: calc(var(--dc-s5) + var(--dc-s1));
+}
+
+/* Which rows of a long table are on show, with the way to the rest; and why a row just added is there. */
+.dc-saved-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--dc-s2);
+  padding-top: var(--dc-s1);
+}
+.dc-saved-foot[hidden],
+.dc-saved-pager[hidden] {
+  display: none;
+}
+.dc-saved-foot-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dc-saved-pager {
+  display: inline-flex;
+  flex: none;
+  gap: var(--dc-s1);
+}
+
+/* ---------------------------------------------------------------- the table */
+
+.dc-saved-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--oc-elevated-fg);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.dc-saved-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--dc-s1) var(--dc-s2);
+  border-bottom: 1px solid var(--dc-hair);
+  background: var(--oc-muted-surface);
+  color: var(--oc-muted);
+  font-weight: 600;
+  text-align: start;
+  white-space: nowrap;
+}
+.dc-saved-table th[data-type='number'],
+.dc-saved-table th[data-type='money'],
+.dc-saved-table th[data-type='percent'] {
+  text-align: end;
+}
+.dc-saved-table td {
+  padding: 0;
+  border-bottom: 1px solid var(--dc-hair);
+  vertical-align: middle;
+}
+.dc-saved-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.dc-saved-cellbtn {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: calc(var(--dc-s6) - var(--dc-s1));
+  margin: 0;
+  padding: 0 var(--dc-s2);
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+.dc-saved-table td[data-type='number'] .dc-saved-cellbtn,
+.dc-saved-table td[data-type='money'] .dc-saved-cellbtn,
+.dc-saved-table td[data-type='percent'] .dc-saved-cellbtn {
+  text-align: end;
+}
+.dc-saved-cellbtn:hover {
+  background: color-mix(in srgb, var(--oc-fg) 6%, transparent);
+}
+.dc-saved-cellbtn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--oc-primary) 55%, transparent);
+}
+.dc-saved-cellbtn[role='checkbox'] {
+  cursor: pointer;
+}
+.dc-saved-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: var(--dc-s4);
+  height: var(--dc-s4);
+  border: 1px solid var(--oc-border);
+  border-radius: calc(var(--dc-r) - 2px);
+  background: var(--oc-bg);
+  color: var(--oc-primary-fg);
+  vertical-align: middle;
+}
+.dc-saved-cellbtn[role='checkbox'][aria-checked='true'] .dc-saved-check {
+  border-color: var(--oc-primary);
+  background: var(--oc-primary);
+}
+
+/* A draft that is still on its way, waiting for the service, or refused: the words and the status line say so. */
+.dc-saved-cellbtn[data-draft='pending'],
+.dc-saved-cellbtn[data-draft='offline'] {
+  background: color-mix(in srgb, var(--oc-info) 8%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--oc-info) 35%, transparent);
+}
+.dc-saved-cellbtn[data-draft='conflict'] {
+  box-shadow: inset 0 0 0 1px var(--oc-warning);
+}
+.dc-saved-cellbtn[data-draft='error'] {
+  box-shadow: inset 0 0 0 1px var(--oc-error);
+}
+.dc-saved-agent {
+  display: block;
+  padding: 0 var(--dc-s2) var(--dc-s1);
+  color: var(--dc-muted);
+  font-size: 0.6875rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.dc-saved-cell-editing {
+  padding: var(--dc-s1) !important;
+  box-shadow: inset 0 0 0 2px var(--oc-primary);
+}
+.dc-saved-cell-editing .dc-saved-control {
+  height: calc(var(--dc-s6) - var(--dc-s2));
+  min-width: calc(var(--dc-s6) * 3);
+  padding: 0 var(--dc-s1);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+.dc-saved-cell-editing .dc-saved-control[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 1px var(--oc-error);
+}
+.dc-saved-unitwrap {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.dc-saved-unitwrap .dc-saved-control {
+  width: 100%;
+  padding-inline-end: calc(var(--dc-s4) + var(--dc-s2));
+}
+.dc-saved-unit {
+  position: absolute;
+  top: 50%;
+  right: var(--dc-s2);
+  color: var(--oc-muted);
+  font-size: 0.75rem;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+/* Delete sits at the row's end, quiet until the row is hovered or focused; always there on a touch screen. */
+.dc-saved-act,
+.dc-saved-act-head {
+  width: 1%;
+  white-space: nowrap;
+  text-align: center;
+}
+.dc-saved-del {
+  margin: 0 var(--dc-s1);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.dc-saved-table tr:hover .dc-saved-del,
+.dc-saved-table tr:focus-within .dc-saved-del,
+.dc-saved-del:focus-visible {
+  opacity: 1;
+}
+.dc-saved-del:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+@media (hover: none) {
+  .dc-saved-del {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-saved-del {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .dc-saved-cellbtn:focus-visible,
+  .dc-saved-del:focus-visible,
+  .dc-saved-control:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
+  .dc-saved-check {
+    outline: 1px solid ButtonBorder;
+  }
+}
+
+.dc-saved-empty-row td {
+  padding: var(--dc-s4) var(--dc-s3);
+  border-bottom: 0;
+  color: var(--oc-muted);
+  text-align: start;
+  white-space: normal;
+}
+
+.dc-data-view[data-coarse='true'] .dc-saved-cellbtn {
+  min-height: var(--dc-touch);
+}
+@media (pointer: coarse) {
+  .dc-saved-cellbtn {
+    min-height: var(--dc-touch);
+    cursor: pointer;
+  }
+}
+
+/* ---------------------------------------------------------------- status and undo */
+
+.dc-saved-status {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  max-height: 50%;
+  padding-top: var(--dc-s1);
+  overflow: auto;
+}
+.dc-saved-status:empty {
+  display: none;
+}
+.dc-saved-message {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--dc-s1) var(--dc-s2);
+  margin: 0;
+  padding: var(--dc-s1) var(--dc-s2);
+  border-radius: var(--dc-r);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+.dc-saved-message[data-tone='error'] {
+  background: color-mix(in srgb, var(--oc-error) 12%, transparent);
+  color: var(--dc-error-text);
+}
+.dc-saved-message[data-tone='info'] {
+  background: color-mix(in srgb, var(--oc-info) 10%, transparent);
+  color: var(--oc-muted);
+}
+.dc-saved-message-text {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.dc-saved-message-actions {
+  display: inline-flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--dc-s1);
+}
+.dc-saved-undo {
+  flex: none;
+  padding-top: var(--dc-s1);
+}
+.dc-saved-undo:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- the phone's row sheet */
+
+.dc-saved-sheet .dc-sheet-body {
+  gap: var(--dc-s3);
+}
+.dc-saved-sheet-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s3);
+  min-width: 0;
+}
+.dc-saved-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  min-width: 0;
+}
+.dc-saved-field .oc-sdk-field-label {
+  color: var(--oc-fg);
+}
+.dc-saved-field-agent,
+.dc-saved-field-error {
+  margin: 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dc-saved-field-agent {
+  color: var(--dc-warning-text);
+}
+.dc-saved-field-error {
+  color: var(--dc-error-text);
+}
+.dc-saved-field-agent[hidden],
+.dc-saved-field-error[hidden],
+.dc-saved-sheet-message[hidden] {
+  display: none;
+}
+.dc-saved-sheet-message {
+  margin: 0;
+  padding: var(--dc-s2) var(--dc-s3);
+  border-radius: var(--dc-r);
+  background: color-mix(in srgb, var(--oc-error) 12%, transparent);
+  color: var(--dc-error-text);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.dc-saved-sheet .dc-sheet-foot {
+  align-items: center;
+  gap: var(--dc-s2);
+}
+.dc-saved-sheet-spacer {
+  flex: 1 1 auto;
+}
+.dc-saved-sheet-delete {
+  color: var(--dc-error-text);
+}
+.dc-saved-boxwrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--dc-s2);
+  padding: var(--dc-s1) 0;
+}
+.dc-saved-box {
+  width: var(--dc-s4);
+  height: var(--dc-s4);
+  margin: 0;
+  accent-color: var(--oc-primary);
+}

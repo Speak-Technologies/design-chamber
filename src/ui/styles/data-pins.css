@@ -1,0 +1,131 @@
+/* Comment pins and hand edits on a data page (T13, pin-layer.ts and part-menu.ts). Pins are the canvas's `.dc-pin`. */
+
+/* Over the parts, scrolling with them; it takes no room and no clicks of its own. */
+.dc-data-pins {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 0;
+  height: 0;
+  z-index: 3;
+}
+.dc-data-pin-moved {
+  position: absolute;
+  padding: 1px 6px;
+  border-radius: var(--dc-r-sm, 4px);
+  background: var(--oc-bg);
+  color: var(--oc-muted);
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  box-shadow: inset 0 0 0 1px var(--oc-border);
+  pointer-events: none;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.dc-data-pin-card {
+  z-index: 8;
+}
+.dc-data-pin-card[hidden] {
+  display: none;
+}
+/* A phone has no room beside a number: the card slides up from the bottom edge. */
+.dc-pop.dc-data-pin-card[data-layout='phone'] {
+  inset: auto var(--dc-s2) var(--dc-s2) var(--dc-s2);
+  width: auto;
+  max-width: none;
+  animation: dc-data-pin-up 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes dc-data-pin-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dc-pop.dc-data-pin-card[data-layout='phone'] {
+    animation: none;
+  }
+}
+
+.dc-data-pins-count {
+  min-width: 1.25em;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--oc-muted-surface);
+  font-size: 0.6875rem;
+  font-variant-numeric: tabular-nums;
+}
+.dc-data-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dc-data-comments-list .dc-comment-where {
+  overflow-wrap: anywhere;
+}
+.dc-data-comments-empty {
+  margin: 0;
+  color: var(--oc-muted);
+}
+
+/* A part's words changed in place. The field sits over the title row (or the text), and may run past the card. */
+.dc-data-part[data-renaming='true'] {
+  overflow: visible;
+  /* `content-visibility: auto` clips the card to its box even with overflow visible; a small text part needs more. */
+  content-visibility: visible;
+  z-index: 4;
+}
+.dc-data-part[data-renaming='true'] > .dc-data-part-tool {
+  visibility: hidden;
+}
+.dc-data-rename {
+  position: absolute;
+  inset: var(--dc-s1) var(--dc-s1) auto var(--dc-s1);
+  display: flex;
+  flex-direction: column;
+  gap: var(--dc-s1);
+  padding: var(--dc-s2);
+  border-radius: var(--dc-r-lg);
+  background: var(--oc-elevated);
+  box-shadow: 0 0 0 1px var(--oc-border), 0 8px 24px rgb(0 0 0 / 0.25);
+}
+.dc-data-rename-field {
+  width: 100%;
+  box-sizing: border-box;
+  font-weight: 600;
+}
+.dc-data-rename[data-kind='text'] .dc-data-rename-field {
+  height: auto;
+  min-height: 68px;
+  max-height: 40vh;
+  field-sizing: content;
+  padding: 8px 10px;
+  font-weight: 400;
+  resize: vertical;
+}
+.dc-data-rename-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--dc-s1);
+}
+.dc-data-rename .dc-form-error {
+  margin: 0;
+}
+
+/* A text part has no title row: its ⋯ sits in the corner, shown on hover, focus or to a finger. */
+.dc-data-part-menu.dc-data-part-tool {
+  position: absolute;
+  top: var(--dc-s1);
+  right: var(--dc-s1);
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+.dc-data-part:hover > .dc-data-part-tool,
+.dc-data-part:focus-within > .dc-data-part-tool,
+.dc-data-part-tool:has([aria-expanded='true']),
+[data-dc-pointer='coarse'] .dc-data-part-tool,
+.dc-data-view[data-coarse='true'] .dc-data-part-tool {
+  opacity: 1;
+}

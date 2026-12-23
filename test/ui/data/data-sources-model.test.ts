@@ -4,8 +4,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import type { DatasetView } from '../../../src/shared/api.ts';
-import { addedLine, ageText, orderSources, removedLine, shapeText, sizeText, sourceRow, sourcesHeadLine, SOURCES_READ_ONLY, STATUS_CHIP } from '../../../src/ui/model/data-sources-model.ts';
+import type { DataPageResponse, DatasetView, RefreshResponse } from '../../../src/shared/api.ts';
+import { NO_PROJECT_SENTENCE, PROJECT_CHANGED_SENTENCE } from '../../../src/shared/data/project-link.ts';
+import { LIVE_STATUSES, liveDataset, liveRun } from '../../../src/guest/fakes/data-live.ts';
+import { addedLine, ageText, fromWhen, liveSourceRow, orderSources, pageAgeOf, pageChip, pickedAge, refreshAllAnswer, refreshAllPlan, refreshesOnOpen, refreshSettingsLine, sourceAgeOptions, sourceAgeValue, removedLine, shapeText, sizeText, sourceRow, sourcesHeadLine, SOURCES_READ_ONLY, STATUS_CHIP } from '../../../src/ui/model/data-sources-model.ts';
 
 const NOW = Date.parse('2026-12-19T10:00:00.000Z');
 const ago = (ms: number): string => new Date(NOW - ms).toISOString();
@@ -25,6 +27,7 @@ const dataset = (over: Partial<DatasetView> = {}): DatasetView => ({
   approval: 'none',
   certifiedIn: null,
   verified: null,
+  loadedWith: null,
   badValues: 0,
   usedBy: [],
   ...over,
@@ -130,4 +133,176 @@ test('a locked page says why its sources can’t be changed: a newer build wrote
   assert.match(sourcesLockLine('broken'), /data\.json can’t be read right now/);
   assert.match(sourcesLockLine('broken'), /chat/);
   assert.notEqual(sourcesLockLine('broken'), sourcesLockLine('newer'));
+});
+
+// ---------------------------------------------------------------- live sources (Phase 5 T15)
+
+type LivePage = Pick<DataPageResponse, 'settings' | 'definition' | 'runs' | 'datasets'>;
+const livePage = (over: Partial<LivePage> = {}): LivePage => ({
+  settings: { cacheAge: null, cacheAgeBySource: {}, refreshOnOpen: false },
+  // Safe: the rules read only `cacheAge` from the definition.
+  definition: {} as DataPageResponse['definition'],
+  runs: [],
+  datasets: [],
+  ...over,
+});
+const TODAY = Date.parse('2026-12-22T11:20:00.000Z');
+const live = (one: DatasetView, over: { page?: Partial<LivePage>; online?: boolean; runs?: boolean; readOnly?: boolean } = {}) =>
+  liveSourceRow(one, { page: livePage(over.page), nowMs: TODAY, online: over.online ?? true, runs: over.runs ?? true, readOnly: over.readOnly ?? false, timeZone: 'UTC' });
+
+test('every status of a live source has a chip in words, its own sentence and one way forward', () => {
+  for (const kind of ['web', 'agent'] as const) {
+    const said = new Set<string>();
+    for (const status of LIVE_STATUSES) {
+      const row = live(liveDataset(status, { kind }), { page: { runs: status === 'refreshing' ? [liveRun('running', { kind })] : [] } });
+      assert.ok(row.chip.label.length > 0, status);
+      assert.match(row.sentence, /^\S.*[.…]$/, `${status}: ${row.sentence}`);
+      assert.doesNotMatch(row.sentence, /'|—/, status);
+      said.add(row.sentence);
+      assert.ok(row.action !== null && !row.action.disabled, `${status}: a way forward`);
+    }
+    assert.equal(said.size, LIVE_STATUSES.length, `${kind}: no two statuses say the same`);
+  }
+  const action = (status: (typeof LIVE_STATUSES)[number]): string | undefined => live(liveDataset(status, { kind: 'web' }), { page: { runs: [liveRun('running', { kind: 'web' })] } }).action?.label;
+  assert.deepEqual(LIVE_STATUSES.map((status) => [status, action(status)]), [
+    ['fresh', 'Refresh'],
+    ['stale', 'Refresh'],
+    ['refreshing', 'Stop'],
+    ['failed', 'Try again'],
+    ['not-approved', 'Review…'],
+    ['query-changed', 'Review…'],
+    ['held', 'Review rows…'],
+    ['declined', 'Review again…'],
+    ['never-loaded', 'Refresh'],
+    ['changed-outside', 'Refresh'],
+    ['unreadable', 'Refresh'],
+  ]);
+});
+
+test('Stop says so when it ends more than this source: a run stops as one', () => {
+  const run = liveRun('running', { kind: 'web', datasets: [{ id: 'orders', state: 'running', message: null }, { id: 'signups', state: 'queued', message: null }, { id: 'costs', state: 'done', message: null }] });
+  const row = live(liveDataset('refreshing', { kind: 'web' }), { page: { runs: [run] } });
+  assert.deepEqual([row.action?.id, row.action?.label, row.action?.reason], ['stop', 'Stop all 2', 'Stops the 2 sources refreshing together']);
+});
+
+test('an address that changed is called one', () => {
+  assert.equal(live(liveDataset('query-changed', { kind: 'web' })).chip.label, 'Address changed');
+  assert.equal(live(liveDataset('query-changed')).chip.label, 'Query changed');
+  const moved = live(liveDataset('query-changed', { reason: PROJECT_CHANGED_SENTENCE }));
+  assert.deepEqual([moved.chip.label, moved.action?.id, moved.sentence.startsWith('This page’s project changed since you approved this query. Approve it again to refresh.')], ['Approve again', 'review', true]);
+});
+
+test('a live source says its kind and age, and what it holds', () => {
+  const row = live(liveDataset('stale', { kind: 'web', usedBy: ['a'] }));
+  assert.deepEqual([row.kind, row.age, row.facts, row.usedBy], ['Web address', 'Refreshed 2 h ago', 'reports.example.com · 1,204 rows × 2 columns · 48 KB', 'Used by 1 part']);
+  assert.equal(row.sentence, 'Older than 1 hour, so the numbers may be out of date.');
+  assert.equal(live(liveDataset('never-loaded')).age, 'Not loaded yet');
+});
+
+test('an agent source says Through the agent once, not again as its summary', () => {
+  const row = live(liveDataset('stale', { kind: 'agent', source: { summary: 'Through the agent', full: 'select 1', tool: 'warehouse_query', link: null, file: null } }));
+  assert.equal(row.kind, 'Through the agent');
+  assert.equal(row.facts, '1,204 rows × 2 columns · 48 KB');
+});
+
+test('after Stop the source says Stopped; a finished run says Fresh again', () => {
+  const cancelled = liveRun('cancelled', { kind: 'web' });
+  const stopped = live(liveDataset('fresh', { kind: 'web' }), { page: { runs: [cancelled] } });
+  assert.equal(stopped.chip.label, 'Stopped');
+  assert.match(stopped.sentence, /^Stopped\. Showing data from 09:14\.$/);
+  const done = live(liveDataset('fresh', { kind: 'web' }), { page: { runs: [liveRun('done', { kind: 'web' })] } });
+  assert.equal(done.chip.label, 'Fresh');
+  assert.doesNotMatch(done.sentence, /^Stopped/);
+});
+
+test('old numbers keep their age while refreshing and after a failure; rows that can’t be read are never said to show', () => {
+  assert.equal(live(liveDataset('failed', { kind: 'web' })).sentence, 'reports.example.com answered 503. Showing data from 09:14.');
+  assert.equal(live(liveDataset('refreshing', { kind: 'web' }), { page: { runs: [liveRun('running', { kind: 'web' })] } }).sentence, 'Asking reports.example.com… The numbers from 09:14 stay until it’s done.');
+  assert.match(live(liveDataset('refreshing'), { page: { runs: [liveRun('running')] } }).sentence, /^The agent is running the query\./);
+  for (const status of ['changed-outside', 'unreadable', 'never-loaded'] as const) assert.doesNotMatch(live(liveDataset(status, { kind: 'web' })).sentence, /Showing/, status);
+});
+
+test('offline: a web address says so with the age of what shows and can’t be pressed; the agent still can', () => {
+  const web = live(liveDataset('stale', { kind: 'web' }), { online: false });
+  assert.equal(web.sentence, 'You’re offline. Showing data from 09:14.');
+  assert.deepEqual([web.action?.disabled, web.action?.reason], [true, 'You’re offline.']);
+  // The service's own offline failure reads the same.
+  assert.equal(live(liveDataset('failed', { kind: 'web', reason: "You're offline." })).sentence, 'You’re offline. Showing data from 09:14.');
+  assert.equal(live(liveDataset('never-loaded', { kind: 'web' }), { online: false }).sentence, 'You’re offline. Refresh when you’re back online.');
+  assert.equal(live(liveDataset('stale'), { online: false }).action?.disabled, false);
+  // A decision needs no connection.
+  assert.equal(live(liveDataset('not-approved', { kind: 'web' }), { online: false }).action?.disabled, false);
+});
+
+test('a kind this build can’t run offers the chat, and a locked page offers nothing that writes', () => {
+  const later = live(liveDataset('never-loaded', { approval: 'none', reason: "Sources through the agent can't be refreshed yet." }), { runs: false });
+  assert.deepEqual([later.action?.id, later.menu.map((one) => one.id)], ['chat', ['remove']]);
+  assert.match(later.sentence, /can’t be refreshed yet/);
+  const locked = live(liveDataset('stale', { kind: 'web' }), { readOnly: true });
+  assert.deepEqual([locked.action, locked.menu.map((one) => one.id)], [null, ['show']]);
+  assert.deepEqual(live(liveDataset('stale', { kind: 'web' })).menu.map((one) => one.label), ['Show the address…', 'Remove approval', 'Remove source']);
+});
+
+test('"from" is the clock today and the date before', () => {
+  assert.equal(fromWhen('2026-12-22T09:14:00.000Z', TODAY, 'UTC'), '09:14');
+  assert.equal(fromWhen('2026-12-19T09:14:00.000Z', TODAY, 'UTC'), '19\u00a0Dec');
+  assert.equal(fromWhen('2025-12-22T09:14:00.000Z', TODAY, 'UTC'), '22\u00a0Dec\u00a02025');
+  assert.equal(fromWhen('nonsense', TODAY, 'UTC'), '');
+});
+
+test('the cache age: the source’s own, the page’s, data.json’s, then an hour', () => {
+  assert.equal(pageAgeOf(livePage()), '1h');
+  assert.equal(pageAgeOf(livePage({ definition: { cacheAge: '1d' } as DataPageResponse['definition'] })), '1d');
+  const page = livePage({ settings: { cacheAge: '6h', cacheAgeBySource: { orders: 'never' }, refreshOnOpen: false } });
+  assert.deepEqual([pageAgeOf(page), sourceAgeValue(page, 'orders'), sourceAgeValue(page, 'other'), sourceAgeValue(page, 'constructor')], ['6h', 'never', 'page', 'page']);
+  assert.equal(live(liveDataset('fresh', { kind: 'web' }), { page }).sentence, 'Never goes stale. Refresh when you want newer numbers.');
+  assert.equal(sourceAgeOptions('6h')[0]?.label, 'Same as the page (6 hours)');
+  assert.deepEqual([pickedAge('page'), pickedAge('1d'), pickedAge('soon')], [null, '1d', undefined]);
+  assert.equal(refreshSettingsLine(livePage(), true), 'Stale after 1 hour · Refresh on open is off');
+});
+
+test('the open rule: only when turned on, online, and an approved web address isn’t fresh', () => {
+  const on = { cacheAge: null, cacheAgeBySource: {}, refreshOnOpen: true };
+  const stale = [liveDataset('stale', { kind: 'web' })];
+  assert.equal(refreshesOnOpen(livePage({ datasets: stale }), true), false, 'off to start with');
+  assert.equal(refreshesOnOpen(livePage({ settings: on, datasets: stale }), true), true);
+  assert.equal(refreshesOnOpen(livePage({ settings: on, datasets: stale }), false), false, 'offline');
+  assert.equal(refreshesOnOpen(livePage({ settings: on, datasets: [liveDataset('stale')] }), true), false, 'never the agent');
+  for (const status of ['fresh', 'not-approved', 'query-changed', 'declined', 'refreshing'] as const) assert.equal(refreshesOnOpen(livePage({ settings: on, datasets: [liveDataset(status, { kind: 'web' })] }), true), false, status);
+});
+
+test('Refresh all says how many started and why the rest didn’t', () => {
+  const list = [liveDataset('stale', { id: 'signups', title: 'Signups', kind: 'web' }), liveDataset('not-approved', { id: 'churn', title: 'Churn' }), dataset()];
+  const skipped: RefreshResponse['skipped'] = [{ dataset: 'churn', reason: 'not-approved', message: 'Not approved for refresh.' }];
+  assert.deepEqual(refreshAllAnswer(list, 'all', skipped), { line: 'Refreshing 1 source. Left out:', skipped: ['Churn: Not approved for refresh.'] });
+  assert.deepEqual(refreshAllPlan(list, true), { ask: 'all', skipped: [] });
+  const offline = refreshAllPlan(list, false);
+  assert.deepEqual(offline, { ask: ['churn'], skipped: [{ dataset: 'signups', reason: 'offline', message: 'You’re offline.' }] });
+  assert.equal(refreshAllAnswer(list, offline.ask, [...offline.skipped, ...skipped]).line, 'Nothing to refresh right now. Left out:');
+  assert.deepEqual(refreshAllPlan([dataset()], true), { ask: null, skipped: [] });
+  const many = Array.from({ length: 8 }, (_, i) => ({ dataset: `s${i}`, reason: 'declined' as const, message: 'You declined this query.' }));
+  assert.deepEqual(refreshAllAnswer([], 'all', many).skipped.slice(4), ['s4: You declined this query.', 'and 3 more']);
+});
+
+test('the page’s chip: Refreshing first, else Stale, each with what it means', () => {
+  assert.equal(pageChip([dataset()], null), null);
+  assert.deepEqual([pageChip([dataset()], 'Stale')?.label, pageChip([dataset()], 'Stale')?.tone], ['Stale', 'warning']);
+  assert.deepEqual([pageChip([liveDataset('refreshing')], 'Stale')?.label, pageChip([liveDataset('refreshing')], 'Stale')?.tone], ['Refreshing', 'info']);
+});
+
+test('the head line counts what is refreshing and what waits for approval', () => {
+  assert.equal(sourcesHeadLine([liveDataset('refreshing'), liveDataset('not-approved'), liveDataset('query-changed')]), '3 sources · 1 refreshing · 2 to approve');
+});
+
+test('a query that could not be asked because the page has no project offers Link to a project, and says so once it is linked', () => {
+  const page = livePage();
+  const row = (reason: string, linkedTo: string | null = null) => liveSourceRow(liveDataset('failed', { reason }), { page, nowMs: NOW, online: true, runs: true, linkedTo });
+  const none = row(NO_PROJECT_SENTENCE);
+  assert.deepEqual([none.extra, none.action?.label, none.problem], [[{ id: 'link-project', label: 'Link to a project…' }], 'Try again', true]);
+  assert.match(none.sentence, /isn’t linked to a project, so the agent can’t refresh it\. Link it to a project, then try again\./);
+  const linked = row(NO_PROJECT_SENTENCE, 'shop');
+  assert.deepEqual([linked.extra, linked.action?.label, linked.problem], [[], 'Try again', false]);
+  assert.match(linked.sentence, /^Linked to shop\. Try again to refresh\./);
+  // Any other failure is untouched by a link made earlier.
+  assert.deepEqual([row('The refresh chat is busy.').extra, row('The refresh chat is busy.', 'shop').problem], [[], true]);
 });

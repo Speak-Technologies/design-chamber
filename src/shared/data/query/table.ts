@@ -13,6 +13,8 @@ export type DataTable = {
   store: ColumnStore;
   /** A saved dataset's row ids (`s_...`), in store order; null for every other source. */
   rowIds: readonly string[] | null;
+  /** A saved dataset's file sha256 ('' when there is no file yet); absent for every other source. */
+  savedSha?: string;
   /** Identifies the rows: the source file's SHA-256, or a hash of what the table was built from. */
   hash: string;
   /**

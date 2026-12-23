@@ -16,6 +16,8 @@
 // bundle and is ignored like the dot folders (not fingerprinted either); `references/**` is the
 // design's input material and reaches the hub as one `references` event, never inside `files`,
 // so it is never agent writing, a thumbnail, a version or a check.
+// A data page's `incoming/**` is the agent's drop box (Phase 5 T17): it leaves the batch too and reaches only the
+// `onIncoming` listeners, because rows arriving are not agent writing. Any other item keeps its `incoming/` as files.
 //
 // Loose HTML files directly in the root (agent-guidance spec §3.5) are not designs, but the
 // panel offers to import them: a root-level `*.html`/`*.htm` event schedules a root rescan, and
@@ -53,7 +55,7 @@ import { watch as fsWatch, type FSWatcher } from 'node:fs';
 import { lstat, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { designFileClass } from '../shared/design-files.ts';
+import { designFileClass, INCOMING_DIR } from '../shared/design-files.ts';
 import { SYSTEM_ID_PATTERN, WATCH_DEBOUNCE_MS, WATCH_POLL_MS } from '../shared/limits.ts';
 import { SYSTEMS_DIR } from '../shared/system-json.ts';
 import type { SystemChangeKind } from '../shared/types.ts';
@@ -61,7 +63,7 @@ import type { ChangeEmit, ChangeHub, Logger, SelfWrites, SettingsStore } from '.
 import { linuxRecursiveWatch } from './folder-watch.ts';
 import { isLooseHtmlName } from './loose.ts';
 import { foldsCase, isAtomicTempName, isSlug, readChamberText } from './paths.ts';
-import { isDirectory } from './root.ts';
+import { classifyDir, isDirectory } from './root.ts';
 import { parseImportedFrom } from './store.ts';
 
 /** Top-level files whose mtime/size the poll backstop fingerprints (SPEC §9.4). */
@@ -151,7 +153,9 @@ export const takeFingerprint = async (dir: string, budget: number = FINGERPRINT_
     const info = await stat(path.join(dir, entry.name)).catch(() => null);
     if (info !== null) fingerprint.set(entry.name, fingerprintEntry(info) ?? '');
   }
-  const folders = top.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink()).sort((a, b) => (a.name === 'assets' ? -1 : b.name === 'assets' ? 1 : byName(a, b)));
+  // `incoming/` is walked last, so a drop box full of files can't use up the budget of the page's own folders.
+  const place = (name: string): number => (name === 'assets' ? 0 : name.toLowerCase() === INCOMING_DIR ? 2 : 1);
+  const folders = top.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink()).sort((a, b) => place(a.name) - place(b.name) || byName(a, b));
   // `assets/` already has its mtime key; the others get a presence key like a walked folder does.
   for (const entry of folders) if (entry.name !== 'assets') fingerprint.set(`${entry.name}/`, 'dir');
   if (!nested) return fingerprint;
@@ -242,6 +246,21 @@ export const takeReferences = (files: Set<string>, caseFolds: boolean = foldsCas
   return found;
 };
 
+/** Take a data page's drop box out of its batch: true when there was anything of it. */
+export const takeIncoming = (files: Set<string>, caseFolds: boolean = foldsCase()): boolean => {
+  const found = [...files].filter((key) => {
+    const first = key.split('/')[0] ?? '';
+    return (caseFolds ? first.toLowerCase() : first) === INCOMING_DIR;
+  });
+  for (const key of found) files.delete(key);
+  return found.length > 0;
+};
+
+const isDataPage = async (dir: string, slug: string): Promise<boolean> => {
+  const found = await classifyDir(dir, slug).catch(() => null);
+  return found?.as === 'artifact' && found.type === 'data';
+};
+
 const diffFingerprints = (previous: Fingerprint, next: Fingerprint): string[] => {
   const changed: string[] = [];
   for (const [key, value] of next) if (previous.get(key) !== value) changed.push(key);
@@ -286,6 +305,8 @@ export type Watcher = {
   setPollMs(ms: number): void;
   /** Called each time the backstop timer fires, so quiet mode needs no timer of its own. Returns the unsubscribe. */
   onTick(listener: () => void): () => void;
+  /** Called with a data page's slug when something in its `incoming/` changed. Returns the unsubscribe. */
+  onIncoming(listener: (slug: string) => void): () => void;
 };
 
 /** Pending debounced batch per slug (`ROOT_KEY` = a whole-root rescan). */
@@ -348,6 +369,7 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
   /** The backstop's interval now; `pollMs` is the active one. */
   let intervalMs = pollMs;
   const tickListeners = new Set<() => void>();
+  const incomingListeners = new Set<(slug: string) => void>();
 
   const schedule = (key: string, files: string[]): void => {
     if (stopped) return;
@@ -497,6 +519,10 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     // would never see it again (a design.json left unreconciled, a design stuck provisional).
     if (previous !== undefined) for (const key of diffFingerprints(previous, next)) files.add(key);
     const hasReferences = takeReferences(files);
+    if (takeIncoming(new Set(files)) && (await isDataPage(dir, slug))) {
+      takeIncoming(files);
+      for (const listener of [...incomingListeners]) listener(slug);
+    }
     await dropEchoes(slug, dir, files);
     const hasDesignJson = files.delete('design.json');
     const hasChecks = files.delete(CHECK_REPORT);
@@ -721,6 +747,10 @@ export const startWatcher = (options: WatcherOptions): Watcher => {
     onTick(listener) {
       tickListeners.add(listener);
       return () => void tickListeners.delete(listener);
+    },
+    onIncoming(listener) {
+      incomingListeners.add(listener);
+      return () => void incomingListeners.delete(listener);
     },
     stop() {
       if (stopped) return;

@@ -12,7 +12,7 @@
 //   quarterly-review   no sources yet           churn-analysis  sources but no parts
 //   marketing-spend    the first read fails (Try again reads it)
 //   launch-story       (`seedStory()`) the store-performance parts with a 4-step story, one step with a {{revenue}} number
-//                      in its words (the story and read-aloud scripts come from the query's `view` and `step`)
+//                      in its words and one with a filter of its own (region: EU) (the story and read-aloud scripts come from the query's `view` and `step`)
 // The scenario also opens the page with `?ship=data` (fake-main.ts), since the real registry keeps the type hidden.
 //
 // Adding data (WP-D1e E2): the staged upload (`POST /uploads` with `purpose: 'data-file'`, its chunks and its delete),
@@ -20,14 +20,24 @@
 // the page's definition, so the page's empty state moves on the way the real one does. Other uploads (a system's
 // brand files) fall through to the fake they belong to.
 
-import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey } from '../../../src/shared/api.ts';
-import type { ColumnType, DataJson, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
+import { applyDataEdits, parseDataEditOps } from '../../../src/shared/data/edit-ops.ts';
+import { dataAnchorWords } from '../../../src/shared/data/anchor.ts';
+import type { TypedComment } from '../../../src/shared/artifact-types.ts';
+import type { AddDataSourceBody, ArtifactSummary, ChecksResponse, ChecksRunResponse, CreateArtifactBody, CreateUploadBody, DatasetView, DataPageResponse, DataPreviewBody, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, KnownArtifactSummary, PartResult, RouteKey, SavedRowsResponse } from '../../../src/shared/api.ts';
+import type { ColumnType, DataJson, Dataset, Part, PartResultData, RowValue, TextNode, TraceRef } from '../../../src/shared/data/types.ts';
 import { formatValue } from '../../../src/shared/data/scene/format.ts';
+import { typeCell, type Cell } from '../../../src/shared/data/read/table-builder.ts';
+import { DEFAULT_VALUE_CONTEXT } from '../../../src/shared/data/read/values.ts';
+import { applySavedOps, parseSavedOps, SAVED_SENTENCES } from '../../../src/shared/data/saved-ops.ts';
+import { DATA_SAVED_ROWS_MAX, DATA_TABLE_PAGE_ROWS } from '../../../src/shared/limits.ts';
+import { NO_DATA, NO_ROWS } from '../../../src/shared/data/query/page.ts';
 import { drawPartPicture, PART_PICTURE_INSET, TEXT_PART_PICTURE } from '../../../src/shared/data/part-picture-svg.ts';
 import type { ValueFormat } from '../../../src/shared/data/scene/types.ts';
 import { CHIP_PROVIDER_ID, type ChangeEvent, type CheckFinding, type CheckFindingData, type DesignChip } from '../../../src/shared/types.ts';
 import { countFindings, sortFindings, withMessage } from '../../../src/shared/checks.ts';
 import { chipUrlOf } from '../../../src/shared/agent/chip.ts';
+import { DATA_PREVIEW_ROWS } from '../../../src/shared/limits.ts';
+import { fakeDataComments } from './fake-data-comments.ts';
 import { ServiceError } from './service-error.ts';
 
 type Req = { params: Record<string, string>; query: Record<string, string>; body: unknown };
@@ -47,6 +57,27 @@ export type FakeDataHooks = {
   link: (slug: string, sessionId: string) => void;
   /** List the sample pages and the one with a story (`launch-story`). */
   seedStory: () => void;
+  /** List the regional-sales page, whose query answers from its own 240 orders under the filters it is sent (WP-D2). */
+  /** `stepRegions` gives each of its two story steps a filter of its own on the region. */
+  seedFilters: (stepRegions?: readonly string[]) => void;
+  /** A comment made elsewhere (another window, or before the point it names went away). */
+  putComment: (slug: string, anchor: Record<string, unknown>, body: string) => void;
+  /** The comments of a page and the words of every message sent about it. */
+  commentLog: (slug: string) => { comments: TypedComment[]; prompts: string[] };
+  /** The last query's filters and clicks (the body the view sent), or null. */
+  lastQuery: () => { filters: Record<string, unknown>; clicks: { column: string; value: string }[] } | null;
+  /** The saved-rows page for T11 (quarter-targets): five rows, a chart, a total and an editable table. */
+  seedSaved: () => void;
+  /** The same page at the 5,000-row limit (saved-full), so Add row says why it is off. */
+  seedSavedFull: () => void;
+  /** The same page with 150 rows and a Region filter (saved-many): rows past the first 100, and a filter that hides a new row. */
+  seedSavedMany: () => void;
+  /** The agent changes one saved cell behind the window's back, so the window's next write gets a 409. */
+  agentEditSaved: (slug: string, dataset: string, rowId: string, column: string, value: RowValue) => void;
+  /** Every saved-rows patch and undo this fake answered. */
+  savedLog: () => { patches: { baseSha: string; ops: unknown[] }[]; undos: string[] };
+  /** The next `n` queries fail (the service is down). */
+  failQueries: (n: number) => void;
   /** Hold every query answer this long (ms) from now on: the parts' skeletons stay up. 0 lets them through. */
   holdQueries: (ms: number) => void;
   /** How many query, trace and rows requests were answered. */
@@ -69,6 +100,8 @@ export type FakeDataHooks = {
   /** Every data-file upload chunk takes this long (ms): the progress line and Stop stay up. 0 lets them through. */
   slowUploads: (ms: number) => void;
   /** The next `n` source adds (and replaces) are refused with `message`. */
+  failPreviews: (n: number) => void;
+  failUploads: (n: number) => void;
   failAdds: (n: number, message?: string) => void;
   /** Every `POST /artifacts` for a data page takes this long (ms) before it answers: the page is made at the end. */
   slowCreates: (ms: number) => void;
@@ -108,8 +141,8 @@ const afterChange = (result: PartResult, change: AgentChange | undefined): PartR
 
 export type FakeDataLog = {
   uploads: { id: string; total: number; chunks: number; deleted: boolean; used: boolean }[];
-  adds: { slug: string; name: string; uploadId: string; read: unknown; columns: { name: string; type: string }[] }[];
-  replaces: { slug: string; dataset: string; uploadId: string }[];
+  adds: { slug: string; name: string; uploadId: string; read: unknown; columns: { name: string; type: string }[]; sheet?: string }[];
+  replaces: { slug: string; dataset: string; uploadId: string; sheet?: string }[];
   removes: { slug: string; dataset: string }[];
   undos: string[];
   creates: { title: string; brief: string }[];
@@ -121,6 +154,106 @@ const NOW = Date.parse('2026-12-19T10:00:00.000Z');
 const AS_OF = new Date(NOW - 20 * 60_000).toISOString();
 const OLD = new Date(NOW - 3 * 86_400_000).toISOString();
 const DAY0 = Math.floor(NOW / 86_400_000) - 89;
+
+/** A small workbook answer for the import preview (the browser fake has no zip reader). Sheets, sizes and first rows only. */
+type FakeSheet = {
+  name: string;
+  hidden: boolean;
+  rows: number;
+  columns: { name: string; type: ColumnType }[];
+  preview: string[][];
+  /** Nothing shows whether the first row is the column names (all text): `preview` is what follows that row. */
+  unsure?: boolean;
+};
+
+const COVER_BOOK: FakeSheet[] = [
+  { name: 'Cover', hidden: false, rows: 0, columns: [], preview: [] },
+  { name: 'Data', hidden: false, rows: 1, columns: [{ name: 'name', type: 'text' }], preview: [['alpha']] },
+];
+const PEOPLE_BOOK: FakeSheet[] = [
+  { name: 'People', hidden: false, rows: 2, unsure: true, columns: [{ name: 'Ada', type: 'text' }, { name: 'London', type: 'text' }], preview: [['Grace', 'Leeds'], ['Edith', 'York']] },
+];
+const DEC_BOOK: FakeSheet[] = [{ name: 'Dec', hidden: false, rows: 1, columns: [{ name: 'month', type: 'text' }], preview: [['2026-12']] }];
+const bookFor = (name: string): FakeSheet[] => (/one-sheet/i.test(name) ? ONE_SHEET_BOOK : /cover/i.test(name) ? COVER_BOOK : /people/i.test(name) ? PEOPLE_BOOK : /dec/i.test(name) ? DEC_BOOK : ORDERS_BOOK);
+
+const ORDERS_BOOK: FakeSheet[] = [
+  {
+    name: 'Orders',
+    hidden: false,
+    rows: 12_400,
+    columns: [
+      { name: 'date', type: 'date' },
+      { name: 'region', type: 'text' },
+      { name: 'amount', type: 'number' },
+    ],
+    preview: [
+      ['2026-11-01', 'EU', '10.00'],
+      ['2026-11-02', 'UK', '47.50'],
+    ],
+  },
+  {
+    name: 'Targets',
+    hidden: false,
+    rows: 5,
+    columns: [
+      { name: 'month', type: 'text' },
+      { name: 'region', type: 'text' },
+      { name: 'target', type: 'number' },
+    ],
+    preview: [
+      ['2026-11', 'EU', '12000'],
+      ['2026-11', 'UK', '8000'],
+    ],
+  },
+  {
+    name: 'Notes',
+    hidden: true,
+    rows: 2,
+    columns: [
+      { name: 'note', type: 'text' },
+      { name: 'owner', type: 'text' },
+    ],
+    preview: [
+      ['Internal only', 'Ada'],
+      ['Draft', 'Grace'],
+    ],
+  },
+];
+
+const ONE_SHEET_BOOK: FakeSheet[] = [
+  {
+    name: 'Only',
+    hidden: false,
+    rows: 3,
+    columns: [
+      { name: 'name', type: 'text' },
+      { name: 'value', type: 'number' },
+    ],
+    preview: [
+      ['alpha', '1'],
+      ['beta', '2'],
+      ['gamma', '3'],
+    ],
+  },
+];
+
+const refusedPreview = (message: string, sheets: DataPreviewResponse['sheets'] = null): DataPreviewResponse => ({
+  refused: message,
+  encoding: 'utf-8',
+  delimiter: null,
+  header: true,
+  headerSure: true,
+  decimal: '.',
+  dateOrder: null,
+  sheets,
+  columns: [],
+  rows: [],
+  duplicateNames: [],
+});
+
+/** Sizes as the service gives them: `read` is the sheet that was read, the others are their own claim. */
+const sheetsOf = (book: FakeSheet[], read?: FakeSheet): DataPreviewResponse['sheets'] =>
+  book.map((sheet) => ({ name: sheet.name, hidden: sheet.hidden, rows: sheet.columns.length === 0 && sheet !== read ? null : sheet.rows, columns: sheet.columns.length === 0 && sheet !== read ? null : sheet.columns.length, estimated: sheet !== read }));
 
 /** A small deterministic generator, so every run draws the same numbers. */
 const seeded = (seed: number): (() => number) => {
@@ -170,8 +303,8 @@ const storeDefinition = (): DataJson =>
       { id: 'signups', title: 'Signups', columns: [{ name: 'week', type: 'date' }, { name: 'n', type: 'number' }], source: { kind: 'file', path: 'sources/signups.csv' } },
     ],
     filters: [
-      { id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' }, default: 'All regions' },
-      { id: 'period', label: 'Period', kind: 'date-range', target: [{ dataset: 'orders', column: 'day' }], rule: { presets: ['90d'] }, default: { from: '21 Sep 2026', to: '19 Dec 2026' } },
+      { id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' } },
+      { id: 'period', label: 'Period', kind: 'date-range', target: [{ dataset: 'orders', column: 'day' }], rule: { presets: ['90d'] } },
     ],
     parts: [
       { id: 'revenue', kind: 'number', title: 'Revenue', value: { formula: 'revenue' }, sparkline: { dataset: 'orders', x: { column: 'day', bucket: 'week' }, y: { expr: 'sum(amount)' } } },
@@ -204,7 +337,7 @@ const storyDefinition = (): DataJson => ({
   story: [
     { id: 'where-we-are', title: 'Where we are', text: 'The quarter closed strong. Revenue is up on the 90 days before.', parts: ['revenue', 'orders-count'] },
     { id: 'what-drove-it', title: 'What drove it', text: 'Revenue reached {{revenue:money}} on {{orders-count}} orders, led by the web.', parts: ['orders-by-day'] },
-    { id: 'who-buys', title: 'Who buys', text: 'Most customers are on the Pro plan, and the EU brings in the most.', parts: ['plan-mix', 'revenue-by-region'] },
+    { id: 'who-buys', title: 'Who buys', text: 'Most customers are on the Pro plan, and the EU brings in the most.', parts: ['plan-mix', 'revenue-by-region'], filters: { region: 'EU' } },
     { id: 'what-next', title: 'What next', text: 'Signups doubled after the October launch. Keep the launch going.', parts: ['signups-weekly'] },
   ],
 }) as unknown as DataJson;
@@ -368,6 +501,203 @@ const supportResults = (firstReplyFails: boolean): PartResult[] => [
   { part: 'old-chart', state: 'gone', message: null, asOf: null, stale: false, data: null },
 ];
 
+// ---------------------------------------------------------------- regional sales (the filters page, WP-D2)
+
+const SALES_REGIONS = ['EU', 'UK', 'US', 'APAC', 'LATAM'];
+const SALES_PLANS = ['Free', 'Pro', 'Team', 'Enterprise'];
+const SALES_CUSTOMERS = ['Northwind', 'Contoso', 'Fabrikam', 'Tailspin', 'Litware', 'Adatum'];
+type Sale = { customer: string; region: string; plan: string; day: number; amount: number };
+/** 240 orders over the 90 days, the same every run. */
+const SALES: Sale[] = (() => {
+  const r = seeded(7);
+  return Array.from({ length: 240 }, () => ({
+    customer: SALES_CUSTOMERS[Math.floor(r() * SALES_CUSTOMERS.length)] ?? 'Northwind',
+    region: SALES_REGIONS[Math.floor(r() * SALES_REGIONS.length)] ?? 'EU',
+    plan: SALES_PLANS[Math.floor(r() * SALES_PLANS.length)] ?? 'Pro',
+    day: DAY0 + Math.floor(r() * 90),
+    amount: Math.round((20 + r() * 380) * 100) / 100,
+  }));
+})();
+const REFUSED = "That value isn't allowed here.";
+const isoOfDay = (day: number): string => new Date(day * 86_400_000).toISOString().slice(0, 10);
+const CAP_SENTENCE = 'These formulas use each other too many times: written out, this one holds more than 2,000 parts';
+
+const salesDefinition = (): DataJson =>
+  ({
+    schema: 'design-chamber/data@1',
+    datasets: [{ id: 'sales', title: 'Sales', columns: [{ name: 'customer', type: 'text' }, { name: 'region', type: 'text' }, { name: 'plan', type: 'text' }, { name: 'day', type: 'date' }, { name: 'amount', type: 'money' }], source: { kind: 'file', path: 'sources/sales.csv' } }],
+    formulas: [
+      { id: 'revenue', label: 'Revenue', explain: 'The amount of every order added up.', expr: 'SUM(sales.amount)' },
+      { id: 'average-order', label: 'Average order', explain: 'Revenue divided by the number of orders.', expr: 'revenue / COUNT(sales)' },
+      { id: 'cap', label: 'Share of everything', explain: 'A formula built from formulas that use each other.', expr: 'cap_a + cap_b' },
+    ],
+    filters: [
+      { id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'sales', column: 'region' }], rule: { values: 'column' } },
+      { id: 'plan', label: 'Plan', kind: 'multi', target: [{ dataset: 'sales', column: 'plan' }], rule: { values: SALES_PLANS } },
+      { id: 'period', label: 'Period', kind: 'date-range', target: [{ dataset: 'sales', column: 'day' }], rule: { from: '2026-09-21', to: '2026-12-19', presets: ['7d', '30d', '90d', 'month'] } },
+      { id: 'customer', label: 'Customer', kind: 'search', target: [{ dataset: 'sales', column: 'customer' }], rule: { maxLength: 30 } },
+    ],
+    parts: [
+      { id: 'revenue', kind: 'number', title: 'Revenue', value: { formula: 'revenue' } },
+      { id: 'orders-count', kind: 'number', title: 'Orders', value: { expr: 'COUNT(sales)' } },
+      { id: 'average-order', kind: 'number', title: 'Average order', value: { formula: 'average-order' } },
+      { id: 'share', kind: 'number', title: 'Share of everything', value: { formula: 'cap' } },
+      { id: 'revenue-by-region', kind: 'bar', title: 'Revenue by region and plan', dataset: 'sales', x: { column: 'region' }, y: [{ measure: { formula: 'revenue' } }], series: { column: 'plan' }, stacked: true, summary: 'Click a bar to filter the page by that region.' },
+      { id: 'plan-mix', kind: 'donut', title: 'Orders by plan', dataset: 'sales', slice: { column: 'plan' }, value: { expr: 'COUNT()' }, summary: 'Click a slice to filter by that plan.' },
+      { id: 'orders-table', kind: 'table', title: 'Orders', dataset: 'sales', columns: [{ column: 'customer', label: 'Customer' }, { column: 'region', label: 'Region' }, { column: 'plan', label: 'Plan' }, { column: 'amount', label: 'Amount' }] },
+    ],
+    layout: {
+      rows: [
+        { parts: [{ part: 'revenue', span: 1 }, { part: 'orders-count', span: 1 }, { part: 'average-order', span: 1 }, { part: 'share', span: 1 }] },
+        { parts: [{ part: 'revenue-by-region', span: 2 }, { part: 'plan-mix', span: 2 }] },
+        { parts: [{ part: 'orders-table', span: 4 }] },
+      ],
+    },
+    story: [
+      { id: 'total', title: 'What came in', text: 'Revenue and orders for the regions on show.', parts: ['revenue', 'orders-count'] },
+      { id: 'regions', title: 'Where it came from', text: 'Each region, split by plan.', parts: ['revenue-by-region'] },
+    ],
+  }) as unknown as DataJson;
+
+/** The sales page's answer under the filters and clicks it was sent, worked out from its 240 orders like the engine does. */
+const salesAnswer = (body: QueryBody): DataResultsResponse => {
+  const given = body.filters ?? {};
+  const rejected: DataResultsResponse['rejected'] = [];
+  let rows = SALES;
+  const keep = (test: (sale: Sale) => boolean): void => {
+    rows = rows.filter(test);
+  };
+  if (Object.hasOwn(given, 'region')) {
+    const v = given.region;
+    if (v === '' || v === undefined) rows = rows;
+    else if (typeof v === 'string' && SALES_REGIONS.includes(v)) keep((sale) => sale.region === v);
+    else rejected.push({ filter: 'region', message: REFUSED });
+  }
+  if (Object.hasOwn(given, 'plan')) {
+    const v = given.plan;
+    if (Array.isArray(v) && v.length === 0) rows = rows;
+    else if (Array.isArray(v) && v.every((one) => typeof one === 'string' && SALES_PLANS.includes(one))) keep((sale) => v.includes(sale.plan));
+    else rejected.push({ filter: 'plan', message: REFUSED });
+  }
+  if (Object.hasOwn(given, 'period')) {
+    const v = given.period as { from?: string; to?: string } | null;
+    const valid = (d: unknown): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= '2026-09-21' && d <= '2026-12-19';
+    const from = v?.from;
+    const to = v?.to;
+    if (v === null || typeof v !== 'object' || (from === undefined && to === undefined)) rows = rows;
+    else if ((from === undefined || valid(from)) && (to === undefined || valid(to)) && !(from !== undefined && to !== undefined && from > to)) keep((sale) => (from === undefined || isoOfDay(sale.day) >= from) && (to === undefined || isoOfDay(sale.day) <= to));
+    else rejected.push({ filter: 'period', message: REFUSED });
+  }
+  if (Object.hasOwn(given, 'customer')) {
+    const v = given.customer;
+    if (v === '' || v === undefined) rows = rows;
+    else if (typeof v === 'string' && /^[\p{L}\p{N} .,\-_@'&]{0,30}$/u.test(v)) keep((sale) => sale.customer.toLowerCase().includes(v.toLowerCase()));
+    else rejected.push({ filter: 'customer', message: REFUSED });
+  }
+  for (const click of body.clicks ?? []) {
+    if (click.column === 'region' || click.column === 'plan' || click.column === 'customer') keep((sale) => sale[click.column as 'region' | 'plan' | 'customer'] === click.value);
+  }
+  const none = rows.length === 0;
+  const total = rows.reduce((sum, sale) => sum + sale.amount, 0);
+  const noRows = (part: string): PartResult => ({ part, state: 'no-rows', message: null, asOf: AS_OF, stale: false, data: null });
+  const results: PartResult[] = none
+    ? ['revenue', 'orders-count', 'average-order', 'share', 'revenue-by-region', 'plan-mix', 'orders-table'].map(noRows)
+    : [
+        ok('revenue', { kind: 'number', value: Math.round(total * 100) / 100, format: money }),
+        ok('orders-count', { kind: 'number', value: rows.length, format: { type: 'number' } }),
+        ok('average-order', { kind: 'number', value: Math.round((total / rows.length) * 100) / 100, format: money }),
+        ok('share', { kind: 'number', value: null, format: { type: 'percent' } }),
+        ok('revenue-by-region', {
+          kind: 'chart',
+          chart: 'bar',
+          stacked: true,
+          x: { label: 'Region', format: { type: 'text' }, values: SALES_REGIONS },
+          series: SALES_PLANS.map((plan) => ({ name: plan, values: SALES_REGIONS.map((region) => Math.round(rows.filter((s) => s.region === region && s.plan === plan).reduce((sum, s) => sum + s.amount, 0))) })),
+          y: { label: 'Revenue', format: money },
+        } as never),
+        ok('plan-mix', { kind: 'donut', slices: SALES_PLANS.map((plan) => ({ label: plan, value: rows.filter((s) => s.plan === plan).length })).filter((slice) => slice.value > 0), format: { type: 'number' } }),
+        ok('orders-table', {
+          kind: 'table',
+          dataset: 'sales',
+          editable: false,
+          columns: [
+            { name: 'Customer', label: 'Customer', format: { type: 'text' } },
+            { name: 'Region', label: 'Region', format: { type: 'text' } },
+            { name: 'Plan', label: 'Plan', format: { type: 'text' } },
+            { name: 'Amount', label: 'Amount', format: money },
+          ],
+          rows: rows.slice(0, 8).map((sale, i) => ({ id: `s${i}`, cells: [sale.customer, sale.region, sale.plan, sale.amount] })),
+          total: rows.length,
+        }),
+      ];
+  const wanted = body.parts;
+  return {
+    results: Array.isArray(wanted) ? results.filter((r) => wanted.includes(r.part)) : results,
+    formulas: [
+      { id: 'revenue', value: none ? null : total, reason: none ? 'there are no rows' : null },
+      { id: 'average-order', value: none ? null : total / rows.length, reason: none ? 'there are no rows' : null },
+      { id: 'cap', value: null, reason: CAP_SENTENCE },
+    ],
+    filterOptions: { region: { values: SALES_REGIONS, more: 0 } },
+    readAloud: [],
+    rejected,
+  };
+};
+
+// ---------------------------------------------------------------- saved rows (T11)
+
+/** `called`: with a date and time column too (the saved-many page). */
+const SAVED_DATASET = (called = false): Dataset => ({
+  id: 'targets',
+  title: 'Quarter targets',
+  columns: [
+    { name: 'region', type: 'text' },
+    { name: 'target', type: 'money', currency: 'EUR' },
+    { name: 'owner', type: 'text' },
+    { name: 'status', type: 'text', allowed: ['On track', 'At risk', 'Behind'] },
+    { name: 'done', type: 'yesno' },
+    { name: 'review', type: 'date' },
+    ...(called ? [{ name: 'called', type: 'datetime' as const }] : []),
+  ],
+  source: { kind: 'saved' },
+});
+const SAVED_TABLE_COLUMNS: { name: string; label: string; format: ValueFormat }[] = [
+  { name: 'region', label: 'Region', format: { type: 'text' } },
+  { name: 'target', label: 'Target', format: { type: 'money', currency: 'EUR' } },
+  { name: 'owner', label: 'Owner', format: { type: 'text' } },
+  { name: 'status', label: 'Status', format: { type: 'text' } },
+  { name: 'done', label: 'Done', format: { type: 'yesno' } },
+  { name: 'review', label: 'Review', format: { type: 'date' } },
+];
+const CALLED_COLUMN: { name: string; label: string; format: ValueFormat } = { name: 'called', label: 'Called', format: { type: 'datetime' } };
+const savedDefinition = (called = false): DataJson =>
+  ({
+    schema: 'design-chamber/data@1',
+    datasets: [SAVED_DATASET(called)],
+    formulas: [{ id: 'total-target', label: 'Total target', explain: 'Every region target added up.', expr: 'SUM(targets.target)' }],
+    parts: [
+      { id: 'total-target', kind: 'number', title: 'Total target', value: { formula: 'total-target' } },
+      { id: 'regions', kind: 'number', title: 'Regions', value: { expr: 'COUNT(targets)' } },
+      { id: 'target-by-region', kind: 'bar', title: 'Target by region', dataset: 'targets', x: { column: 'region' }, y: [{ measure: { expr: 'SUM(target)' }, label: 'Target' }], summary: 'Targets for each region.' },
+      { id: 'targets-table', kind: 'table', title: 'Quarter targets', dataset: 'targets', editable: true, columns: [...SAVED_TABLE_COLUMNS, ...(called ? [CALLED_COLUMN] : [])].map((c) => ({ column: c.name, label: c.label })) },
+    ],
+    layout: {
+      rows: [
+        { parts: [{ part: 'total-target', span: 1 }, { part: 'regions', span: 1 }] },
+        { parts: [{ part: 'target-by-region', span: 4 }] },
+        { parts: [{ part: 'targets-table', span: 4 }] },
+      ],
+    },
+  }) as unknown as DataJson;
+
+const SAVED_SEED_ROWS = (): { id: string; values: Record<string, RowValue> }[] => [
+  { id: 's_aaaaaaaaaa', values: { region: 'EU', target: 450000, owner: 'Sam', status: 'On track', done: true, review: '2026-12-01' } },
+  { id: 's_bbbbbbbbbb', values: { region: 'UK', target: 210000, owner: 'Priya', status: 'At risk', done: false, review: '2026-12-05' } },
+  { id: 's_cccccccccc', values: { region: 'US', target: 320000, owner: 'Jon', status: 'On track', done: false, review: '2026-12-10' } },
+  { id: 's_dddddddddd', values: { region: 'APAC', target: 110000, owner: 'Mei', status: 'Behind', done: false, review: '2026-12-12' } },
+  { id: 's_eeeeeeeeee', values: { region: 'LATAM', target: 90000, owner: 'Ana', status: 'At risk', done: false, review: '2026-12-15' } },
+];
+
 // ---------------------------------------------------------------- the small pages
 
 const emptyDefinition = (): DataJson => ({ schema: 'design-chamber/data@1', datasets: [], parts: [] }) as unknown as DataJson;
@@ -381,7 +711,8 @@ const spendDefinition = (): DataJson =>
 
 // ---------------------------------------------------------------- the fake
 
-type Page = { systemTokensCss?: string; title: string; definition: () => DataJson; results: () => PartResult[]; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; /** Parts the agent took off the page (`dropPart`). */ droppedParts?: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
+type QueryBody = { filters?: Record<string, unknown>; clicks?: { column: string; value: string }[]; parts?: string[]; view?: string; step?: string };
+type Page = { systemTokensCss?: string; title: string; definition: () => DataJson; results: () => PartResult[]; compute?: (body: QueryBody) => DataResultsResponse; failLoads: number; change?: AgentChange; datasets: DatasetView[]; removed: Set<string>; /** Parts the agent took off the page (`dropPart`). */ droppedParts?: Set<string>; broken?: boolean; warnings?: { code: string; message: string }[] };
 
 /** A source as the Sources panel lists it. */
 const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {}): DatasetView => ({
@@ -399,6 +730,7 @@ const datasetView = (id: string, title: string, fields: Partial<DatasetView> = {
   approval: 'none',
   certifiedIn: null,
   verified: null,
+  loadedWith: null,
   badValues: 0,
   usedBy: [],
   ...fields,
@@ -419,6 +751,8 @@ const SEED_SOURCES: Readonly<Record<string, () => DatasetView[]>> = {
   ],
   'churn-analysis': () => [datasetView('accounts', 'Accounts', { rows: 2_480, columns: 9, bytes: 210_000 })],
   'marketing-spend': () => [datasetView('spend', 'Spend', { rows: 365, columns: 4, bytes: 18_900 })],
+  'quarter-targets': () => [datasetView('targets', 'Quarter targets', { kind: 'saved', rows: 5, columns: 6, bytes: 950, source: { summary: 'Rows saved in this page', full: null, tool: null, link: null, file: null }, usedBy: ['target-by-region', 'targets-table'] })],
+  'saved-full': () => [datasetView('targets', 'Quarter targets', { kind: 'saved', rows: DATA_SAVED_ROWS_MAX, columns: 6, bytes: 140_000, source: { summary: 'Rows saved in this page', full: null, tool: null, link: null, file: null }, usedBy: ['targets-table'] })],
 };
 
 /** A dataset id from a file name, as the service makes one (lower case, a letter first, unique on the page). */
@@ -437,6 +771,73 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   const counts = { query: 0, trace: 0, rows: 0 };
   let lastTrace: TraceRef | null = null;
   let firstReplyTries = 0;
+  let queryFailures = 0;
+  let lastQueryBody: { filters: Record<string, unknown>; clicks: { column: string; value: string }[] } | null = null;
+  const savedFiles = new Map<string, { sha: string; rows: { id: string; values: Record<string, RowValue> }[] }>();
+  const savedUndos = new Map<string, { slug: string; dataset: string; removed: { index: number; row: { id: string; values: Record<string, RowValue> } }[]; until: number }>();
+  const savedLog: { patches: { baseSha: string; ops: unknown[] }[]; undos: string[] } = { patches: [], undos: [] };
+  let savedShaTick = 0;
+  let savedRowCounter = 0;
+  let savedUndoCounter = 0;
+  const savedKey = (slug: string, dataset: string): string => `${slug}/${dataset}`;
+  const nextSavedSha = (slug: string): string => {
+    savedShaTick += 1;
+    return `saved-${slug}-${savedShaTick}`;
+  };
+  const newSavedId = (): string => {
+    savedRowCounter += 1;
+    return `s_${savedRowCounter.toString(36).padStart(10, '0')}`;
+  };
+  const savedTyped = (value: RowValue | undefined, column: Dataset['columns'][number]): RowValue => {
+    if (value === null || value === undefined) return null;
+    if (column.type === 'text') return typeof value === 'string' ? value : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value);
+    const typed = typeCell(value as Cell, column.type, DEFAULT_VALUE_CONTEXT, column.currency);
+    return typeof typed === 'symbol' ? null : (typed as RowValue);
+  };
+  const savedAnswer = (slug: string, body: QueryBody): DataResultsResponse => {
+    const dataset = SAVED_DATASET(slug === 'saved-many');
+    const file = savedFiles.get(savedKey(slug, dataset.id)) ?? { sha: '', rows: [] };
+    // The page's Region filter (`seedSavedMany`), so an added blank row is one the filter hides.
+    const region = body.filters?.region;
+    const doc = typeof region === 'string' && region !== '' ? { sha: file.sha, rows: file.rows.filter((row) => row.values.region === region) } : file;
+    const cells = doc.rows.map((row) => dataset.columns.map((column) => savedTyped(Object.hasOwn(row.values, column.name) ? row.values[column.name] : undefined, column)));
+    let total = 0;
+    const byRegion = new Map<string, number>();
+    for (const row of cells) {
+      const target = typeof row[1] === 'number' ? row[1] : 0;
+      total += target;
+      const region = typeof row[0] === 'string' && row[0] !== '' ? row[0] : 'Other';
+      byRegion.set(region, (byRegion.get(region) ?? 0) + target);
+    }
+    const results: PartResult[] = [
+      ok('total-target', { kind: 'number', value: Math.round(total * 100) / 100, format: money }),
+      ok('regions', { kind: 'number', value: cells.length, format: { type: 'number' } }),
+      ok('target-by-region', { kind: 'chart', chart: 'bar', x: { label: 'Region', format: { type: 'text' }, values: [...byRegion.keys()] }, series: [{ name: 'Target', values: [...byRegion.values()] }], y: { label: 'Target', format: money } }),
+      ok('targets-table', {
+        kind: 'table',
+        dataset: 'targets',
+        editable: true,
+        columns: slug === 'saved-many' ? [...SAVED_TABLE_COLUMNS, CALLED_COLUMN] : SAVED_TABLE_COLUMNS,
+        rows: doc.rows.slice(0, DATA_TABLE_PAGE_ROWS).map((row, index) => ({ id: row.id, cells: cells[index] ?? [] })),
+        total: cells.length,
+        sha: doc.sha,
+        ...(cells.length > DATA_TABLE_PAGE_ROWS ? { rowIds: doc.rows.map((row) => row.id) } : {}),
+      } as never),
+    ];
+    // A page with no rows answers as the service does (`needRows` in src/shared/data/query/page.ts): a state, no data.
+    if (cells.length === 0) {
+      const none = file.rows.length === 0 ? ({ state: 'empty', message: NO_DATA } as const) : ({ state: 'no-rows', message: NO_ROWS } as const);
+      results.forEach((result, index) => void (results[index] = { ...result, ...none, data: null }));
+    }
+    const wanted = body.parts;
+    return {
+      results: Array.isArray(wanted) ? results.filter((r) => wanted.includes(r.part)) : results,
+      formulas: [{ id: 'total-target', value: Math.round(total * 100) / 100, reason: null }],
+      filterOptions: slug === 'saved-many' ? { region: { values: ['EU', 'UK'], more: 0 } } : {},
+      readAloud: [],
+      rejected: [],
+    };
+  };
 
   const pageOf = (slug: string | undefined): Page => {
     const page = slug === undefined ? undefined : pages.get(slug);
@@ -552,7 +953,34 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
 
   const wait = (): Promise<void> => (hold > 0 ? new Promise((resolve) => setTimeout(resolve, hold)) : Promise.resolve());
 
+  // T13: comments on a data page's parts, as the service keeps them, and hand edits to its data.json (route 20).
+  const comments = fakeDataComments({ known: (slug) => pages.has(slug), changed: (slug) => deps.emitEvent({ slug, kind: 'comments' }) });
+  const commentsOf = comments.of;
+  const sentPrompts: string[] = [];
+  const commentRoutes: Partial<Record<RouteKey, Handler>> = {
+    ...comments.routes,
+    'POST /data/:slug/edits': (req) => {
+      const slug = req.params.slug ?? '';
+      const page = pageOf(slug);
+      const body = req.body as { baseSha?: string; ops?: unknown };
+      if (body.baseSha !== `sha-${slug}-${shaTick}`) throw new ServiceError('stale', 'This data page changed since you opened it.');
+      const ops = parseDataEditOps(body.ops);
+      if (!ops.ok) throw new ServiceError(ops.refusal.code, ops.refusal.message);
+      const definition = definitionOf(page);
+      const applied = applyDataEdits(structuredClone(definition) as unknown as Record<string, unknown>, definition, ops.ops);
+      if (!applied.ok) throw new ServiceError(applied.refusal.code, applied.refusal.message);
+      const next = applied.raw as unknown as DataJson;
+      page.definition = () => next;
+      page.droppedParts = undefined;
+      shaTick += 1;
+      // A chart shown as a donut draws from the same numbers in the donut's shape, as the service's query would.
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+      return response(slug, page);
+    },
+  };
+
   const handlers: Partial<Record<RouteKey, Handler>> = {
+    ...commentRoutes,
     'GET /data/:slug': (req) => {
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
@@ -560,14 +988,20 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         page.failLoads -= 1;
         throw new ServiceError('internal', 'Design Chamber’s service couldn’t read data.json.');
       }
-      return response(slug, page);
+      return { ...response(slug, page), comments: commentsOf(slug).map((one) => ({ ...one })) };
     },
     'POST /data/:slug/query': async (req): Promise<DataResultsResponse> => {
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
       counts.query += 1;
       await wait();
-      const body = (req.body ?? {}) as { parts?: string[]; view?: string; step?: string };
+      if (queryFailures > 0) {
+        queryFailures -= 1;
+        throw new ServiceError('internal', 'Design Chamber’s service isn’t answering.');
+      }
+      const body = (req.body ?? {}) as QueryBody;
+      lastQueryBody = { filters: body.filters ?? {}, clicks: body.clicks ?? [] };
+      if (page.compute !== undefined) return page.compute(body);
       let all = page.results();
       if (slug === 'support-desk') {
         firstReplyTries += body.parts === undefined || body.parts.includes('first-reply') ? 1 : 0;
@@ -587,7 +1021,18 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         traceFailures -= 1;
         throw new ServiceError('internal', 'The numbers couldn’t be read just now.');
       }
-      return trace(slug, ref);
+      const traced = trace(slug, ref);
+      if (pageOf(slug).compute !== undefined) {
+        // The filters it was sent, in the engine's words ("Region is EU").
+        const sent = ((req.body as { filters?: Record<string, unknown> }).filters ?? {});
+        const labels: Record<string, string> = { region: 'Region', plan: 'Plan', period: 'Period', customer: 'Customer' };
+        traced.filters = Object.entries(sent).filter(([, v]) => v !== '' && !(Array.isArray(v) && v.length === 0)).map(([k, v]) => `${labels[k] ?? k} is ${Array.isArray(v) ? v.join(' or ') : typeof v === 'object' && v !== null ? `${(v as { from?: string }).from ?? ''} to ${(v as { to?: string }).to ?? ''}` : String(v)}`);
+        traced.dataset = { id: 'sales', title: 'Sales' };
+        traced.rowsTotal = SALES.length;
+        traced.rowsUsed = salesAnswer({ filters: sent }).results.find((r) => r.part === 'orders-count' && r.state === 'ok')?.data !== null ? (salesAnswer({ filters: sent }).results.find((r) => r.part === 'orders-count')?.data as { value?: number } | null)?.value ?? 0 : 0;
+        if (ref.part === 'revenue' || ref.part === 'average-order') traced.formula = { text: ref.part === 'revenue' ? 'SUM(sales.amount)' : 'revenue / COUNT(sales)', explain: ref.part === 'revenue' ? 'The amount of every order added up.' : 'Revenue divided by the number of orders.' };
+      }
+      return traced;
     },
     'GET /data/:slug/parts/:part/picture': (req) => {
       const slug = req.params.slug ?? '';
@@ -611,12 +1056,51 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       counts.rows += 1;
       return rows((req.body ?? {}) as { dataset?: string; ref?: TraceRef; offset?: number; limit?: number });
     },
+    'POST /data/:slug/sources/preview': (req) => {
+      const slug = req.params.slug ?? '';
+      pageOf(slug);
+      const body = (req.body ?? {}) as DataPreviewBody;
+      if (typeof body.uploadId !== 'string') throw new ServiceError('bad-request', 'Preview an upload or one of the page’s sources, one of the two.');
+      const upload = uploads.get(body.uploadId);
+      if (upload === undefined || upload.deleted) throw new ServiceError('not-found', 'That upload is gone or has expired. Add the file again.');
+      const name = body.name ?? 'book.xlsx';
+      if (!/\.xlsx$/i.test(name)) return refusedPreview("This file isn't a workbook.");
+      if (/broken/i.test(name)) return refusedPreview("This isn't an Excel workbook Design Chamber can read. Save it as CSV first, then add it.");
+      const book = bookFor(name);
+      if (previewFailures > 0) {
+        previewFailures -= 1;
+        throw new ServiceError('conflict', 'The file changed while it was read.');
+      }
+      const chosenName = body.sheet ?? book.find((sheet) => !sheet.hidden)?.name ?? book[0]?.name;
+      const sheet = book.find((one) => one.name === chosenName);
+      if (sheet === undefined) return refusedPreview("The sheet this data came from isn't in the file any more. Pick a sheet.", sheetsOf(book));
+      if (sheet.columns.length === 0) return refusedPreview('This sheet has no rows.', sheetsOf(book, sheet));
+      const asData = sheet.unsure === true && body.read?.header === false;
+      const names = asData ? sheet.columns.map((_, n) => `Column ${n + 1}`) : sheet.columns.map((column) => column.name);
+      const previewRows = asData ? [sheet.columns.map((column) => column.name), ...sheet.preview] : sheet.preview;
+      return {
+        refused: null,
+        encoding: 'utf-8',
+        delimiter: null,
+        header: !asData,
+        headerSure: sheet.unsure !== true || body.read?.header !== undefined,
+        decimal: '.',
+        dateOrder: null,
+        sheets: sheetsOf(book, sheet),
+        columns: sheet.columns.map((column, at) => {
+          const type = body.columns?.find((one) => one.name === names[at])?.type ?? column.type;
+          return { name: names[at] ?? '', type, bad: type === 'number' ? previewRows.filter((row) => Number.isNaN(Number(row[at]))).length : 0 };
+        }),
+        rows: previewRows.slice(0, DATA_PREVIEW_ROWS),
+        duplicateNames: [],
+      } satisfies DataPreviewResponse;
+    },
     'POST /data/:slug/sources': async (req) => {
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
       const body = req.body as AddDataSourceBody;
       const upload = takeUpload(body.uploadId);
-      log.adds.push({ slug, name: body.name, uploadId: body.uploadId, read: body.read, columns: body.columns });
+      log.adds.push({ slug, name: body.name, uploadId: body.uploadId, read: body.read, columns: body.columns, ...(body.sheet === undefined ? {} : { sheet: body.sheet }) });
       await wait();
       refuseIfAsked();
       const id = idOf(body.name, page.datasets.map((d) => d.id));
@@ -627,7 +1111,7 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
           columns: body.columns.length,
           bytes: Math.round((upload.total * 3) / 4),
           acceptedAt: new Date().toISOString(),
-          source: { summary: `sources/${body.name}`, full: null, tool: null, link: null, file: { name: body.name, encoding: body.read.encoding ?? 'utf-8', delimiter, sheet: null } },
+          source: { summary: `sources/${body.name}`, full: null, tool: null, link: null, file: { name: body.name, encoding: body.read.encoding ?? 'utf-8', delimiter, sheet: body.sheet ?? null } },
         }),
       );
       return changed(slug, page);
@@ -636,9 +1120,9 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const slug = req.params.slug ?? '';
       const page = pageOf(slug);
       const id = req.params.dataset ?? '';
-      const body = req.body as { uploadId: string };
+      const body = req.body as { uploadId: string; sheet?: string };
       const upload = takeUpload(body.uploadId);
-      log.replaces.push({ slug, dataset: id, uploadId: body.uploadId });
+      log.replaces.push({ slug, dataset: id, uploadId: body.uploadId, ...(body.sheet === undefined ? {} : { sheet: body.sheet }) });
       await wait();
       refuseIfAsked();
       const at = page.datasets.findIndex((d) => d.id === id);
@@ -674,6 +1158,62 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       page.datasets.splice(Math.min(kept.at, page.datasets.length), 0, kept.dataset);
       return changed(slug, page);
     },
+    'PATCH /data/:slug/saved/:dataset': (req) => {
+      const slug = req.params.slug ?? '';
+      const datasetId = req.params.dataset ?? '';
+      pageOf(slug);
+      const body = (req.body ?? {}) as { baseSha?: unknown; ops?: unknown };
+      savedLog.patches.push({ baseSha: String(body.baseSha ?? ''), ops: Array.isArray(body.ops) ? body.ops : [] });
+      const ops = parseSavedOps(body.ops);
+      if (!ops.ok) throw new ServiceError(ops.refusal.code, ops.refusal.message);
+      const key = savedKey(slug, datasetId);
+      let doc = savedFiles.get(key);
+      if (doc === undefined) {
+        doc = { sha: nextSavedSha(slug), rows: [] };
+        savedFiles.set(key, doc);
+      }
+      if (ops.ops.length === 0) return { sha: doc.sha, rows: doc.rows, undoId: null } satisfies SavedRowsResponse;
+      if (typeof body.baseSha !== 'string') throw new ServiceError('bad-request', 'Say which saved rows you saw with "baseSha".');
+      if (body.baseSha !== doc.sha) throw new ServiceError('stale', SAVED_SENTENCES.stale);
+      const dataset = SAVED_DATASET(slug === 'saved-many');
+      const live = doc.rows.map((row) => row.id);
+      const applied = applySavedOps({ dataset, rows: doc.rows, live, ops: ops.ops, now: new Date().toISOString(), newId: newSavedId });
+      if (!applied.ok) throw new ServiceError(applied.refusal.code, applied.refusal.message);
+      const nextRows = (applied.rows as { id: string; values: Record<string, RowValue> }[]).map((row) => ({ id: row.id, values: row.values }));
+      let undoId: string | null = null;
+      if (applied.removed.length > 0) {
+        savedUndoCounter += 1;
+        undoId = `su_${savedUndoCounter.toString(16).padStart(20, '0')}`;
+        savedUndos.set(undoId, { slug, dataset: datasetId, removed: applied.removed as { index: number; row: { id: string; values: Record<string, RowValue> } }[], until: Date.now() + 30_000 });
+      }
+      doc = { sha: nextSavedSha(slug), rows: nextRows };
+      savedFiles.set(key, doc);
+      return { sha: doc.sha, rows: doc.rows, undoId } satisfies SavedRowsResponse;
+    },
+    'POST /data/:slug/saved/:dataset/undo': (req) => {
+      const slug = req.params.slug ?? '';
+      const datasetId = req.params.dataset ?? '';
+      pageOf(slug);
+      const body = (req.body ?? {}) as { undoId?: unknown };
+      const undoId = typeof body.undoId === 'string' ? body.undoId : '';
+      savedLog.undos.push(undoId);
+      const undo = savedUndos.get(undoId);
+      if (undo === undefined || undo.slug !== slug || undo.dataset !== datasetId || undo.until < Date.now()) throw new ServiceError('not-found', SAVED_SENTENCES.undoGone);
+      savedUndos.delete(undoId);
+      const key = savedKey(slug, datasetId);
+      const doc = savedFiles.get(key) ?? { sha: nextSavedSha(slug), rows: [] };
+      const ids = new Set(doc.rows.map((row) => row.id));
+      const rows = [...doc.rows];
+      for (const one of [...undo.removed].reverse()) {
+        const id = one.row.id;
+        if (typeof id !== 'string' || ids.has(id)) continue;
+        rows.splice(Math.min(one.index, rows.length), 0, one.row);
+        ids.add(id);
+      }
+      const next = { sha: nextSavedSha(slug), rows };
+      savedFiles.set(key, next);
+      return { sha: next.sha, rows: next.rows, undoId: null } satisfies SavedRowsResponse;
+    },
   };
 
   // ---------------------------------------------------------------- staged uploads and new pages
@@ -684,6 +1224,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   let undoN = 0;
   let slowChunk = 0;
   let addFailures = 0;
+  let previewFailures = 0;
+  let uploadFailures = 0;
   let addFailMessage = 'The service couldn’t read the file.';
   let createFailures = 0;
   const log: FakeDataLog = { uploads: [], adds: [], replaces: [], removes: [], undos: [], creates: [], prompts: [] };
@@ -720,6 +1262,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       uploadN += 1;
       const uploadId = `u_fakedata${String(uploadN).padStart(8, '0')}`;
       const body = req.body as CreateUploadBody;
+      // One data file is staged at a time, as the service holds it.
+      if ([...uploads.values()].some((upload) => !upload.deleted && !upload.used)) throw new ServiceError('conflict', 'Another data file is still uploading. Wait a moment and try again.');
       uploads.set(uploadId, { total: body.total, received: 0, chunks: 0, deleted: false, used: false });
       logUpload(uploadId);
       return { uploadId };
@@ -728,6 +1272,10 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const id = req.params.id ?? '';
       const upload = uploads.get(id);
       if (upload === undefined || upload.deleted) throw new ServiceError('not-found', 'That upload is gone or has expired. Send the file again.');
+      if (uploadFailures > 0) {
+        uploadFailures -= 1;
+        throw new ServiceError('internal', 'The connection dropped.');
+      }
       const { data } = req.body as { data: string };
       if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) throw new ServiceError('bad-request', 'This part of the file isn’t valid base64. Send the file again.');
       if (slowChunk > 0) await new Promise((resolve) => setTimeout(resolve, slowChunk));
@@ -766,7 +1314,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const slug = req.params.slug ?? '';
       const summary = summaries.get(slug);
       if (summary === undefined) throw new ServiceError('not-found', 'That data page isn’t there any more.');
-      const body = (req.body ?? {}) as { sessionId?: string | null };
+      const body = (req.body ?? {}) as { sessionId?: string | null; projectDirectory?: string };
+      if (body.projectDirectory !== undefined) {
+        const next = { ...summary, projectDirectory: body.projectDirectory };
+        summaries.set(slug, next);
+        deps.updateArtifact(next);
+      }
       if (body.sessionId !== undefined) linkPage(slug, body.sessionId);
       return { design: null, artifact: summaries.get(slug) };
     },
@@ -807,6 +1360,14 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       log.prompts.push(slug);
       const title = summaries.get(slug)?.title ?? slug;
       const chip: DesignChip = { providerId: CHIP_PROVIDER_ID, id: `design:${slug}`, title, url: chipUrlOf('design', slug, ''), text: 'Continue this data page.', data: { slug, kind: 'data' } };
+      const asked = req.body as { purpose?: string; commentIds?: string[]; text?: string };
+      if (asked.purpose === 'revision') {
+        const open = commentsOf(slug).filter((one) => one.status === 'open' && (asked.commentIds === undefined || asked.commentIds.includes(one.id)));
+        const lines = open.map((one) => `${String((one.anchor as { part?: unknown }).part)} ${dataAnchorWords(one.anchor as never)}: ${one.body}`);
+        sentPrompts.push(lines.join('\n'));
+        return { text: `[Design Chamber] Comments on "${title}".\n${lines.join('\n')}`, commentIds: open.map((one) => one.id), omitted: [], chip, handEdits: null };
+      }
+      if (asked.purpose === 'ask') sentPrompts.push(asked.text ?? '');
       return { text: `[Design Chamber] Continue the data page "${title}".`, commentIds: [], omitted: [], chip, handEdits: null };
     },
     // A data page's ZIP: the service answers at once with the saved file (WP-D8); the answer has no notes field.
@@ -845,6 +1406,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
   };
 
   const hooks: FakeDataHooks = {
+    failUploads: (n: number) => {
+      uploadFailures = n;
+    },
+    failPreviews: (n: number) => {
+      previewFailures = n;
+    },
     seed: () => {
       if (pages.size > 0) return;
       add('store-performance', 'Store performance', { definition: storeDefinition, results: storeResults });
@@ -855,9 +1422,67 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       add('marketing-spend', 'Marketing spend', { definition: spendDefinition, results: () => [ok('total-spend', { kind: 'number', value: 48_210, format: money })] }, 1);
     },
     link: linkPage,
+    putComment: (slug, anchor, body) => {
+      commentRoutes['POST /designs/:slug/comments']?.({ params: { slug }, query: {}, body: { anchor, body } });
+    },
+    commentLog: (slug) => ({ comments: commentsOf(slug).map((one) => ({ ...one })), prompts: [...sentPrompts] }),
     seedStory: () => {
       hooks.seed();
       if (!pages.has('launch-story')) add('launch-story', 'Launch review', { definition: storyDefinition, results: storeResults });
+    },
+    seedFilters: (stepRegions) => {
+      if (pages.has('regional-sales')) return;
+      const stepped = (): DataJson => {
+        const base = salesDefinition();
+        return stepRegions === undefined ? base : { ...base, story: (base.story ?? []).map((step, i) => ({ ...step, filters: { region: stepRegions[i] ?? '' } })) };
+      };
+      add('regional-sales', 'Regional sales', { definition: stepped, results: () => salesAnswer({}).results, compute: salesAnswer });
+    },
+    seedSaved: () => {
+      if (pages.has('quarter-targets')) return;
+      savedFiles.set(savedKey('quarter-targets', 'targets'), { sha: `saved-quarter-targets-0`, rows: SAVED_SEED_ROWS() });
+      savedShaTick += 1;
+      add('quarter-targets', 'Quarter targets', {
+        definition: () => savedDefinition(),
+        results: () => savedAnswer('quarter-targets', {}).results,
+        compute: (body) => savedAnswer('quarter-targets', body),
+      });
+    },
+    seedSavedFull: () => {
+      if (pages.has('saved-full')) return;
+      const rows: { id: string; values: Record<string, RowValue> }[] = Array.from({ length: DATA_SAVED_ROWS_MAX }, (_, i) => ({ id: `s_f${i.toString(36).padStart(9, '0')}`, values: (i === 0 ? { region: 'EU', target: 1 } : {}) as Record<string, RowValue> }));
+      savedFiles.set(savedKey('saved-full', 'targets'), { sha: 'saved-saved-full-0', rows });
+      savedShaTick += 1;
+      add('saved-full', 'All targets', {
+        definition: () => savedDefinition(),
+        results: () => savedAnswer('saved-full', {}).results,
+        compute: (body) => savedAnswer('saved-full', body),
+      });
+    },
+    seedSavedMany: () => {
+      if (pages.has('saved-many')) return;
+      const rows = Array.from({ length: 150 }, (_, i) => ({ id: `s_m${i.toString(36).padStart(9, '0')}`, values: { region: i % 3 === 0 ? 'UK' : 'EU', target: 1000 + i, owner: `Owner ${i + 1}`, called: '2026-12-23T10:00:45Z' } as Record<string, RowValue> }));
+      savedFiles.set(savedKey('saved-many', 'targets'), { sha: 'saved-saved-many-0', rows });
+      savedShaTick += 1;
+      add('saved-many', 'Many targets', {
+        definition: () => ({ ...(savedDefinition(true) as unknown as Record<string, unknown>), filters: [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'targets', column: 'region' }], rule: { values: 'column' } }] }) as unknown as DataJson,
+        results: () => savedAnswer('saved-many', {}).results,
+        compute: (body) => savedAnswer('saved-many', body),
+      });
+    },
+    agentEditSaved: (slug, dataset, rowId, column, value) => {
+      const key = savedKey(slug, dataset);
+      const doc = savedFiles.get(key);
+      if (doc === undefined) return;
+      const row = doc.rows.find((one) => one.id === rowId);
+      if (row === undefined) return;
+      // A new file, as the agent's write is: answers already sent keep the rows they had.
+      savedFiles.set(key, { sha: nextSavedSha(slug), rows: doc.rows.map((one) => (one === row ? { id: one.id, values: { ...one.values, [column]: value } } : one)) });
+    },
+    savedLog: () => ({ patches: savedLog.patches.map((one) => ({ ...one })), undos: [...savedLog.undos] }),
+    lastQuery: () => lastQueryBody,
+    failQueries: (n) => {
+      queryFailures = Math.max(0, n);
     },
     holdQueries: (ms) => {
       hold = Math.max(0, ms);

@@ -50,7 +50,7 @@ const row = (id: string, name: string, status: 'ready' | 'draft' = 'ready'): Row
 /** A host that records `[directory, text]` per call and answers `answer`. */
 const fakeHost = () => {
   const calls: [string | null, string][] = [];
-  const host: HostCalls & { answer: 'saved' | 'unavailable' | 'refused' } = {
+  const host: Pick<HostCalls, 'setInstructions' | 'setMark'> & { answer: 'saved' | 'unavailable' | 'refused' } = {
     answer: 'saved',
     async setInstructions(text, directory = null) {
       calls.push([directory, text]);
@@ -62,7 +62,7 @@ const fakeHost = () => {
 };
 
 /** One service run over a shared instructions.json: the settings, systems and events the test controls. */
-const run = (file: string, state: { settings: Pick<SettingsFile, 'systemDefault' | 'systemPins'>; systems: Row[] }, host: HostCalls) => {
+const run = (file: string, state: { settings: Pick<SettingsFile, 'systemDefault' | 'systemPins'>; systems: Row[] }, host: Pick<HostCalls, 'setInstructions'>) => {
   const settingsListeners = new Set<() => void>();
   const hubListeners = new Set<(event: ChangeEvent) => void>();
   const pins: PinSyncDeps = {

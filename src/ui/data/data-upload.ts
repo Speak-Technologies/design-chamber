@@ -22,9 +22,20 @@ export type DataUpload = {
   cancel: () => void;
 };
 
+/** One data file is staged at a time, so a new upload waits for the ones being stopped or freed (else 409). */
+let freeing: Promise<unknown> = Promise.resolve();
+const alsoFreeing = (work: Promise<unknown>): void => {
+  freeing = Promise.all([freeing, work.catch(() => undefined)]);
+};
+
 /** Frees a finished upload nobody will use (its sheet closed before the file was added). A failed delete expires. */
-export const freeUpload = async (uploadId: string): Promise<void> => {
-  await client.call('DELETE /uploads/:id', { params: { id: uploadId } }).catch(() => undefined);
+export const freeUpload = (uploadId: string): Promise<void> => {
+  const work = client.call('DELETE /uploads/:id', { params: { id: uploadId } }).then(
+    () => undefined,
+    () => undefined,
+  );
+  alsoFreeing(work);
+  return work;
 };
 
 /** Characters of the whole file as base64: what `total` counts for a base64 upload. */
@@ -40,7 +51,10 @@ export const uploadDataFile = (file: Blob, onProgress: (fraction: number) => voi
     // The error the person needs is the one that stopped the upload; a failed delete expires on its own.
     await client.call('DELETE /uploads/:id', { params: { id } }).catch(() => undefined);
   };
+  const before = freeing;
   const run = async (): Promise<string> => {
+    await before;
+    if (cancelled) throw new UploadCancelled();
     const created = await client.call('POST /uploads', { body: { total: base64Length(file.size), encoding: 'base64', purpose: 'data-file' } });
     uploadId = created.uploadId;
     if (cancelled) throw new UploadCancelled();
@@ -67,6 +81,7 @@ export const uploadDataFile = (file: Blob, onProgress: (fraction: number) => voi
     done,
     cancel: () => {
       cancelled = true;
+      alsoFreeing(done);
     },
   };
 };

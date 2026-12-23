@@ -6,6 +6,7 @@
 // Pure: no DOM.
 
 import type { ExportJobBody } from '../../shared/api.ts';
+import type { FilterValue } from '../../shared/data/types.ts';
 import { NOTHING_LAID_OUT_SENTENCE } from '../../shared/data/view-plan.ts';
 import type { MenuEntry, MenuNotes } from '../components/kit.ts';
 import { NO_BROWSER_REASON } from './export-sheet-model.ts';
@@ -41,7 +42,22 @@ export type DataExportInput = {
   /** The page has a story with at least one step. */
   story: boolean;
   datasets: readonly { id: string; title: string }[];
+  /** A bar on the page was clicked to filter it: an export can't carry that, and says so. */
+  clicked?: boolean;
 };
+
+export const DATA_EXPORT_CLICKS_LINE = 'Bars you clicked aren’t included in exports.';
+
+/** The two answers to "which numbers?", asked only when the page is filtered. A CSV and the ZIP hold everything anyway. */
+export const DATA_EXPORT_FILTERED_ID = 'data-scope:filtered';
+export const DATA_EXPORT_WHOLE_ID = 'data-scope:whole';
+export const dataExportScopeEntries = (): MenuEntry[] => [
+  { id: DATA_EXPORT_FILTERED_ID, label: 'With the filters I see' },
+  { id: DATA_EXPORT_WHOLE_ID, label: 'The whole page' },
+];
+export const dataExportScopeNotes = (sentence: string, clicked: boolean): MenuNotes => ({ title: sentence, ...(clicked ? { lead: DATA_EXPORT_CLICKS_LINE } : {}) });
+/** Whether a choice draws the page, so the filters change what is in the file. */
+export const exportTakesFilters = (choice: DataExportChoice): boolean => choice.kind === 'html' || choice.kind === 'png' || choice.kind === 'pdf';
 
 /** The row id for a choice (`data-csv:orders`, `data-png:story`, `data-html`, `data-zip`). */
 export const dataExportId = (choice: DataExportChoice): string => {
@@ -71,17 +87,17 @@ export const parseDataExportId = (id: string): DataExportChoice | null => {
   return null;
 };
 
-/** The job a choice starts, with no filters (an export holds the page's whole data); null for the ZIP, which is not a job. */
-export const dataExportBody = (choice: DataExportChoice, slug: string): ExportJobBody | null => {
+/** The job a choice starts, with the filters the user chose to carry (none: the whole page); null for the ZIP, which is not a job. */
+export const dataExportBody = (choice: DataExportChoice, slug: string, filters: Record<string, FilterValue> = {}): ExportJobBody | null => {
   switch (choice.kind) {
     case 'csv':
       return { kind: 'data-csv', slug, options: { dataset: choice.dataset } };
     case 'html':
-      return { kind: 'data-html', slug };
+      return { kind: 'data-html', slug, ...(Object.keys(filters).length > 0 ? { filters } : {}) };
     case 'png':
-      return { kind: 'data-png', slug, options: { view: choice.view, width: 1280, scale: 2, filters: {} } };
+      return { kind: 'data-png', slug, options: { view: choice.view, width: 1280, scale: 2, filters } };
     case 'pdf':
-      return { kind: 'data-pdf', slug, options: { view: choice.view, filters: {} } };
+      return { kind: 'data-pdf', slug, options: { view: choice.view, filters } };
     case 'zip':
       return null;
   }
@@ -112,6 +128,6 @@ export const dataExportEntries = (input: DataExportInput): MenuEntry[] => {
 /** The menu's own lines: the data sentence at the foot (wherever something can be exported), and at the top why rows are off. */
 export const dataExportNotes = (input: DataExportInput): MenuNotes => {
   if (input.phone) return {};
-  const lead = input.busy ? DATA_EXPORT_BUSY_LINE : input.broken ? DATA_EXPORT_BROKEN_LINE : (input.missing ?? (input.empty ? NOTHING_LAID_OUT_SENTENCE : null));
+  const lead = input.busy ? DATA_EXPORT_BUSY_LINE : input.broken ? DATA_EXPORT_BROKEN_LINE : (input.missing ?? (input.empty ? NOTHING_LAID_OUT_SENTENCE : input.clicked === true ? DATA_EXPORT_CLICKS_LINE : null));
   return { foot: DATA_EXPORT_SENTENCE, ...(lead !== null ? { lead } : {}) };
 };

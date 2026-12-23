@@ -24,6 +24,8 @@ import { open, readFile, rm, stat } from 'node:fs/promises';
 
 import type { DataExportKind, ExportJobBody } from '../../shared/api.ts';
 import { CSV_BOM, csvHeader, csvRow } from '../../shared/data/csv-write.ts';
+import { loadedLines } from '../../shared/data/loaded-with.ts';
+import type { FilterValue } from '../../shared/data/types.ts';
 import type { DrawnView } from '../../shared/data/view-html.ts';
 import { dashboardIsEmpty, NOTHING_LAID_OUT_SENTENCE, type ViewPlanView } from '../../shared/data/view-plan.ts';
 import { cleanFileStem } from '../../shared/export-names.ts';
@@ -125,7 +127,8 @@ const saving = async <T>(delivery: Pick<Delivery, 'dir'>, write: () => Promise<T
 /** The file names: `<slug>`, then what was exported, cleaned for every disk. */
 const fileName = (slug: string, rest: string | null, ext: string): string => `${cleanFileStem(rest === null ? slug : `${slug}-${rest}`)}.${ext}`;
 
-const baseNotes = (delivery: Pick<Delivery, 'note'>): string[] => [DATA_IN_FILE_NOTE, ...(delivery.note !== null ? [delivery.note] : [])];
+/** What every export says: it holds data, and which sources were loaded with other values than usual. */
+const baseNotes = (delivery: Pick<Delivery, 'note'>, loaded: readonly string[]): string[] => [DATA_IN_FILE_NOTE, ...loaded, ...(delivery.note !== null ? [delivery.note] : [])];
 
 // ---- CSV ----
 
@@ -158,7 +161,8 @@ const runCsv = async (deps: DataExportKindsDeps, slug: string, options: CsvBody[
   } catch (error) {
     throw error instanceof ApiError ? new JobFailed('gone', error.message) : error;
   }
-  const loaded = await source.engine().table(await source.input(page), dataset);
+  const input = await source.input(page);
+  const loaded = await source.engine().table(input, dataset);
   if (!loaded.ok) throw new JobFailed('no-rows', loaded.message);
   const table = loaded.table;
   const columns = table.columns;
@@ -197,7 +201,7 @@ const runCsv = async (deps: DataExportKindsDeps, slug: string, options: CsvBody[
     stopIfAborted(job);
     const name = fileName(page.slug, 'dataset' in options ? dataset : options.part, 'csv');
     const target = await delivery.place(file, name);
-    return { path: target, bytes, failed: [], notes: baseNotes(delivery) };
+    return { path: target, bytes, failed: [], notes: baseNotes(delivery, loadedLines(page.definition, input.datasets, dataset)) };
   } finally {
     await delivery.cleanup();
   }
@@ -224,14 +228,14 @@ const viewStem = (view: ViewPlanView): string | null => (view.kind === 'step' ? 
 
 type Drawn = { view: ViewPlanView; html: string; title: string };
 
-const drawViews = async (source: DataExportSource, page: PageFiles, views: readonly ViewPlanView[], width: number, look: ExportLook, job: JobRun): Promise<DrawnView[]> => {
+const drawViews = async (source: DataExportSource, page: PageFiles, views: readonly ViewPlanView[], width: number, look: ExportLook, job: JobRun, filters: Record<string, FilterValue>): Promise<{ drawn: DrawnView[]; loaded: string[] }> => {
   const input = await source.input(page);
   const out: DrawnView[] = [];
   for (const view of views) {
     stopIfAborted(job);
-    out.push(await planView(source, page, input, view, width, look));
+    out.push(await planView(source, page, input, view, width, look, filters));
   }
-  return out;
+  return { drawn: out, loaded: loadedLines(page.definition, input.datasets) };
 };
 
 const renderDocs = async (deps: DataExportKindsDeps, input: { dir: string; docs: readonly Drawn[]; viewport: Viewport; scale: 1 | 2; mode: 'picture' | 'pdf'; scheme: 'light' | 'dark'; job: JobRun; delivery: Delivery; noun: string }): Promise<RenderRun> => {
@@ -255,8 +259,8 @@ const renderDocs = async (deps: DataExportKindsDeps, input: { dir: string; docs:
   });
 };
 
-const runNotes = (run: RenderRun, delivery: Delivery, notMade: number, noun: string): string[] => {
-  const notes = baseNotes(delivery);
+const runNotes = (run: RenderRun, delivery: Delivery, loaded: readonly string[], notMade: number, noun: string): string[] => {
+  const notes = baseNotes(delivery, loaded);
   if (run.stoppedByBudget && notMade > 0) notes.push(`Stopped at ${EXPORT_JOB_BUDGET_MS / 60_000} minutes. ${notMade} ${noun}${notMade === 1 ? " wasn't" : "s weren't"} made.`);
   return notes;
 };
@@ -273,7 +277,7 @@ const runPng = async (deps: DataExportKindsDeps, slug: string, options: PictureB
   const views = viewsOf(page, options.view);
   if (views.length === 0) throw new JobFailed('no-story', NO_STORY_SENTENCE);
   const look = await exportLook(source, page, deps.timeZone);
-  const drawn = await drawViews(source, page, views, options.width, look, job);
+  const { drawn, loaded } = await drawViews(source, page, views, options.width, look, job, options.filters);
   const docs: Drawn[] = drawn.map((one, index) => ({ view: views[index] ?? { kind: 'dashboard' }, html: viewDocument(one, look), title: viewName(views[index] ?? { kind: 'dashboard' }) }));
   const viewport = viewportOf(options.width);
   const delivery = await deps.openDelivery();
@@ -283,7 +287,7 @@ const runPng = async (deps: DataExportKindsDeps, slug: string, options: PictureB
     const made = docs.map((doc, index) => ({ doc, done: run.done.get(index) })).filter((entry): entry is { doc: Drawn; done: ItemDone & { staged: string } } => entry.done?.staged != null);
     if (made.length === 0) throw new JobFailed('nothing-rendered', NOTHING_RENDERED_SENTENCE);
     const failed = failedOf(docs, run, viewport);
-    const notes = runNotes(run, delivery, failed.length, 'picture');
+    const notes = runNotes(run, delivery, loaded, failed.length, 'picture');
     for (const entry of made) if (entry.done.size?.cut === true) notes.push(`${entry.doc.title} is taller than this picture allows, so it stops at ${entry.done.size.cssHeight.toLocaleString('en-US')} px.`);
     let staged: string;
     let name: string;
@@ -316,7 +320,7 @@ const runPdf = async (deps: DataExportKindsDeps, slug: string, options: PdfBody[
   const views = viewsOf(page, options.view);
   if (views.length === 0) throw new JobFailed('no-story', NO_STORY_SENTENCE);
   const look = await exportLook(source, page, deps.timeZone);
-  const drawn = await drawViews(source, page, views, DATA_PDF_WIDTH, look, job);
+  const { drawn, loaded } = await drawViews(source, page, views, DATA_PDF_WIDTH, look, job, options.filters);
   // The dashboard cut into pages at row boundaries; a story step is one page.
   const docs: Drawn[] = [];
   drawn.forEach((one, index) => {
@@ -331,7 +335,7 @@ const runPdf = async (deps: DataExportKindsDeps, slug: string, options: PdfBody[
     stopIfAborted(job);
     if (!docs.some((_, index) => run.done.get(index)?.staged != null)) throw new JobFailed('nothing-rendered', NOTHING_RENDERED_SENTENCE);
     const failed = failedOf(docs, run, viewport);
-    const notes = runNotes(run, delivery, failed.length, 'page');
+    const notes = runNotes(run, delivery, loaded, failed.length, 'page');
     const file = await delivery.staged('export.pdf');
     const handle = await saving(delivery, () => open(file, 'wx'));
     let bytes = 0;
@@ -366,7 +370,7 @@ const runPdf = async (deps: DataExportKindsDeps, slug: string, options: PdfBody[
 
 // ---- the snapshot ----
 
-const runSnapshot = async (deps: DataExportKindsDeps, slug: string, job: JobRun): Promise<JobOutcome> => {
+const runSnapshot = async (deps: DataExportKindsDeps, slug: string, filters: Record<string, FilterValue>, job: JobRun): Promise<JobOutcome> => {
   const source = sourceOf(deps);
   const page = await loadDrawnPage(source, slug);
   const look = await exportLook(source, page, deps.timeZone);
@@ -376,7 +380,7 @@ const runSnapshot = async (deps: DataExportKindsDeps, slug: string, job: JobRun)
   for (const [index, view] of views.entries()) {
     stopIfAborted(job);
     job.progress(index, views.length, `Drawing ${index + 1} of ${views.length} ${views.length === 1 ? 'view' : 'views'}`);
-    drawn.push(await planView(source, page, input, view, DATA_PDF_WIDTH, look));
+    drawn.push(await planView(source, page, input, view, DATA_PDF_WIDTH, look, filters));
   }
   const line = snapshotLine((deps.now ?? (() => new Date()))(), look);
   const capMb = Math.round(DATA_SNAPSHOT_BYTES_MAX / (1024 * 1024));
@@ -395,7 +399,7 @@ const runSnapshot = async (deps: DataExportKindsDeps, slug: string, job: JobRun)
     });
     stopIfAborted(job);
     const target = await delivery.place(file, fileName(page.slug, 'snapshot', 'html'));
-    const notes = [line, ...baseNotes(delivery)];
+    const notes = [line, ...baseNotes(delivery, loadedLines(page.definition, input.datasets))];
     if (left > 0) notes.push(`${left} story ${left === 1 ? "step isn't" : "steps aren't"} in the file, because it would be over ${capMb} MB.`);
     return { path: target, bytes: bytes.length, failed: [], notes };
   } finally {
@@ -441,7 +445,8 @@ export const createDataExportKinds = (deps: DataExportKindsDeps): Record<DataExp
     lane: 'export',
     prepare: async (body) => {
       const page = await preparePage(deps, body, 'data-html');
-      return prepared(page.title, 1 + viewsOf(page, 'story').length, 'Waiting to make the snapshot', (job) => runSnapshot(deps, page.slug, job));
+      const filters = body.kind === 'data-html' ? (body.filters ?? {}) : {};
+      return prepared(page.title, 1 + viewsOf(page, 'story').length, 'Waiting to make the snapshot', (job) => runSnapshot(deps, page.slug, filters, job));
     },
   },
   'data-csv': {

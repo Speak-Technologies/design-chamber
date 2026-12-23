@@ -15,7 +15,8 @@ import path from 'node:path';
 import { ARTIFACT_JSON_FILE, ARTIFACT_TYPES, classifyFolder, type ArtifactTypeSpec, type FolderClass, type FolderFacts } from '../shared/artifact-types.ts';
 import { DESIGN_JSON_FILE, ENTRY_FILE, normalizeServiceState } from '../shared/design-json.ts';
 import { ARTIFACT_JSON_MAX_BYTES, SETTINGS_PATH_MAX } from '../shared/limits.ts';
-import { isInsideOrEqual, isSlug, resolvePlainTarget, samePath } from './paths.ts';
+import { ApiError } from './http.ts';
+import { isInsideOrEqual, isSlug, realUserFolder, resolvePlainTarget, samePath } from './paths.ts';
 import { userDir, type UserDirsHost } from './user-dirs.ts';
 
 /** The platform facts the root rules need; everything defaults to this machine. */
@@ -134,7 +135,9 @@ export const DESIGN_FILE_READ_MAX_BYTES = 4 * 1024 * 1024;
  * design.json and state.json are read only when the folder has a design marker and only as far as
  * the hardening row needs them: a usable state.json settles it as a design without design.json.
  */
-export const folderFactsOf = async (dir: string): Promise<FolderFacts> => {
+export const folderFactsOf = async (folder: string): Promise<FolderFacts> => {
+  // The designs folder may be reached through a link; the slug folder in it may not be one, so its own name is kept.
+  const dir = path.join(await realUserFolder(path.dirname(folder)), path.basename(folder));
   const designMarker = await isDesignFolder(dir);
   const artifact = await readPlainBounded(dir, [ARTIFACT_JSON_FILE], ARTIFACT_JSON_MAX_BYTES);
   // A link, a folder or an oversized artifact.json can't be read: the unreadable card (never followed).
@@ -265,6 +268,15 @@ export const folderErrorSentence = (error: unknown, folder: string, host: Folder
       return `The drive holding ${folder} cannot be reached. Check that it is connected and try again.`;
     default:
       return `Design Chamber cannot create or write to ${folder}. Pick another folder.`;
+  }
+};
+
+/** The designs folder, made when it is not there yet: a new user's first action may come before any design. */
+export const makeRoot = async (root: string): Promise<void> => {
+  try {
+    await mkdir(root, { recursive: true });
+  } catch (error) {
+    throw new ApiError('bad-path', folderErrorSentence(error, root));
   }
 };
 

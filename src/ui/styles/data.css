@@ -30,6 +30,14 @@
   padding: var(--dc-s2) var(--dc-s3) 0;
 }
 
+/* A sheet's checkbox: the whole row ticks it, the words hit the control itself. */
+.dc-sheet .oc-sdk-check {
+  cursor: pointer;
+}
+.dc-sheet .oc-sdk-check-text {
+  pointer-events: none;
+}
+
 /* ---------------------------------------------------------------- a file dragged over the page */
 
 .dc-data-dropcover {
@@ -586,3 +594,6 @@
     transition: none;
   }
 }
+
+/* Replace file… on a workbook that lost its sheet: the question sits in the source's own row. */
+.dc-data-replace-sheet { display: flex; flex-direction: column; gap: var(--dc-s2); min-width: 0; }

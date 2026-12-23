@@ -207,7 +207,7 @@ const fakeSettings = (initial: string) => {
 
 const fakeHost = (answer: Awaited<ReturnType<HostCalls['setInstructions']>> = 'saved') => {
   const sent: string[] = [];
-  const host: HostCalls & { answer: typeof answer } = {
+  const host: Pick<HostCalls, 'setInstructions' | 'setMark'> & { answer: typeof answer } = {
     answer,
     async setInstructions(text) {
       sent.push(text);
@@ -373,7 +373,7 @@ describe('startInstructions (§U2.3)', () => {
 
     const thrown: string[] = [];
     const events: string[] = [];
-    const throwing: HostCalls = { setInstructions: async () => { throw new Error('host gone'); }, setMark: async () => 'unavailable' };
+    const throwing: Pick<HostCalls, 'setInstructions' | 'setMark'> = { setInstructions: async () => { throw new Error('host gone'); }, setMark: async () => 'unavailable' };
     const stopThrown = startInstructions(
       { settings: fakeSettings(POSIX_ROOT), hostCalls: throwing, log: quietLog(events) },
       { commandFor: async () => null, ready: Promise.resolve(), platform: 'linux', onStatus: (state) => void thrown.push(state) },

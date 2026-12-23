@@ -1,7 +1,7 @@
 // The data page view (documentation/specs/phase-4-data.md "The page", "Where it shows", "States"; technical AD-D2,
 // AD-D14, AD-D16, AD-D24 and §8): `mountDataView` is the `TypeView.mount` of the data type. It reads the page
 // (`GET /data/:slug`), asks for its parts' results (`POST /data/:slug/query`), and draws `planDataView`'s plan with the
-// DOM backend: the header (title, the page's As of, Stale), the filter chips, and every part at the box the plan gave
+// DOM backend: the header (title, the page's As of, Stale), the filter bar, and every part at the box the plan gave
 // it (four columns on the full-screen page, one on the rail and the phone). It never works out a layout of its own: a
 // new width is a new plan.
 //
@@ -34,40 +34,49 @@ import type { SceneMark } from '../../shared/data/scene/types.ts';
 import type { TraceRef } from '../../shared/data/types.ts';
 import { dataViewCssVars } from '../../shared/data/view-css.ts';
 import { dashboardIsEmpty, dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
-import { DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
+import { DATA_FILTER_DEBOUNCE_MS, DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
 import { mountUndoNotice } from '../components/folder-actions.ts';
-import { attachMenu, banner, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow } from '../components/kit.ts';
+import { attachMenu, banner, bannerWithActions, btn, confirmDialog, iconBtn, loadingRow, openMenu } from '../components/kit.ts';
 import { createNotices } from '../components/notices.ts';
 import { copyPath, exportDesign, reveal, revealDesign, toast } from '../components/actions.ts';
 import { isBusy, startExport } from '../export/export-jobs.ts';
 import { mountExportNotices } from '../export/export-notices.ts';
 import { shownName } from '../../shared/data/read/bytes.ts';
 import { acceptDataFile, DATA_FILE_ACCEPT, pickOneFile } from '../model/data-import-model.ts';
-import { addedLine, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
-import { DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, parseDataExportId, type DataExportInput } from '../model/data-export-model.ts';
+import { addedLine, lostRuns, pageChip, RESTARTED_LINE, sourcesHeadLine, type SourcesLock } from '../model/data-sources-model.ts';
+import { openDuplicateSheet } from './duplicate-sheet.ts';
+import { DATA_EXPORT_FILTERED_ID, DATA_EXPORT_OFF_ID, DATA_EXPORT_PHONE_REASON, DATA_EXPORT_SENTENCE, dataExportBody, dataExportEntries, dataExportNotes, dataExportScopeEntries, dataExportScopeNotes, exportTakesFilters, parseDataExportId, type DataExportChoice, type DataExportInput } from '../model/data-export-model.ts';
 import { dataViewerMenuEntries, NARROW_RAIL_QUERY } from '../model/viewer-menu.ts';
 import { dragCarriesData, filesOf } from './data-new.ts';
 import { openAddFileSheet } from './import-preview.ts';
-import { openSourcesPanel, type SourcesPanel } from './sources-panel.ts';
+import { openSourcesPanel, refreshOnOpen, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, dataPaletteOf, headerChips, pageProblemsOf, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partActionFor, partName, partLink, sourceNeedsAttention, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { chipsInUse, chipsOf, columnIndexOf, filterDefsOf, filtersSentence, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, stepChipsOf, valueFormulaOf, wholePageFilters, type FilterChip, type FilterOptions } from '../model/data-filters-model.ts';
+import { mountFilters } from './filters-bar.ts';
+import { openFormulaCard, type FormulaCard } from './formula-card.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
-import type { ColumnType, RowValue } from '../../shared/data/types.ts';
+import { stepOwnFilters } from '../../shared/data/step-filters.ts';
+import type { ColumnType, FilterValue, RowValue } from '../../shared/data/types.ts';
 import type { ItemContext, ItemView } from '../types/registry.ts';
 import type { ItemLink } from '../../guest/flows.ts';
 import { createPartCard, type PartCard, type PartCardDeps } from './part-card.ts';
 import { columnDecimals, fileTextOf, firstRowsCell, usedColumnsOf } from '../model/data-rows-model.ts';
 import { openRowsSheet } from './rows-table.ts';
+import { createSavedTable, type SavedTableView } from './saved-table.ts';
+import { editableTableOf, emptyEditableTableOf } from '../model/data-saved-model.ts';
 import { openTraceCard, type TraceCard } from './trace-card.ts';
 import { TRACE_GONE, TRACE_RELOAD_FAILED, TRACE_UPDATED } from '../model/data-trace-model.ts';
 import { omittedNote } from '../../shared/data/view-html.ts';
 import { whenIdle } from './idle.ts';
 import { presentReason, presentSlidesOf } from '../model/data-present-model.ts';
-import { NO_STORY_ASK, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName } from '../model/data-story-model.ts';
+import { NO_STORY_ASK, storyStepsOf, viewNameOf, viewStateKey, viewStateWith, VIEW_TABS, type DataViewName, type StoryStepRef } from '../model/data-story-model.ts';
 import { isReading, type ScriptItem } from '../model/read-aloud-model.ts';
 import { mountDataPresent, type DataPresent } from './data-present.ts';
+import { createPartEditor } from './part-menu.ts';
+import { createPinLayer } from './pin-layer.ts';
 import { createReadAloud, type ReadAloud } from './read-aloud.ts';
 import { createStoryView, type StoryView } from './story-view.ts';
 import { markOf } from './render/scene-dom.ts';
@@ -81,6 +90,10 @@ const READ_ALOUD_PROBE_DELAY_MS = 400;
 const ZIP_SAVED_NOTICE_MS = 15_000;
 const LOAD_FAILED = 'Couldn’t open this data page.';
 const QUERY_FAILED = 'Couldn’t work out the numbers.';
+/** At most this many headline numbers without a named formula are asked why they say "n/a". */
+const WHY_ASKED_MAX = 12;
+/** A click on a bar narrows the numbers on the page; the working and the rows behind a number don't take it yet. */
+const CLICKS_NOT_COUNTED = 'Chart clicks aren’t counted here';
 
 type Phase = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'gone' } | { kind: 'ready' };
 
@@ -176,7 +189,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
         h('div', { class: 'dc-toolbar-group' }, btn({ label: 'Library', variant: 'ghost', size: 'sm', icon: 'back', onClick: () => ctx.onBack() }).el, title),
         h('div', { class: 'dc-toolbar-group' }, viewHost, meta, checks.el, presentButton.el, readButton.el, sourcesButton, exportButton.el, btn({ label: 'Continue in chat', variant: 'ghost', size: 'sm', icon: 'chat', onClick: () => void continueChat() }).el, moreButton),
       );
-  const chips = h('ul', { class: 'dc-data-chips', 'aria-label': 'Filters on this page', hidden: true });
+  const filtersSlot = h('div', { class: 'dc-data-filters-slot', hidden: true });
   const status = h('p', { class: 'dc-sr-only', role: 'status', 'aria-live': 'polite' });
   const grid = h('div', { class: 'dc-data-grid' });
   const note = h('p', { class: 'dc-data-note', hidden: true });
@@ -184,7 +197,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const scroll = h('div', { class: 'dc-data-scroll' }, grid, note, screen);
   const tipLabel = h('span', { class: 'dc-data-tip-label' });
   const tipValue = h('span', { class: 'dc-data-tip-value' });
-  const tip = h('div', { class: 'dc-data-tip', 'aria-hidden': 'true', hidden: true }, tipLabel, tipValue);
+  const tipHint = h('span', { class: 'dc-data-tip-hint', hidden: true });
+  const tip = h('div', { class: 'dc-data-tip', 'aria-hidden': 'true', hidden: true }, tipLabel, tipValue, tipHint);
   // The notice under the bar (a file was added: Ask the agent), the file picker, and what a drag over the page shows.
   const notice = mountUndoNotice({ local: true });
   notice.el.classList.add('dc-data-notice');
@@ -195,10 +209,108 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
   // What the service says about data.json: the broken-file banner, or the notices about parts it left out.
   const problems = h('div', { class: 'dc-banner dc-data-problems', hidden: true });
-  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, exportNotices.el, problems, chips, status, scroll, tip, picker, dropCover);
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, exportNotices.el, problems, filtersSlot, status, scroll, tip, picker, dropCover);
   // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own). The
   // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
   for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
+
+  // ---------------------------------------------------------------- comment pins and hand edits (pin-layer.ts, part-menu.ts)
+  const pins = createPinLayer({
+    root,
+    scroll,
+    grid,
+    slug,
+    layout,
+    link: () => linkNow(),
+    partEl: (id) => cards.get(id)?.el ?? savedTables.get(id)?.table.el ?? null,
+    marks: (id) => cards.get(id)?.marks() ?? [],
+    parts: () => plan?.parts ?? [],
+    narrowed: () => filters.clicked() || Object.keys(filters.body()).length > 0,
+    blocked: () => phase.kind !== 'ready' || page === null || broken !== null,
+    away: () => showingStory || present !== null,
+    say: (text) => sayAgain(text),
+  });
+  scroll.append(pins.layer);
+  if (!compact) sourcesButton.before(pins.button);
+  const editor = createPartEditor({
+    slug,
+    host: root,
+    layout,
+    page: () => page,
+    result: (id) => results?.get(id)?.data,
+    locked: () => (readOnly() ? 'Update Design Chamber to change this data page.' : broken !== null ? 'This page can’t be changed until data.json can be drawn.' : null),
+    onPage: (next) => pageChanged(next),
+    reload: () => load(),
+    comment: (part) => pins.compose(part, null),
+    exportCsv: (dataset) => void startDataExport(`data-csv:${dataset}`),
+    ask: async (text) => {
+      await flows.ask(slug, { text, link: linkNow() });
+    },
+    notice,
+    say: (text) => sayAgain(text),
+  });
+
+  // ---------------------------------------------------------------- the filters
+  // The chips under the header, what they open and what they are set to (filters-bar.ts). A change asks for the numbers
+  // again after a short wait (a run of picks is one question); the old drawing stays until the new one is in.
+  // What the host keeps for this page (`data-view:<surface>:<slug>`): the view chosen and the filters, in one object. One
+  // reader and one writer, so choosing Story never drops a filter and a filter never drops the choice.
+  let keptState: object | null = null;
+  const keptRead = host.storage.get(viewStateKey(ctx.surface, slug)).then((value) => {
+    keptState = typeof value === 'object' ? value : null;
+    return value;
+  });
+  const keepState = (change: (now: unknown) => Record<string, unknown>): void => {
+    void keptRead.then(() => {
+      const next = change(keptState);
+      keptState = next;
+      void host.storage.set(viewStateKey(ctx.surface, slug), next);
+    });
+  };
+  let queryTimer: ReturnType<typeof setTimeout> | undefined;
+  const filters = mountFilters({
+    host: root,
+    layout,
+    stored: keptRead,
+    keep: keepState,
+    say: (text) => sayAgain(text),
+    // Apply and refresh: the one way a filter that asks the source runs anything.
+    onApplySource: async (dataset, params) => {
+      try {
+        const answer = await client.call('POST /data/:slug/refresh', { params: { slug }, body: { datasets: [dataset], reason: 'click', agent: null, params } });
+        const skipped = answer.skipped.find((one) => one.dataset === dataset);
+        if (skipped !== undefined) return { run: null, message: skipped.message };
+        const run = answer.runs.find((one) => one.datasets.some((entry) => entry.id === dataset));
+        const entry = run?.datasets.find((one) => one.id === dataset);
+        if (run === undefined || entry === undefined) return { run: null, message: 'The refresh didn’t start. Try again.' };
+        if (entry.state === 'failed') return { run: null, message: entry.message ?? 'The refresh didn’t start. Try again.' };
+        void load();
+        return { run: run.id, message: null };
+      } catch (error) {
+        return { run: null, message: errorText(error) };
+      }
+    },
+    onChange: () => {
+      clearTimeout(queryTimer);
+      // The words being read are about the numbers as they were.
+      readAloud?.stop();
+      if (phase.kind !== 'ready' || broken !== null) return;
+      root.dataset.refreshing = 'true';
+      queryTimer = setTimeout(() => {
+        if (phase.kind === 'ready' && broken === null) void query(null);
+        else delete root.dataset.refreshing;
+      }, DATA_FILTER_DEBOUNCE_MS);
+    },
+  });
+  filtersSlot.append(filters.el);
+  scope.add(() => {
+    clearTimeout(queryTimer);
+    filters.dispose();
+  });
+  /** The engine's reason for each formula that can't be worked out, from the last answer. */
+  let formulaReasons = new Map<string, string | null>();
+  /** Why a headline number says "n/a", by part: from the last answer, or from its trace when it has no named formula. */
+  const whyMissing = new Map<string, string>();
 
   // ---------------------------------------------------------------- state
   let phase: Phase = { kind: 'loading' };
@@ -210,6 +322,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   let disposed = false;
   let loadSeq = 0;
   const cards = new Map<string, PartCard>();
+  const savedTables = new Map<string, { table: SavedTableView; dataset: string }>();
   let story: StoryView | null = null;
   /** The Story view is what is on show now (it is chosen, and the page can be drawn). */
   let showingStory = false;
@@ -249,6 +362,9 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     }
     tipLabel.textContent = hint.mark.label;
     tipValue.textContent = hint.mark.value;
+    const does = markHint(hint.mark);
+    tipHint.hidden = does === null;
+    tipHint.textContent = does ?? '';
     tip.hidden = false;
     const bounds = root.getBoundingClientRect();
     const at = hint.pointer ?? (() => {
@@ -266,10 +382,10 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   /** The sheets this view opened: closed with it, so nothing they started acts after the page has gone. */
   let rowsSheet: { close: () => void } | null = null;
   let addSheet: { close: () => void } | null = null;
-  const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string, partId: string): void => {
+  const rowsFor = (ref: TraceRef | null, dataset: string | null, heading: string, subtitle: string, partId: string, under: Record<string, FilterValue> = filters.body()): void => {
     rowsSheet = openRowsSheet(root, {
       title: heading,
-      subtitle,
+      subtitle: filters.clicked() ? `${subtitle} · ${CLICKS_NOT_COUNTED}` : subtitle,
       // The columns the part reads come first, so the one behind the number is in view.
       usedColumns: (names) => usedColumnsOf(page?.definition, partId, names, ref?.key.column ?? null),
       layout,
@@ -277,7 +393,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       timeZone,
       source: {
         cap: ref !== null ? DATA_SHOW_ROWS_MAX : null,
-        load: (offset, limit) => client.call('POST /data/:slug/rows', { params: { slug }, body: { ...(ref !== null ? { ref } : {}), ...(dataset !== null ? { dataset } : {}), filters: {}, offset, limit } }),
+        load: (offset, limit) => client.call('POST /data/:slug/rows', { params: { slug }, body: { ...(ref !== null ? { ref } : {}), ...(dataset !== null ? { dataset } : {}), filters: under, offset, limit } }),
       },
     });
   };
@@ -290,6 +406,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const openTrace = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart): void => {
     trace?.close();
     const ref = mark.ref;
+    const under = filtersAt(button);
     traceOn = { partId: part.id, ref: markRefKey(ref) };
     // The number says its card is open (and keeps a tint) until the card closes.
     button.setAttribute('aria-haspopup', 'dialog');
@@ -300,10 +417,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       layout,
       locale: locale(),
       markLabel: mark.label,
-      load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: {} } }),
+      load: () => client.call('POST /data/:slug/trace', { params: { slug }, body: { ref, filters: under } }),
+      ...(filters.clicked() ? { note: CLICKS_NOT_COUNTED } : {}),
       onShowRows: (view) => {
         trace?.close();
-        rowsFor(ref, null, `Rows behind ${view.shown}`, `${partName(part)} · ${view.dataset}`, part.id);
+        rowsFor(ref, null, `Rows behind ${view.shown}`, `${partName(part)} · ${view.dataset}`, part.id, under);
       },
       onClosed: () => {
         (trace?.anchor() ?? button).setAttribute('aria-expanded', 'false');
@@ -349,10 +467,10 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     if (now === null || now === doc.body || !now.isConnected) (marksOf(partId).find((b) => b.tabIndex === 0) ?? header.querySelector<HTMLElement>('button'))?.focus({ preventScroll: true });
   };
 
-  const showPartRows = (part: PlannedPart): void => {
+  const showPartRows = (part: PlannedPart, anchor?: Element): void => {
     const dataset = datasetOfPart(page?.definition, part.id);
     const ref: TraceRef | null = dataset === null ? { part: part.id, slot: 'value', key: {} } : null;
-    rowsFor(ref, dataset, `Rows of ${partName(part)}`, partName(part), part.id);
+    rowsFor(ref, dataset, `Rows of ${partName(part)}`, partName(part), part.id, anchor === undefined ? filters.body() : filtersAt(anchor));
   };
 
   const onLink = (href: string): void => {
@@ -379,16 +497,83 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     sayAgain(copied ? PART_LINK_COPIED : PART_LINK_NO_CLIPBOARD);
   };
 
-  const onMenu = (part: PlannedPart, id: PartMenuId): void => {
+  /** The part's formulas, in words and as written, from its menu. */
+  let formulaCard: FormulaCard | null = null;
+  const showFormula = (part: PlannedPart, anchor: HTMLElement): void => {
+    formulaCard?.close();
+    formulaCard = openFormulaCard({
+      host: root,
+      anchor,
+      layout,
+      heading: partName(part),
+      rows: formulaRowsOf(page?.definition, part.id, formulaReasons),
+      onClosed: () => {
+        formulaCard = null;
+      },
+    });
+  };
+
+  /**
+   * A press on a number. A bar, a slice or a table cell filters the page by what it shows (a second press undoes it;
+   * AD-D12); everything else, and the menu of a bar (right click, the menu key, Shift+click, a tap on a touch screen),
+   * offers the trace and the rows too, so the two never fight.
+   */
+  const onMark = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart, how: 'press' | 'menu'): void => {
+    // A step with filters of its own is held as the agent set it: a press there traces.
+    const targets = button.closest('.dc-story-step[data-filtered]') === null ? filters.targetsOf(mark.ref, mark.value) : [];
+    // Comments are pinned on the dashboard only; the Story view's numbers trace and filter as before.
+    const canComment = !showingStory;
+    if (targets.length === 0 && !(how === 'menu' && canComment)) {
+      openTrace(button, mark, part);
+      return;
+    }
+    if (how === 'press' && !coarse && targets.length > 0) {
+      const first = targets[0];
+      if (first !== undefined) filters.toggle(first);
+      return;
+    }
+    openMenu(
+      button,
+      [
+        ...targets.map((target, i) => ({ id: `filter-${i}`, label: filters.menuLabel(target) })),
+        ...(targets.length > 0 ? [{ separator: true as const }] : []),
+        { id: 'trace', label: 'Where this number comes from' },
+        { id: 'rows', label: 'Show rows' },
+        ...(canComment ? [{ id: 'comment', label: 'Comment' }] : []),
+      ],
+      (id) => {
+        if (id.startsWith('filter-')) {
+          const target = targets[Number(id.slice(7))];
+          if (target !== undefined) filters.toggle(target);
+        } else if (id === 'trace') openTrace(button, mark, part);
+        else if (id === 'comment') pins.compose(part, mark);
+        else showPointRows(mark, part, filtersAt(button));
+      },
+    );
+  };
+  /** What a press on this number does, for its tooltip and a screen reader; null when it opens the trace. */
+  const markHint = (mark: SceneMark): string | null => {
+    const target = filters.targetsOf(mark.ref, mark.value)[0];
+    return target === undefined ? null : filters.menuLabel(target);
+  };
+  const showPointRows = (mark: SceneMark, part: PlannedPart, under: Record<string, FilterValue>): void => rowsFor(mark.ref, null, `Rows behind ${mark.value}`, `${partName(part)} · ${mark.label}`, part.id, under);
+
+  const onMenu = (part: PlannedPart, id: PartMenuId, anchor: HTMLElement): void => {
     if (id === 'copy-link') {
       void copyPartLink(part);
       return;
     }
     if (id === 'show-rows') {
-      showPartRows(part);
+      showPartRows(part, anchor);
       return;
     }
-    const button = marksOf(part.id).find((b) => markOf(b)?.ref.slot === 'value');
+    if (id === 'formula') {
+      showFormula(part, anchor);
+      return;
+    }
+    // The same part can sit on two story steps: take the number from the step whose menu this is.
+    const step = anchor.closest('.dc-story-step');
+    const button = marksOf(part.id).find((b) => (step === null || step.contains(b)) && markOf(b)?.ref.slot === 'value');
     const mark = button ? markOf(button) : undefined;
     if (button && mark) openTrace(button, mark, part);
   };
@@ -438,12 +623,15 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       card.dispose();
     }
     cards.clear();
+    for (const entry of savedTables.values()) entry.table.dispose();
+    savedTables.clear();
   };
 
   const draw = (): void => {
     drawView();
     syncView();
     followTrace();
+    pins.place();
     paintActionsLater();
   };
   const drawView = (): void => {
@@ -452,7 +640,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     if (phase.kind !== 'ready' || page === null) {
       clearCards();
       grid.style.height = '0px';
-      chips.hidden = true;
+      filtersSlot.hidden = true;
       note.hidden = true;
       if (phase.kind === 'loading') {
         screen.hidden = false;
@@ -469,7 +657,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       return;
     }
     if (width <= 0) return;
-    plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone });
+    plan = planDataView({ slug, title: page.title, definition: page.definition, results: results === null ? null : [...results.values()], width, locale: locale(), timeZone, touch: coarse });
     // The plan's fingerprint (a hash, no data text): the parity scenario holds it to the check document's own.
     root.dataset.plan = planFingerprint(plan);
 
@@ -478,11 +666,16 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     title.title = plan.header.title;
     asOf.hidden = plan.header.asOf === null;
     asOf.textContent = plan.header.asOf ?? '';
-    stale.hidden = plan.header.staleChip === null;
-    stale.textContent = plan.header.staleChip ?? '';
-    const chipList = headerChips(plan.header);
-    chips.hidden = chipList.length === 0;
-    chips.replaceChildren(...chipList.map((chip) => h('li', { class: 'dc-data-filter', 'data-filter': chip.id, title: chip.text }, chip.text)));
+    // Refreshing, else Stale: the numbers on show stay either way, with their As of beside the chip.
+    const chip = pageChip(page.datasets, plan.header.staleChip);
+    stale.hidden = chip === null;
+    stale.textContent = chip?.label ?? '';
+    stale.dataset.tone = chip?.tone ?? 'warning';
+    stale.title = chip?.title ?? '';
+    // The filters are the bar's own (filters-bar.ts): the plan's chips only know the agent's defaults. They stay in Story
+    // (the steps draw the same numbers) and go with the parts when there are none to narrow.
+    filtersSlot.hidden = plan.empty !== null;
+    filtersSlot.toggleAttribute('inert', broken !== null);
 
     // data.json can't be drawn and there is no good page to show under it: the sentence, and the agent to fix it.
     root.dataset.broken = String(broken !== null);
@@ -491,7 +684,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     if (broken !== null && pageProblemsOf(page.warnings).blocked !== null) {
       clearCards();
       grid.style.height = '0px';
-      chips.hidden = true;
+      filtersSlot.hidden = true;
       paintScreen(broken, fixActions(), 'error');
       say(broken);
       return;
@@ -527,9 +720,57 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const seen = new Set<string>();
     for (const part of plan.parts) {
       seen.add(part.id);
+      const result = results?.get(part.id) ?? null;
+      const tableData = editableTableOf(result) ?? emptyEditableTableOf(result, page.definition);
+      const datasetId = tableData !== null && typeof tableData.dataset === 'string' && DATA_ID_PATTERN.test(tableData.dataset) ? tableData.dataset : null;
+      if (tableData !== null && datasetId !== null) {
+        const existing = savedTables.get(part.id);
+        if (existing !== undefined && existing.dataset !== datasetId) {
+          existing.table.dispose();
+          savedTables.delete(part.id);
+        }
+        let entry = savedTables.get(part.id);
+        if (entry === undefined) {
+          const card = cards.get(part.id);
+          if (card !== undefined) {
+            nearby.unobserve(card.el);
+            card.dispose();
+            cards.delete(part.id);
+          }
+          const table = createSavedTable(part, tableData, {
+            host: root,
+            slug,
+            dataset: datasetId,
+            layout,
+            coarse,
+            locale: () => locale(),
+            timeZone,
+            definition: () => page?.definition,
+            filters: () => JSON.stringify(asked()),
+            canEdit: () => (readOnly() ? 'Update Design Chamber to change this data page.' : null),
+            hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0,
+            onMenu,
+            editing: editor,
+            onChanged: () => {
+              if (!disposed && phase.kind === 'ready' && broken === null) void query(null);
+            },
+            say: sayAgain,
+          });
+          entry = { table, dataset: datasetId };
+          savedTables.set(part.id, entry);
+          grid.append(table.el);
+        }
+        entry.table.update(part, tableData);
+        continue;
+      }
+      const existingTable = savedTables.get(part.id);
+      if (existingTable !== undefined) {
+        existingTable.table.dispose();
+        savedTables.delete(part.id);
+      }
       let card = cards.get(part.id);
       if (card === undefined) {
-        card = createPartCard(part, cardDeps());
+        card = createPartCard(part, { ...cardDeps(), editing: editor });
         cards.set(part.id, card);
         grid.append(card.el);
         nearby.observe(card.el);
@@ -542,11 +783,16 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       card.dispose();
       cards.delete(id);
     }
+    for (const [id, entry] of savedTables) {
+      if (seen.has(id)) continue;
+      entry.table.dispose();
+      savedTables.delete(id);
+    }
     if ([...cards.values()].some((card) => card.waiting())) drainLater();
     const left = plan.omitted.parts;
     note.hidden = left === 0;
     note.textContent = left === 0 ? '' : omittedNote(left);
-    say(viewStatus(plan));
+    say(`${viewStatus(plan)} ${filters.sentence()}`.trim());
   };
 
   // ---------------------------------------------------------------- what the service says about data.json
@@ -664,18 +910,40 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       if (typeof result?.part === 'string' && (only === null || only.includes(result.part))) next.set(result.part, result);
     }
     results = next;
-    scripts.clear();
+    answers.clear();
   };
 
   /** Every part, or only `parts`; the old numbers stay on show until the new ones arrive. */
+  let fullSeq = 0;
+  /** What every question about the numbers carries: the filters and the bars clicked. */
+  const asked = (): { filters: Record<string, FilterValue>; clicks?: { column: string; value: string }[] } => ({ filters: filters.body(), ...(filters.clicked() ? { clicks: filters.clicks() } : {}) });
   const query = async (parts: readonly string[] | null): Promise<void> => {
     const seq = loadSeq;
+    // Asked now: a change still waiting its turn is in this question.
+    if (parts === null) clearTimeout(queryTimer);
+    // A newer question for the whole page makes this one's answer old, however it ends.
+    if (parts === null) fullSeq += 1;
+    const mine = fullSeq;
+    let answered = false;
+    const settled = (): void => {
+      if (mine === fullSeq) delete root.dataset.refreshing;
+    };
     try {
-      const answer = await client.call('POST /data/:slug/query', { params: { slug }, body: { filters: {}, view: 'dashboard', ...(parts === null ? {} : { parts: [...parts] }) } });
-      if (disposed || seq !== loadSeq) return;
+      const answer = await client.call('POST /data/:slug/query', { params: { slug }, body: { ...asked(), view: 'dashboard', ...(parts === null ? {} : { parts: [...parts] }) } });
+      if (disposed || seq !== loadSeq || mine !== fullSeq) return;
       merge(answer.results, parts);
+      answered = true;
+      filters.setAnswer(answer);
+      formulaReasons = new Map((Array.isArray(answer.formulas) ? answer.formulas : []).filter((f) => typeof f?.id === 'string').map((f) => [f.id, typeof f.reason === 'string' ? f.reason : null]));
+      whyMissing.clear();
+      missingRun += 1;
+      for (const result of results?.values() ?? []) {
+        if (result.state !== 'ok' || result.data?.kind !== 'number' || result.data.value !== null) continue;
+        const why = reasonSentence(formulaReasons.get(valueFormulaOf(page?.definition, result.part) ?? '') ?? '');
+        if (why !== null) whyMissing.set(result.part, why);
+      }
     } catch (error) {
-      if (disposed || seq !== loadSeq) return;
+      if (disposed || seq !== loadSeq || mine !== fullSeq) return;
       if (isServiceError(error, 'not-found')) {
         phase = { kind: 'gone' };
       } else if (results === null || parts !== null) {
@@ -686,10 +954,34 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
         void host.toast({ kind: 'error', message: `${QUERY_FAILED} The numbers on show are from before. ${errorText(error)}` });
       }
     }
+    settled();
     draw();
     present?.update();
+    if (answered) void explainMissing();
   };
 
+  /** A headline number that can't be worked out says why on its card. A named formula's reason is in the answer; any other is in the number's trace. */
+  let missingRun = 0;
+  const explainMissing = async (): Promise<void> => {
+    missingRun += 1;
+    const run = missingRun;
+    const missing = [...(results?.values() ?? [])].filter((r) => r.state === 'ok' && r.data?.kind === 'number' && r.data.value === null && !whyMissing.has(r.part)).slice(0, WHY_ASKED_MAX);
+    for (const { part } of missing) {
+      try {
+        const answer = await client.call('POST /data/:slug/trace', { params: { slug }, body: { ref: { part, slot: 'value', key: {} }, filters: filters.body() } });
+        if (disposed || run !== missingRun) return;
+        const why = reasonOfTrace(answer.shown);
+        if (why === null) continue;
+        whyMissing.set(part, why);
+        draw();
+      } catch {
+        // The card keeps its plain "n/a"; its trace can still be opened, and says what went wrong.
+        if (disposed || run !== missingRun) return;
+      }
+    }
+  };
+
+  let openRuleAsked = false;
   const load = async (): Promise<void> => {
     loadSeq += 1;
     const seq = loadSeq;
@@ -703,13 +995,21 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       const read = pageProblemsOf(answer.warnings);
       broken = read.blocked;
       // A data.json that can't be drawn keeps the last good page on show (dimmed); there are no numbers to ask for.
-      if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) page = answer;
+      if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) {
+        noticeLost(page, answer);
+        page = answer;
+      }
       repaintPaletteIfChanged();
+      filters.setDefinition(page.definition);
+      filters.setSource(page);
+      pins.setComments(answer.comments);
       phase = { kind: 'ready' };
       paintProblems();
       paintSourcesButton();
       sources?.paint();
       if (broken !== null) {
+        openRuleAsked = true;
+        delete root.dataset.refreshing;
         draw();
         return;
       }
@@ -720,13 +1020,20 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       return;
     }
     draw();
+    // The user's own rule for this page (off to start with): asked once, when the page opens, never on a later read.
+    if (!openRuleAsked && locked() === null) refreshOnOpen(slug, page);
+    openRuleAsked = true;
+    // The filters the user left on this page are read first, so the first numbers are the ones they were looking at.
+    await filters.ready;
+    if (disposed || seq !== loadSeq) return;
     await query(null);
   };
 
   const onAction = (part: PlannedPart, action: PartAction): void => {
     if (action === 'retry') void query([part.id]);
-    else if (action === 'reset-filters') void query(null);
+    else if (action === 'reset-filters') filters.reset();
     else if (action === 'show-rows') showPartRows(part);
+    else if (action === 'review') openSources();
     else void continueChat();
   };
 
@@ -768,17 +1075,32 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // ---------------------------------------------------------------- sources and adding a file
   let sources: SourcesPanel | null = null;
+  /** Sources whose refresh was lost to a service restart, until they are asked again or get new rows. */
+  const lost = new Set<string>();
+  const noticeLost = (before: DataPageResponse | null, after: DataPageResponse): void => {
+    for (const id of [...lost]) {
+      const now = after.datasets.find((one) => one.id === id);
+      if (now === undefined || now.acceptedAt !== before?.datasets.find((one) => one.id === id)?.acceptedAt || after.runs.some((run) => run.datasets.some((one) => one.id === id))) lost.delete(id);
+    }
+    const gone = before === null ? [] : lostRuns(before, after);
+    if (gone.length === 0) return;
+    for (const id of gone) lost.add(id);
+    void host.toast({ kind: 'info', message: RESTARTED_LINE });
+  };
   const paintSourcesButton = (): void => {
     const line = page === null ? '' : sourcesHeadLine(page.datasets);
     sourcesButton.setAttribute('aria-label', line === '' ? 'Sources' : `Sources: ${line}`);
     sourcesButton.title = line === '' ? 'Sources' : `Sources: ${line}`;
-    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => d.status === 'failed' || d.status === 'unreadable' || d.status === 'held'));
+    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => sourceNeedsAttention(d.status)));
   };
   /** A route answered the page as it is now: draw it, ask for its numbers again, and let the panel follow. */
   const pageChanged = (next: DataPageResponse): void => {
     if (disposed) return;
+    noticeLost(page, next);
     page = next;
     repaintPaletteIfChanged();
+    filters.setDefinition(next.definition);
+    filters.setSource(next);
     broken = pageProblemsOf(next.warnings).blocked;
     phase = { kind: 'ready' };
     paintProblems();
@@ -798,6 +1120,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       onChanged: pageChanged,
       onAddFile: () => pickFile(),
       locked,
+      lost: () => lost,
       onContinue: () => void continueChat(),
       onClosed: () => {
         sources = null;
@@ -882,7 +1205,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
 
   // ---------------------------------------------------------------- Story, Present and Read aloud (WP-D6)
   const noop = (): void => undefined;
-  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark: openTrace, onAction, onMenu, onHint: showTip, onLink });
+  const partAction = (part: PlannedPart): PartAction | null => {
+    const dataset = datasetOfPart(page?.definition, part.id);
+    const status = dataset === null ? null : (page?.datasets.find((one) => one.id === dataset)?.status ?? null);
+    return partActionFor(part, status);
+  };
+  const cardDeps = (): PartCardDeps => ({ layout, coarse, locale: locale(), timeZone, onMark, hasFormula: (id) => formulaIdsOf(page?.definition, id).length > 0, whyMissing: (id) => whyMissing.get(id) ?? null, markHint, partAction, onAction, onMenu, onHint: showTip, onLink });
 
   /** The numbers as one list, the same array until they change (the Story view asks the service again for a new one). */
   let listedFor: Map<string, PartResult> | null = null;
@@ -895,27 +1223,69 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     return listedResults;
   };
 
-  /** The service's read-aloud scripts by view, kept until the numbers change: a story step's words and Read aloud share them. */
-  const scripts = new Map<string, Promise<ScriptItem[]>>();
-  const scriptFor = (key: string, body: { view: 'dashboard' } | { view: 'story'; step: string }): Promise<ScriptItem[]> => {
-    const hit = scripts.get(key);
+  // ---------------------------------------------------------------- a story step's filters
+  // A step with no usable id can't be asked about, so it is drawn (and said) as the page is.
+  const stepOwn = (step: StoryStepRef | null): Record<string, FilterValue> => (step === null || step.id === null ? {} : stepOwnFilters(page?.definition, step.filters));
+  const stepRefAt = (index: number): StoryStepRef | null => storyStepsOf(page?.definition)[index] ?? null;
+  /** The filters of what was pressed: the page's, with the step's own on top when it sits on a story step. */
+  const filtersAt = (el: Element): Record<string, FilterValue> => {
+    const at = el.closest('.dc-story-step[data-filtered]')?.getAttribute('data-step');
+    return { ...filters.body(), ...(at === null || at === undefined ? {} : stepOwn(stepRefAt(Number(at)))) };
+  };
+  /** What the service refused of each step's filters, from its last answer. Kept while the next answer is on its way. */
+  const refusals = new Map<string, { rejected: Record<string, string>; options: FilterOptions }>();
+  const refusalKey = (stepId: string, own: Record<string, FilterValue>): string => `${stepId}|${JSON.stringify(own)}`;
+  /**
+   * Chips worded as the bar words them, for a step's own values: a refused one warns, and is never shown as on. Until the
+   * service has answered, a chip holds its place unseen.
+   */
+  const ownChips = (step: StoryStepRef | null, own: Record<string, FilterValue>): (FilterChip & { pending: boolean })[] => {
+    const refusal = step?.id == null ? undefined : refusals.get(refusalKey(step.id, own));
+    return stepChipsOf({ defs: filterDefsOf(page?.definition), own, columns: columnIndexOf(page?.definition), options: refusal?.options ?? {}, rejected: refusal?.rejected ?? {} }).map((chip) => ({ ...chip, pending: refusal === undefined }));
+  };
+  const stepFilters = (step: StoryStepRef) => {
+    const own = stepOwn(step);
+    return { filtered: Object.keys(own).length > 0, chips: ownChips(step, own) };
+  };
+  /** Present has no filter bar, so a slide says everything it is drawn under. */
+  const slideFilters = (step: StoryStepRef | null) => {
+    const own = stepOwn(step);
+    const shown = chipsInUse(filters.chips()).filter((chip) => !(chip.kind !== 'click' && Object.hasOwn(own, chip.id)));
+    return { filtered: Object.keys(own).length > 0, chips: [...shown, ...ownChips(step, own)] };
+  };
+
+  /** The service's answers by view, kept until the numbers change: a story step's words, its numbers and Read aloud share them. */
+  type Answer = { lines: ScriptItem[]; results: PartResult[] };
+  const answers = new Map<string, Promise<Answer>>();
+  const answerFor = (key: string, body: { view: 'dashboard' } | { view: 'story'; step: string }): Promise<Answer> => {
+    const hit = answers.get(key);
     if (hit !== undefined) return hit;
-    const run = client.call('POST /data/:slug/query', { params: { slug }, body: { filters: {}, ...body } }).then((answer) => {
+    const question = asked();
+    const own = body.view === 'story' ? stepOwn(storyStepsOf(page?.definition).find((one) => one.id === body.step) ?? null) : {};
+    if (body.view === 'story') Object.assign(question, { filters: { ...question.filters, ...own } });
+    const run = client.call('POST /data/:slug/query', { params: { slug }, body: { ...question, ...body } }).then((answer) => {
       const lines: ScriptItem[] = [];
       for (const line of Array.isArray(answer.readAloud) ? answer.readAloud.slice(0, 1_000) : []) {
         if (typeof line?.text === 'string' && (line.part === null || typeof line.part === 'string')) lines.push({ part: line.part, text: line.text });
       }
-      return lines;
+      if (body.view === 'story' && Object.keys(own).length > 0) {
+        const rejected: Record<string, string> = {};
+        for (const one of Array.isArray(answer.rejected) ? answer.rejected : []) if (typeof one?.message === 'string' && Object.hasOwn(own, one.filter)) rejected[one.filter] = one.message;
+        refusals.set(refusalKey(body.step, own), { rejected, options: answer.filterOptions ?? {} });
+      }
+      return { lines, results: Array.isArray(answer.results) ? answer.results : [] };
     });
-    scripts.set(key, run);
-    run.catch(() => scripts.delete(key));
+    answers.set(key, run);
+    run.catch(() => answers.delete(key));
     return run;
   };
+  const scriptFor = (key: string, body: { view: 'dashboard' } | { view: 'story'; step: string }): Promise<ScriptItem[]> => answerFor(key, body).then((answer) => answer.lines);
   const stepScript = (stepId: string): Promise<ScriptItem[]> => scriptFor(`story:${stepId}`, { view: 'story', step: stepId });
+  const stepResults = (stepId: string): Promise<PartResult[]> => answerFor(`story:${stepId}`, { view: 'story', step: stepId }).then((answer) => answer.results);
 
   const ensureStory = (): StoryView => {
     if (story === null) {
-      story = createStoryView({ cardDeps: cardDeps(), stepScript, onStep: hideTip, onAsk: () => void ask(NO_STORY_ASK) });
+      story = createStoryView({ cardDeps: cardDeps(), stepScript, stepResults, stepFilters, onStep: hideTip, onAsk: () => void ask(NO_STORY_ASK) });
       scroll.after(story.el);
     }
     return story;
@@ -936,13 +1306,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     root.dataset.view = want ? 'story' : 'dashboard';
     scroll.hidden = want;
     if (want && page !== null) {
-      chips.hidden = true;
       const view = ensureStory();
       view.update({ slug, title: page.title, definition: page.definition, results: resultList() });
     } else if (story !== null) story.el.hidden = true;
   };
 
-  let storedView: unknown;
   let chose = false;
   const setView = (next: DataViewName): void => {
     if (next === viewName) return;
@@ -950,14 +1318,12 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     viewName = next;
     viewTabs.update({ activeId: next });
     readAloud?.stop();
-    void host.storage.set(viewStateKey(ctx.surface, slug), viewStateWith(storedView, next));
-    storedView = viewStateWith(storedView, next);
+    keepState((now) => viewStateWith(now, next));
     draw();
     if (showingStory) story?.focus();
   };
-  void host.storage.get(viewStateKey(ctx.surface, slug)).then((value) => {
+  void keptRead.then((value) => {
     if (disposed || chose) return;
-    storedView = value;
     const name = viewNameOf(value);
     if (name === viewName) return;
     viewName = name;
@@ -1078,6 +1444,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       // The numbers in Present are for looking at: a press opens nothing under the stage.
       cardDeps: { ...cardDeps(), onMark: noop, onAction: noop, onMenu: noop, onHint: noop, onLink: noop },
       stepScript,
+      stepResults,
+      slideFilters,
       startAt: showingStory && story !== null ? story.current() : null,
       onMessage: (text) => void host.toast({ kind: 'error', message: text }),
       onExit: (index) => {
@@ -1085,12 +1453,14 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
         syncView();
         if (showingStory) story?.goTo(index, 'instant');
         paintActions();
+        pins.place();
         (compact ? moreButton : presentButton.el).focus({ preventScroll: true });
       },
     });
     if (present !== null) {
       root.append(present.el);
       paintActions();
+      pins.place();
     }
   };
 
@@ -1116,6 +1486,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     empty: page !== null && dashboardIsEmpty(page.definition),
     story: page !== null && storyStepsOf(page.definition).length > 0,
     datasets: (page?.datasets ?? []).map((dataset) => ({ id: dataset.id, title: dataset.title })),
+    clicked: filters.clicked(),
   });
   const focusExport = (): void => (compact ? moreButton : exportButton.el).focus({ preventScroll: true });
   const exportNoticesHandle = mountExportNotices({
@@ -1156,8 +1527,25 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       await exportZip();
       return;
     }
-    const body = dataExportBody(choice, slug);
-    if (body === null) return;
+    // A filtered page asks which numbers go in the file.
+    const narrowed = filters.body();
+    if (exportTakesFilters(choice) && Object.keys(narrowed).length > 0) {
+      const anchor = compact ? moreButton : exportButton.el;
+      const whole = wholePageFilters(filterDefsOf(page?.definition));
+      // A clicked bar can't go into a file, so the question doesn't name it as one of the filters.
+      const said = filtersSentence(filters.chips().filter((chip) => chip.kind !== 'click'));
+      // After this pick's own menu has closed.
+      queueMicrotask(() => {
+        if (disposed) return;
+        openMenu(anchor, dataExportScopeEntries(), (answer) => void runDataExport(choice, answer === DATA_EXPORT_FILTERED_ID ? narrowed : whole), dataExportScopeNotes(said, filters.clicked()), focusExport);
+      });
+      return;
+    }
+    await runDataExport(choice, {});
+  };
+  const runDataExport = async (choice: DataExportChoice, chosen: Record<string, FilterValue>): Promise<void> => {
+    const body = dataExportBody(choice, slug, chosen);
+    if (body === null || disposed) return;
     try {
       await startExport(body);
     } catch (error) {
@@ -1197,20 +1585,39 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   // ⋯: the page-level actions, plus Continue in chat and (on a narrow rail) Sources.
   attachMenu(
     moreButton,
-    () =>
-      dataViewerMenuEntries({
+    () => {
+      const base = dataViewerMenuEntries({
         compact,
         phone: layout === 'phone',
         sourcesInMenu: compact && window.matchMedia(NARROW_RAIL_QUERY).matches,
         present: compact ? { reason: presentOff() } : null,
         readAloud: { support: readAloud?.support() ?? 'checking', reading: readAloud !== null && isReading(readAloud.state()) },
         exports: compact ? dataExportEntries(exportInput()) : null,
-      }),
+      });
+      // The comments list (a button on the full page) and the hidden parts to bring back.
+      const own = showingStory ? [] : [...(compact && pins.count() > 0 ? [{ id: 'comments', label: `Comments (${pins.count()})` }] : []), ...editor.hiddenEntries()];
+      const copy = page === null ? [] : [{ separator: true as const }, { id: 'duplicate', label: 'Duplicate…' }];
+      return [...(own.length === 0 ? [] : [...own, { separator: true as const }]), ...base, ...copy];
+    },
     (id) => {
-      if (id === 'chat') void continueChat();
+      if (id === 'comments') pins.openList();
+      else if (editor.selectPage(id)) return;
+      else if (id === 'chat') void continueChat();
       else if (id === 'present') startPresentNow();
       else if (id === 'read-aloud') readAloud?.toggle();
       else if (id === 'sources') openSources();
+      else if (id === 'duplicate' && page !== null)
+        openDuplicateSheet({
+          host: root,
+          slug,
+          title: page.title,
+          live: page.datasets.some((one) => one.approval === 'approved'),
+          onDone: (copy, name, open) => {
+            void host.toast({ kind: 'success', message: `Made ${name}.` });
+            if (open && !disposed) ctx.actions.onOpen(copy);
+          },
+          onFailed: (message) => void host.toast({ kind: 'error', message }),
+        });
       else if (id === 'reveal') void revealDesign(slug);
       else if (id === 'path') void copyPath(slug);
       else if (id.startsWith('data-')) void startDataExport(id);
@@ -1232,13 +1639,18 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       story?.dispose();
       trace?.close();
       sources?.close();
+      editor.dispose();
+      pins.dispose();
       addSheet?.close();
       rowsSheet?.close();
+      formulaCard?.close();
       notice.dispose();
       checks.dispose();
       scope.dispose();
       for (const card of cards.values()) card.dispose();
       cards.clear();
+      for (const entry of savedTables.values()) entry.table.dispose();
+      savedTables.clear();
       root.remove();
     },
   };

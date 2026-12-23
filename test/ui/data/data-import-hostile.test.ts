@@ -27,7 +27,7 @@ const HOSTILE_NAME = '<img src=x onerror=alert(1)>‮gnp.csv';
 
 test('a hostile file name loses its invisible marks in every sentence the panel shows', () => {
   const sentences = [
-    acceptDataFile('<b>x</b>‮xslx.xlsx', 10).ok ? '' : (acceptDataFile('<b>x</b>‮xslx.xlsx', 10) as { message: string }).message,
+    acceptDataFile('<b>x</b>‮xslx.xls', 10).ok ? '' : (acceptDataFile('<b>x</b>‮xslx.xls', 10) as { message: string }).message,
     addFailedLine(HOSTILE_NAME, 'No room.'),
     notAddedLine(HOSTILE_NAME, 'No room.'),
     replaceFailedLine(HOSTILE_NAME, 'No room.'),
@@ -66,6 +66,7 @@ test('a hostile source title and reason stay text in a Sources row', () => {
     approval: 'none',
     certifiedIn: null,
     verified: null,
+    loadedWith: null,
     badValues: 0,
     usedBy: [],
   } satisfies DatasetView;

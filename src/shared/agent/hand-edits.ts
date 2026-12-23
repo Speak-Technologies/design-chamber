@@ -119,17 +119,25 @@ const lineOf = (entry: HandEdit, quoteMax: number, drawings: boolean): string =>
     // Phase 4 whiteboard AD-20: the board's own sentence (board-prompts.ts), which folds its lists to fit the line.
     case 'board':
       return boardChangesLine(entry, quoteMax, HAND_EDIT_LINE_MAX, drawings);
-    // Phase 4 Data AD-D13 (typed in T0-D): plain lines until WP-D3 settles the wording. Saved rows are counts only.
+    // Phase 4 Data AD-D13: the words of a part, the page's layout in our own phrases, and saved rows as counts only
+    // (never a value: the rows are the user's data, and the agent reads the file if it needs them).
     case 'data-text':
-      return `- Changed the text of the part ${bare(entry.part)} in data.json: ${q(entry.before)} to ${q(entry.after)}`;
+      return `- Changed the words of part ${bare(entry.part)} in data.json: ${q(entry.before)} to ${q(entry.after)}`;
     case 'data-layout':
-      return `- Changed the layout in data.json: ${bare(entry.what)}`;
+      return `- ${bare(entry.what)} (data.json)`;
     case 'saved-rows':
-      return `- Edited the saved rows of ${bare(entry.dataset)}: ${plural(entry.added, 'row')} added, ${entry.changed} changed, ${entry.deleted} deleted`;
+      return `- Changed the saved rows in saved/${bare(entry.dataset)}.json: ${savedWords(entry.added, entry.changed, entry.deleted)}`;
   }
 };
 
 const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** "2 rows added, 1 changed": the first count names the rows, the ones at zero are left out. */
+const savedWords = (added: number, changed: number, deleted: number): string => {
+  const parts = ([[added, 'added'], [changed, 'changed'], [deleted, 'deleted']] as const).filter(([n]) => n > 0);
+  if (parts.length === 0) return 'no rows changed';
+  return parts.map(([n, verb], at) => (at === 0 ? `${plural(n, 'row')} ${verb}` : `${n} ${verb}`)).join(', ');
+};
 const onScreen = (screen: string | null, bare: (text: string) => string): string => (screen === null ? 'the page' : bare(screen));
 
 /** A bare number is a responsive width ("1104" reads "1104 wide"); a label that already says more stays as it is. */

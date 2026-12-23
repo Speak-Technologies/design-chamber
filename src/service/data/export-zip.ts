@@ -4,9 +4,9 @@
 // stylesheets, fonts, logos and icons, never the agent's reference), under `<slug>/`.
 //
 // Never in it: anything under `.chamber/` (the service's state: `live.json`, held rows, the check's pictures),
-// `incoming/` (the agent's drop box), `.versions/`, `references/`, `handoff/`, a link, a Mac metadata file. AD-D19's
-// `rows/` (live rows copied from `.chamber/data/rows`) has nothing to copy in this build: web and agent sources, the
-// only ones that store rows there, come with Phase 5, so `.chamber/` is never read here.
+// `incoming/` (the agent's drop box), `.versions/`, `references/`, `handoff/`, a link, a Mac metadata file. The one
+// thing read from `.chamber/` is the loaded rows of the page's live sources, copied as `rows/<dataset>.json`, and only
+// when their bytes are the ones Design Chamber signed for. A file of the page's own under that name wins.
 //
 // Written like every export job's file: staged in the export folder, moved into place under a name that never replaces
 // a file, the staging removed whatever happens (`deliver.ts`). Every file is read through the no-link reader, bounded
@@ -19,11 +19,15 @@ import { exportIncludes } from '../export.ts';
 import { DeliveryError, openDelivery, type DeliveryDeps } from '../export/deliver.ts';
 import { ApiError } from '../http.ts';
 import { foldsCase } from '../paths.ts';
+import { DATA_SOURCE_KINDS_SHIPPED, type SourceKind } from '../../shared/data/types.ts';
 import { isMacMetadata } from '../versions-index.ts';
 import { listTracked } from '../versions.ts';
 import { entryTooLargeSentence, writeZipFile, ZIP_ENTRY_MAX_BYTES, ZipError, type ZipSource } from '../zip.ts';
 import { dataFileClass } from './adapter.ts';
+import { readAcceptedBytes } from './accept-rows.ts';
 import { readPlainBytes } from './files.ts';
+import { readPageLive } from './live.ts';
+import { readPage } from './page.ts';
 
 export const NO_FILES_SENTENCE = 'This data page has no files to export yet.';
 /** A file or folder of the page that is there but can't be read (`rel` from the page's folder). */
@@ -52,7 +56,7 @@ export const dataZipRels = async (dir: string): Promise<string[]> => {
   return rels.filter((rel) => dataZipIncludes(rel, folds));
 };
 
-export type DataZipDeps = Pick<DeliveryDeps, 'settings' | 'issue'> & { downloadsDir?: () => string; maxEntryBytes?: number };
+export type DataZipDeps = Pick<DeliveryDeps, 'settings' | 'issue'> & { downloadsDir?: () => string; maxEntryBytes?: number; keyFile: string; kinds?: readonly SourceKind[] };
 
 /** One set of names still moving into place per service context, shared by every data ZIP. */
 const reservedOf = new WeakMap<object, Set<string>>();
@@ -82,6 +86,21 @@ export const exportDataZip = async (owner: object, deps: DataZipDeps, item: { sl
         return read.kind === 'ok' ? read.bytes : null;
       },
     }));
+    const { definition } = await readPage(item.slug, item.dir);
+    const { live } = await readPageLive(item.dir, item.slug, deps.keyFile);
+    const kinds = deps.kinds ?? DATA_SOURCE_KINDS_SHIPPED;
+    for (const { id, source } of definition.datasets) {
+      const record = live.rows[id];
+      const rel = `rows/${id}.json`;
+      if (record === undefined || (source.kind !== 'web' && source.kind !== 'agent') || !kinds.includes(source.kind) || rels.includes(rel)) continue;
+      // Rows changed by something else are not the page's: the ZIP lacks them, as the page doesn't draw them.
+      const read = async (): Promise<Buffer | null> => {
+        const rows = await readAcceptedBytes(item.dir, id, record);
+        if (rows.ok && rows.bytes.byteLength > maxEntryBytes) throw new ZipError(entryTooLargeSentence(rel, maxEntryBytes));
+        return rows.ok ? rows.bytes : null;
+      };
+      sources.push({ name: `${item.slug}/${rel}`, label: rel, read });
+    }
     const staged = await delivery.staged('export.zip');
     let written: { bytes: number; entries: number };
     try {

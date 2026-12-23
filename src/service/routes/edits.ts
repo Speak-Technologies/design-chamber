@@ -12,6 +12,8 @@ import type { ServiceContext } from '../context.ts';
 import { ensureDrawingsStore } from '../drawings/store.ts';
 import { ensureEditService, GONE_MESSAGE } from '../edits/pipeline.ts';
 import { ApiError, type Router } from '../http.ts';
+import { dataPageOrNull } from '../data/data-chat.ts';
+import { clearDataLedger, ensureDataLedger } from '../data/edits.ts';
 import { ensureBoardStore } from '../whiteboard/board-store.ts';
 import { clearBoardLedger } from '../whiteboard/ledger.ts';
 import { whiteboardOrNull } from './whiteboards.ts';
@@ -58,6 +60,14 @@ export function registerEditRoutes(router: Router, ctx: ServiceContext): void {
       const upTo = isPlainObject(body) ? body.upTo : undefined;
       if (typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < 1) throw new ApiError('bad-request', 'That hand-edit position is not one Design Chamber handed out.');
       await ensureBoardStore(ctx).ledger.update(board.slug, board.dir, (file) => clearBoardLedger(file, upTo));
+      return { ok: true };
+    }
+    // A data page too (Data AD-D13): its own reader of the same file.
+    const data = await dataPageOrNull(ctx, params.slug);
+    if (data !== null) {
+      const upTo = isPlainObject(body) ? body.upTo : undefined;
+      if (typeof upTo !== 'number' || !Number.isSafeInteger(upTo) || upTo < 1) throw new ApiError('bad-request', 'That hand-edit position is not one Design Chamber handed out.');
+      await ensureDataLedger(ctx).update(data.slug, data.dir, (file) => clearDataLedger(file, upTo));
       return { ok: true };
     }
     const edits = ensureEditService(ctx);

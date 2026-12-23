@@ -39,6 +39,7 @@ import {
 } from '../shared/limits.ts';
 import type { Logger, ServiceContext } from './context.ts';
 import { ApiError } from './http.ts';
+import { makeRoot } from './root.ts';
 import { isBase64Chunk } from './uploads.ts';
 
 export type StagedPurpose = 'data-file' | 'media';
@@ -157,11 +158,15 @@ export const createStagedUploads = (options: StagedUploadsOptions): StagedUpload
   /** Creates of each purpose past the slot check and not yet in `entries`. */
   const pending = new Map<StagedPurpose, number>();
 
-  /** `<root>/.chamber/uploads`, made when absent (the root itself must exist); refused through any link. */
+  /**
+   * `<root>/.chamber/uploads`, made when absent, and the root with them (a new user's first file comes before any
+   * design); refused through any link.
+   */
   const stagingFolder = async (make: boolean): Promise<string | null> => {
     const root = options.root();
     const chamber = path.join(root, '.chamber');
     const uploads = path.join(chamber, 'uploads');
+    if (make) await makeRoot(root);
     if (!(await plainFolder(chamber))) {
       if (!make) return null;
       await mkdir(chamber).catch((error: unknown) => {

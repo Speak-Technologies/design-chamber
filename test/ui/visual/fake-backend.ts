@@ -39,6 +39,7 @@ import { planTokenUse } from '../../../src/shared/token-use.ts';
 import { createFakeDrawings, type FakeDrawingsHooks } from './fake-drawings.ts';
 import { createFakeWhiteboards, type FakeWhiteboardHooks } from './fake-whiteboards.ts';
 import { createFakeData, type FakeDataHooks } from './fake-data.ts';
+import { createFakeDataLive, type FakeDataLiveHooks } from './fake-data-live.ts';
 import { COFFEE, SAGE, SLATE, coffeeCheckout, coffeeDirection, coffeeHome, coffeePricing, invoicePage, onboardingScreen, pricingPage, withPageDataDemo, type Palette } from './fake-docs.ts';
 import { CHIP_PROVIDER_ID, type DesignChip } from '../../../src/shared/types.ts';
 import { ServiceError } from './service-error.ts';
@@ -387,6 +388,8 @@ export type FakeBackend = {
   drawings: FakeDrawingsHooks;
   /** Test hooks (Phase 4 data page view): the sample data pages, listed only after `seed()` (fake-data.ts). */
   data: FakeDataHooks;
+  /** Test hooks (Phase 5): live sources on a data page (fake-data-live.ts). */
+  dataLive: FakeDataLiveHooks;
 };
 
 export const createFakeBackend = (): FakeBackend => {
@@ -1117,7 +1120,11 @@ export const createFakeBackend = (): FakeBackend => {
     },
   });
   Object.assign(anyHandlers, data.handlers);
-  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /designs/:slug/export', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts', 'PATCH /designs/:slug'] as const) {
+  const dataLive = createFakeDataLive(anyHandlers as Parameters<typeof createFakeDataLive>[0], (slug, reason) => {
+    seq += 1;
+    for (const listener of listeners) listener({ slug, kind: 'data', dataChange: reason, seq });
+  });
+  for (const key of ['POST /designs/:slug/prompt', 'GET /designs/:slug', 'GET /designs/:slug/checks', 'POST /designs/:slug/checks/run', 'POST /designs/:slug/export', 'POST /uploads', 'PUT /uploads/:id/:index', 'DELETE /uploads/:id', 'POST /artifacts', 'PATCH /designs/:slug', 'POST /designs/:slug/comments', 'PATCH /designs/:slug/comments/:id', 'DELETE /designs/:slug/comments/:id', 'POST /designs/:slug/comments/mark-sent'] as const) {
     anyHandlers[key] = data.wrap(key, anyHandlers[key] as Parameters<typeof data.wrap>[1]);
   }
 
@@ -1261,6 +1268,7 @@ export const createFakeBackend = (): FakeBackend => {
     whiteboards: whiteboards.hooks,
     drawings: drawings.hooks,
     data: data.hooks,
+    dataLive,
     checks: checks.hooks,
     writeFile,
     ageDesign,

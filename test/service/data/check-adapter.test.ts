@@ -15,7 +15,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 
 import type { LookPart } from '../../../src/shared/artifact-types.ts';
-import { parseCheckReportText } from '../../../src/shared/checks.ts';
+import { parseCheckReportText, severityOf } from '../../../src/shared/checks.ts';
 import { DATA_CHECK_STAND_IN_TOKENS } from '../../../src/shared/data/chrome-tokens.ts';
 import { planDataView, planFingerprint } from '../../../src/shared/data/view-plan.ts';
 import { DATA_CHECK_PNGS_MAX, DATA_CHECK_RENDER_BUDGET_MS, DATA_STORY_STEPS_MAX, LOOK_SIDE_MAX } from '../../../src/shared/limits.ts';
@@ -304,6 +304,46 @@ describe('static', () => {
     assert.deepEqual(cut.map((one) => [one.screen, one.viewport, one.params?.part]), [['dashboard', 'beside-chat', 'by-region']]);
   });
 
+  test('a step filter the data does not take is a finding; one it takes is drawn under it and says so', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const filters = [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' } }];
+    const story = [
+      { id: 'wrong', title: 'Europe', text: 'Europe', parts: ['revenue'], filters: { region: 'Europe' } },
+      { id: 'right', title: 'EU', text: 'EU', parts: ['revenue'], filters: { region: 'EU' } },
+    ];
+    const dir = await writePage(tmp, { ...definitionWith(), filters, story });
+    const checked = adapter();
+    const { findings } = await checked.check.static(dir, SIGNAL);
+    const refused = findings.filter((one) => one.code === 'data-definition' && one.params?.field === 'step-filter');
+    assert.equal(refused.length, 1);
+    assert.match(refused[0]?.detail ?? '', /^Step 1, Europe: Region can't be "Europe"/);
+    const html = async (step: number): Promise<string> => {
+      const planned = await checked.check.plan(dir, SIGNAL, [`step:${step}`]);
+      assert.ok(!('refused' in planned));
+      const first = planned.parts[0];
+      assert.ok(first !== undefined);
+      return (await checked.renderTrusted(dir, SIGNAL, first)).html;
+    };
+    assert.match(await html(1), /Region: No longer available/);
+    const right = await html(2);
+    assert.match(right, /Region: EU/);
+    assert.match(right, />250</, 'the EU rows alone add up to 250');
+  });
+
+  test('a step value is not blamed when the rows it would be found in are not there', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const base = definitionWith('sources/missing.csv');
+    const north = { id: 'north', title: 'North', columns: [{ name: 'region', type: 'text' }, { name: 'n', type: 'number' }], source: { kind: 'calc', from: 'orders', groupBy: [{ column: 'region' }], measures: [{ name: 'n', expr: 'count(orders)' }] } };
+    for (const dataset of ['orders', 'north']) {
+      const filters = [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset, column: 'region' }], rule: { values: 'column' } }];
+      const story = [{ id: 'right', title: 'EU', text: 'EU', parts: ['revenue'], filters: { region: 'EU' } }];
+      const dir = await writePage(tmp, { ...base, datasets: [...base.datasets, north], filters, story });
+      const { findings } = await adapter().check.static(dir, SIGNAL);
+      assert.deepEqual(findings.filter((one) => one.params?.field === 'step-filter'), [], dataset);
+      assert.ok(findings.some((one) => one.code === 'data-stale' && one.params?.field === 'failed'), 'the real cause is said');
+    }
+  });
+
   test('a dataset with no rows warns; one past its cache age is only a note', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-data-check-');
     const definition = definitionWith('sources/missing.csv');
@@ -312,6 +352,17 @@ describe('static', () => {
     const stale = findings.find((one) => one.code === 'data-stale');
     assert.equal(stale?.params?.field, 'failed');
     assert.ok(stale?.detail?.startsWith('Orders'));
+  });
+
+  test('a live source the user has not approved is a note that says which', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const definition = definitionWith();
+    const rates = { id: 'rates', title: 'Rates', columns: [{ name: 'rate', type: 'number' }], source: { kind: 'web', url: 'https://example.com/rates.csv', format: 'csv' } };
+    const dir = await writePage(tmp, { ...definition, datasets: [...definition.datasets, rates] });
+    const { findings } = await adapter().check.static(dir, SIGNAL);
+    const waiting = findings.filter((one) => one.code === 'data-stale' && one.params?.field === 'unapproved');
+    assert.deepEqual(waiting.map((one) => one.detail), ['Rates: not approved yet']);
+    assert.equal(severityOf('data-stale', { field: 'unapproved' }), 'info');
   });
 
   test('more than five of one code at one view and width: five and an "and N more" at that same place', async (t) => {

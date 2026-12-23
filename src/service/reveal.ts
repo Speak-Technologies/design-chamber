@@ -17,7 +17,7 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { lstat } from 'node:fs/promises';
+import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -156,7 +156,7 @@ export type RevealDeps = {
 };
 
 export type RevealService = {
-  /** Throws `bad-path` for anything the service did not issue and that is not a design folder. */
+  /** Throws `bad-path` for anything the service did not issue and that is not, once its links are resolved, an item's folder. */
   reveal(requested: string): Promise<void>;
   /** True when the path may be revealed (export issued this run, or a design folder). */
   mayReveal(requested: string): Promise<boolean>;
@@ -185,7 +185,11 @@ export const createRevealService = (deps: RevealDeps): RevealService => {
     if (requested.includes('\u0000')) throw new ApiError('bad-path', 'That is not a path Design Chamber can open.');
     const resolved = path.resolve(requested);
     const normalized = normalizePathKey(resolved, platform);
-    if (deps.registry.has(normalized) || (await isDesignFolder(normalized))) return resolved;
+    if (deps.registry.has(normalized)) return resolved;
+    // The window names a folder below the designs folder as Settings writes it, which may be a link; the stores answer
+    // with every link resolved. Compared, and opened, as what it really is, so a link that leads out is still refused.
+    const real = await realpath(resolved).catch(() => null);
+    if (real !== null && (await isDesignFolder(normalizePathKey(real, platform)))) return real;
     throw new ApiError('bad-path', 'Design Chamber only opens the folders and export files it created itself.');
   };
 

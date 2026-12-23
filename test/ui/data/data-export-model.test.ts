@@ -18,8 +18,7 @@ import {
   dataExportId,
   dataExportNotes,
   parseDataExportId,
-  type DataExportInput,
-} from '../../../src/ui/model/data-export-model.ts';
+  type DataExportInput, exportTakesFilters } from '../../../src/ui/model/data-export-model.ts';
 import { dataViewerMenuEntries, withoutComputerOnly } from '../../../src/ui/model/viewer-menu.ts';
 
 const input = (more: Partial<DataExportInput> = {}): DataExportInput => ({ phone: false, browser: true, busy: false, broken: false, missing: null, empty: false, story: false, datasets: [{ id: 'orders', title: 'Orders' }], ...more });
@@ -177,5 +176,18 @@ describe('the menus on a phone and the rail', () => {
   test('the computer-only filter drops a data row even if one reaches a phone menu', () => {
     const kept = withoutComputerOnly([{ id: 'data-csv:orders', label: 'x' }, { id: 'data-zip', label: 'z' }, { id: 'data-export-off', label: 'Export' }, { id: 'chat', label: 'c' }]);
     assert.deepEqual(kept.map((entry) => ('id' in entry ? entry.id : '')), ['data-export-off', 'chat']);
+  });
+});
+
+describe('exports and the filters on the page', () => {
+  test('the drawn kinds carry the chosen filters; a CSV and the ZIP never do', () => {
+    const filters = { region: 'EU' };
+    assert.deepEqual(dataExportBody({ kind: 'html' }, 'p', filters), { kind: 'data-html', slug: 'p', filters });
+    assert.deepEqual(dataExportBody({ kind: 'html' }, 'p', {}), { kind: 'data-html', slug: 'p' });
+    assert.deepEqual(dataExportBody({ kind: 'pdf', view: 'dashboard' }, 'p', filters), { kind: 'data-pdf', slug: 'p', options: { view: 'dashboard', filters } });
+    assert.deepEqual(dataExportBody({ kind: 'csv', dataset: 'orders' }, 'p', filters), { kind: 'data-csv', slug: 'p', options: { dataset: 'orders' } });
+    assert.equal(exportTakesFilters({ kind: 'png', view: 'story' }), true);
+    assert.equal(exportTakesFilters({ kind: 'csv', dataset: 'orders' }), false);
+    assert.equal(exportTakesFilters({ kind: 'zip' }), false);
   });
 });

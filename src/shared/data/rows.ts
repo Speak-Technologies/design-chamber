@@ -246,7 +246,8 @@ export const envelopeTable = (envelope: ParsedRowsEnvelope, datasetColumns: read
 // ---- saved rows ----
 
 export type ParseSavedResult =
-  | { ok: true; file: SavedRowsFile; warnings: DesignWarning[]; schemaVersion: number; readOnly: boolean }
+  /** `at`: for each kept row, its place in the file's own `rows` list (a write keeps the rows left out where they are). */
+  | { ok: true; file: SavedRowsFile; warnings: DesignWarning[]; schemaVersion: number; readOnly: boolean; at: number[] }
   | { ok: false; reason: string };
 
 /** Reads `saved/<dataset>.json`. Rows that aren't valid are left out with a warning. Never throws. */
@@ -269,6 +270,7 @@ export const parseSaved = (text: string): ParseSavedResult => {
   };
   if (rows.length > DATA_SAVED_ROWS_MAX) warn(`The saved rows file has more than ${groupDigits(DATA_SAVED_ROWS_MAX)} rows; only the first ${groupDigits(DATA_SAVED_ROWS_MAX)} are read.`, 'rows');
   const kept: SavedRowsFile['rows'] = [];
+  const at: number[] = [];
   const ids = new Set<string>();
   for (let n = 0; n < Math.min(rows.length, DATA_SAVED_ROWS_MAX); n += 1) {
     const row = rows[n];
@@ -304,8 +306,9 @@ export const parseSaved = (text: string): ParseSavedResult => {
     }
     ids.add(rowId);
     kept.push({ id: rowId, values: out, updated: updated as string });
+    at.push(n);
   }
   const file = copyOwn(root) as SavedRowsFile;
   file.rows = kept;
-  return { ok: true, file, warnings, schemaVersion, readOnly: schemaVersion > 1 };
+  return { ok: true, file, warnings, schemaVersion, readOnly: schemaVersion > 1, at };
 };

@@ -2,7 +2,7 @@
 // The path is realpath'd: Windows TEMP may be an 8.3 short name (C:\Users\ABCDEF~1\…), which
 // would make containment comparisons against fs.realpath results fail spuriously.
 
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
@@ -48,6 +48,18 @@ export const createTmpRoot = async (prefix = 'dc-test-'): Promise<TmpRoot> => {
     // the ones after it: on Windows a folder still in use would leave them running and hang the run.
     cleanup: () => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined),
   };
+};
+
+/**
+ * `target` as a user reaches it through a link: a redirected Documents or settings folder, or Windows' 8.3 short names.
+ * Answers the path through the link. The link is made in a folder of its own, removed when the test ends.
+ */
+export const linkTo = async (t: TestContext, target: string): Promise<string> => {
+  const home = await realpath(await mkdtemp(path.join(os.tmpdir(), 'dc-link-')));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined));
+  const link = path.join(home, 'linked');
+  await symlink(target, link, 'junction');
+  return link;
 };
 
 /** `createTmpRoot` removed automatically when the test ends. */

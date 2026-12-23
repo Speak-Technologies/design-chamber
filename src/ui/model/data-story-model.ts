@@ -4,10 +4,12 @@
 // and Present (`data-present.ts`) ask here and act.
 //
 // The steps are read from `data.json` as the plan reads them (`planDataView`: the first `DATA_STORY_STEPS_MAX` entries that
-// are objects), so "step 3" here is "step 3" there. A step's own filters are not used: they depend on the filters of
-// Phase 5, so every step draws the page's numbers as they are.
+// are objects), so "step 3" here is "step 3" there. A step's own filters apply on that step only, on top of the ones the
+// user set; a filter that asks the source is left out, since a step can't reload the rows.
 
+import type { FilterValue } from '../../shared/data/types.ts';
 import { DATA_ID_PATTERN, DATA_STORY_STEPS_MAX } from '../../shared/limits.ts';
+import { readStoredFilters } from './data-filters-model.ts';
 
 /** The most a story's reading column is drawn wide, in CSS px: a short text and one or two parts read best narrow. */
 export const STORY_WIDTH_MAX = 960;
@@ -23,6 +25,8 @@ export type StoryStepRef = {
   id: string | null;
   /** The text holds a `{{formula}}` placeholder, so its words need the engine to be said with numbers in them. */
   hasValues: boolean;
+  /** The step's own filter values, as written (`stepOwnFilters` keeps the ones the page declares). */
+  filters: Record<string, FilterValue>;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -34,7 +38,7 @@ export const storyStepsOf = (definition: unknown): StoryStepRef[] => {
   for (const raw of list.slice(0, DATA_STORY_STEPS_MAX)) {
     if (!isObject(raw)) continue;
     const text = typeof raw.text === 'string' ? raw.text : '';
-    out.push({ index: out.length, id: typeof raw.id === 'string' && DATA_ID_PATTERN.test(raw.id) ? raw.id : null, hasValues: text.includes('{{') });
+    out.push({ index: out.length, id: typeof raw.id === 'string' && DATA_ID_PATTERN.test(raw.id) ? raw.id : null, hasValues: text.includes('{{'), filters: readStoredFilters(raw) });
   }
   return out;
 };
@@ -120,7 +124,7 @@ export const viewStateKey = (surface: 'page' | 'panel', slug: string): string =>
 /** The kept view, read from host storage (untrusted): Story only when it says so, else the dashboard. */
 export const viewNameOf = (stored: unknown): DataViewName => (isObject(stored) && stored.view === 'story' ? 'story' : 'dashboard');
 
-/** The value to keep: other keys already there stay (the filters of Phase 5 will share this key). */
+/** The value to keep: other keys already there stay (the filters share this key). */
 export const viewStateWith = (stored: unknown, view: DataViewName): Record<string, unknown> => ({ ...(isObject(stored) ? stored : {}), view });
 
 /** The two names of the header switch. */

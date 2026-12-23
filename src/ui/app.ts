@@ -11,6 +11,7 @@ import type { GuestHost } from '../guest/host.ts';
 import type { ServiceClient } from '../guest/service-client.ts';
 import { flows, host, startGuest, store } from './guest.ts';
 import { applyDevice } from './components/device.ts';
+import { sweepPreviewPages } from './data/preview-page.ts';
 import { installMotion } from './components/motion.ts';
 import { installTapAway } from './components/tap-away.ts';
 import { deviceOf, openHelp } from './model/device-model.ts';
@@ -23,6 +24,7 @@ export const startApp = (guestHost: GuestHost, client: ServiceClient): void => {
   const appRoot: HTMLElement = root;
 
   startGuest(guestHost, client);
+  sweepPreviewPages();
 
   // The controls we draw by hand (`oc-sdk-btn`, `oc-sdk-popup`) use the kit's classes; mounting any
   // kit primitive injects the kit stylesheet, so do it once before the first screen paints.

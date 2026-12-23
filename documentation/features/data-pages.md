@@ -3,11 +3,12 @@
 Data pages ship from Phase 4 PR 4 (`documentation/specs/phase-4-build-plan.md`): the library lists and makes them
 (New data page from a file, or `/data <brief>` in a chat, one step), and `dc check`, `dc look` and `dc read` cover them.
 Sources are files the user adds, rows the agent saves, and calculated tables; web addresses and queries run through
-the agent (live data) are Phase 5, so their routes answer "Not built yet." and nothing in the UI calls them. Filters,
-saved-row editing and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21). The exports (PNG, PDF, a single
+the agent (live data) are Phase 5: built and switched on
+([data-sources-and-refresh.md](data-sources-and-refresh.md)). Filters, saved-row editing, hand edits, comments and XLSX
+import (Phase 5, owner, 2026-12-21) are built. The exports (PNG, PDF, a single
 file, CSV, ZIP) and the Export menu that starts them are built ("Ways out" below). Story, Present and Read aloud are
-built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Comments sent to the chat, hand edits, saved-row editing and Duplicate
-are not built yet either. A build from before that release shows a data folder as a card from a newer Design Chamber,
+built: see [data-story-and-read-aloud.md](data-story-and-read-aloud.md). Duplicate
+is in the page's ⋯ menu. A build from before that release shows a data folder as a card from a newer Design Chamber,
 and every route there refuses it without reading or writing anything. This page covers the window, described first (what it does with the page's numbers and the rules it keeps), then adding data,
 the engine ("How the numbers are worked out") and the service's routes ("The service side"). The screen itself,
 state by state, is in [pages/data-page.md](../pages/data-page.md).
@@ -213,10 +214,10 @@ preview. The page's Sources panel lists, replaces and removes its sources. The s
 
 ### Rules it keeps
 
-- **One file at a time.** A drop or pick of several asks for one. CSV, TSV and JSON (`.txt` reads as CSV); XLSX is
-  refused with "XLSX files can't be added yet. Save it as CSV first, then add it." until it is read (PR 6c, Phase 5); anything
-  else with "Design Chamber reads CSV, TSV and JSON files. Save it as CSV first, then add it." Files over 50 MB (JSON
-  over 20 MB) and empty files are refused before anything is sent.
+- **One file at a time.** A drop or pick of several asks for one. CSV, TSV, JSON and XLSX (`.txt` reads as CSV). Old,
+  macro and binary workbooks (`.xls`, `.xlsm`, `.xlsb`) and other kinds are refused with a sentence that says to save
+  the data as CSV. Files over 50 MB (JSON over 20 MB) and empty files are refused before anything is sent. Choosing
+  another file while one is going up stops the first and sends the second once the first is freed.
 - **The preview is a guide; the service decides.** The panel runs the shared readers on the file's head (header plus
   200 records, cut on a whole row, at most 256 KB; a JSON file is read whole). The service reads the whole file again
   when it is added and its answer is the one that counts.
@@ -267,7 +268,8 @@ its parts (`query`), say where a number comes from (`trace`), page through rows 
 A dataset's rows from a CSV, TSV or text file also carry `text`: each cell as the file wrote it ("10.00", "20/12/2026"),
 cut at 200 characters, for the file's first 20 rows, so the page's first rows show the file as written. A JSON file's
 rows and the rows behind a traced number don't carry it.
-Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until their packages. Approvals and refresh runs (web and agent sources) are Phase 5, not Phase 4 (owner, 2026-12-21). Hand edits, saved-row editing, filters and XLSX import (PR 6c) are Phase 5 too (owner, 2026-12-21).
+Hand edits, saved rows and their Undo (routes 20 to 22): `features/saved-rows.md`. Approvals, refresh runs and held rows
+(routes 11 to 18): `features/data-sources-and-refresh.md`. Duplicate (route 23) is in the page's ⋯ menu. XLSX import is built, with its sheet picker.
 
 ### Rules it keeps
 
@@ -284,6 +286,14 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **Safe names in `sources/`.** The file's name is cleaned (no folders, no `..`, no Windows device names, no trailing
   dot or space, no hidden marks) and never replaces a file already there: a name that matches one by case or by
   accented form gets `-2`. A `sources/` folder that is a link is refused.
+- **XLSX, values only.** The preview judges an upload by its content, lists the workbook's sheets (visible ones first,
+  hidden ones marked) and reads the sheet asked for, or the first visible one when none is named. The reader takes
+  saved values, never runs formulas and never reads macros or outside links. Adding stores the sheet's name in the
+  source's `sheet`; replacing an XLSX source with a workbook that lacks that sheet asks **Which sheet?** first, and the
+  old file and data.json stay as they were until one is picked. The service refuses such a replace sent with no sheet
+  with "The sheet this data came from isn't in the file any more. Pick a sheet." A zip that is not a workbook is refused by its content,
+  whatever its name. `.xls`, `.xlsm` and `.xlsb` are refused by name with "Save it as CSV first, then add it." A page
+  with an XLSX source stays one a build without the workbook reader opens, showing that source as unreadable.
 - **Removed files go to the trash.** Remove and Replace move the old file to `<designs folder>/.trash/`; Undo within
   30 seconds puts it back, once. Every refusal that can be known first (data.json would pass 2 MB, the page changed)
   is given before any file moves, and a write that fails later (the agent wrote data.json at that moment) puts every
@@ -295,21 +305,49 @@ Approvals, refresh runs, hand edits and saved rows answer "Not built yet." until
 - **Live updates.** Adding, replacing or removing a source sends a `files` event; saving settings sends a `data` event
   that says only `settings`.
 - **`dc read` and `@` mentions.** Both give each dataset's id, title, kind, columns and file (and whether the file is
-  there), the number of parts and the page's problems, in quotes as data, then the last check's counts and its first
-  errors and warnings (code, part id and sentence). Never a row or a value.
+  there), for saved rows the row count and how many saved values no longer fit their column, the number of parts and
+  the page's problems, in quotes as data, then the last check's counts and its first errors and warnings (code, part
+  id and sentence). `dc read` also lists the user's hand edits waiting for the next message. Never a row or a value.
 - **The chat.** A page an agent made links to its chat by itself ([Which chat a design belongs to](design-checks.md#which-chat-a-design-belongs-to)). Continue in chat opens the page's linked chat, or starts a new one and links it (also when the linked
   chat is gone). Its first message names the page by title and folder name, gives the same outline as `dc read` and
   asks the agent where the page stands without changing anything. Ask the agent (and the first ask after Start) sends
   the user's words whole with that outline; the Checks badge's ask sends the outline with the last check's findings,
   or says "There is nothing to fix." The outline is cut at a whole line when it is long ("run dc read for the rest").
   Titles, names and problems are printed as one line in quotes with no invisible marks; the folder's full path is
-  only on the attached chip. Comments and the page-only asks (offline, restyle, a design system update) answer a plain
-  sentence. In a build that doesn't ship data pages, the chat answers as before.
+  only on the attached chip. Send comments sends each open comment with its part, point and the value it shows now
+  (`features/saved-rows.md`). Every message that asks for work starts with the user's hand edits since the last one.
+  The page-only asks (offline, restyle, a design system update) answer a plain sentence. In a build that doesn't ship
+  data pages, the chat answers as before.
 - **`dc check` and `dc look` (WP-D1g, PB-4b).** The check pictures the dashboard at 1,400 and 400 px and each story
   step, in the user's theme and the window's locale (the one the window last reported; en-US with a note when there
   is none), with no window open, and lists what is wrong with data.json and the layout; `dc look`
   shows the dashboard, the story, one step or one part at 1,400, 400 or 390 px. Both write only under `.chamber/`.
   The whole story: `features/design-checks.md`, "A data page".
+
+### Filters, click to filter and formulas (WP-D2)
+
+The window side of what a page's `filters` declare (`documentation/pages/data-page.md`, "Filters" and "Formulas").
+
+- **What is sent.** The query body carries `filters` (only the ones the user set; the service applies the agent's
+  defaults itself, and "All" on a filter that has a default goes as an empty value) and `clicks` (temporary column and
+  value pairs, at most 10). The trace and rows requests carry the same filters; chart clicks are not counted there, and
+  the card says "Chart clicks aren't counted here" when one is on.
+- **What comes back.** `filterOptions` (the values a filter can take, how many more there are), `rejected` (the service's
+  sentence for each refused filter) and `formulas` (each formula's value or its reason).
+- **Where it is kept.** The filters go in the page's view state in host storage (`data-view:<surface>:<slug>`), beside
+  the Dashboard or Story choice, up to 64 KiB. `data-view.ts` is the one reader and writer of that key, so neither
+  overwrites the other. Clicks are never stored.
+- **Why a number says n/a.** The reason is the one in `formulas` when the number shows a named formula. For any other
+  number the window asks for its trace (at most 12 a page) and takes the reason from there.
+- **A bar, slice or cell filters only when a text column is behind it.** Numbers, dates in buckets and the Other slice
+  keep the trace. A filter aimed at that column takes the value (a single choice replaces it, a multiple choice toggles
+  it); otherwise it is a click.
+- **Safe by construction.** Every label, value and sentence comes from the agent or the service and is set as text. A
+  search is checked in the window against the same character set and length the service uses (a test holds them equal),
+  but the service is still the judge.
+
+Tests: `test/ui/data/data-filters-model.test.ts` (the pure rules) and the visual scenario
+`test/ui/visual/scenarios/data-filters.mjs`.
 
 ### Edge cases
 
@@ -340,7 +378,15 @@ The service writes a data page out five ways, each through the export job engine
   Filters can't be changed in it; an interactive snapshot is KI-420.
 - **PNG and PDF.** Drawn in the offline browser from the same script-free HTML as `dc check`, with the title, the
   "as of" line and the design system's chart colours. The story is one picture (in a ZIP) or one PDF page per step.
-  Each step differs from the next by its own parts and text. A step's own filters are not used.
+  Each step differs from the next by its own parts, text and filters.
+- **Filters in exports.** When the page is filtered, choosing the snapshot, a picture or a PDF asks "With the filters I
+  see" or "The whole page". The whole page has every filter off, the page's defaults included. The file's header lists
+  the filters used, and a story step's own filters apply either way. A value the data doesn't take reads "No longer
+  available". Bars clicked to filter can't go into an export, and the menu says so. A CSV and the ZIP always hold
+  everything.
+- **CSV takes no filters** (owner, 2026-12-23). **Download data (CSV)** in a part's menu gives every row of the dataset
+  behind the part. A CSV of one part with the filters on screen was not built: nothing in the app asks for one, and a
+  request that sends filters for a part's CSV is refused.
 - **ZIP** (`POST /designs/:slug/export`, `format: "zip"`, dispatched by the item's type). The page's own files under
   `<slug>/`: `artifact.json`, `data.json`, `sources/`, `saved/`, `assets/`, and from `system/` only the copy's
   stylesheets, fonts, logos and icons. Never `.chamber/` (the service's state: `live.json`, held rows, the check's
@@ -392,6 +438,7 @@ a part or page that is gone shows one sentence and no buttons. Details: [Chat bl
 
 `src/service/routes/data.ts`, `src/service/data/` (`service.ts`, `page.ts`, `sources.ts`, `live.ts`, `key.ts`,
 `files.ts`, `part-picture.ts`, `check.ts`, `check-adapter.ts`, `adapter.ts`, `data-read.ts`, and the ways out in
-`export-kinds.ts`, `export-view.ts`, `export-zip.ts`, `system-copy.ts`), `src/shared/data/csv-write.ts`, `src/service/staged-uploads.ts`,
+`export-kinds.ts`, `export-view.ts`, `export-zip.ts`, `system-copy.ts`, `saved.ts`, `edits.ts`), `src/shared/data/csv-write.ts`, `src/service/staged-uploads.ts`,
 `src/shared/data/sniff.ts`, `src/shared/data/source-names.ts`, `src/shared/data/part-picture-svg.ts`, and the guest
-fake in `src/guest/fakes/data.ts`. Tests: `test/service/data/` and `test/guest/fake-data.test.ts`.
+fake in `src/guest/fakes/data.ts`. Tests: `test/service/data/`, `test/guest/fake-data.test.ts` and
+`test/guest/fake-data-parity.test.ts`.

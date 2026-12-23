@@ -28,8 +28,12 @@ export type DonutResult = DonutInput;
  * A table part: one page (`DATA_TABLE_PAGE_ROWS`) of rows, `total` the rows in the whole table. A row's `id` is the
  * saved row id (`s_...`) on a saved dataset, `#<n>` for row n of any other dataset and `g<n>` for the n-th group of a
  * table that adds up by its plain columns. `editable` is true only for a saved dataset the part marks editable.
+ *
+ * Only on an editable table: `sha` is the saved rows file these rows were read from ('' when there is none yet), so the
+ * window saves over exactly what it shows; `rowIds` is every row's id, in the order and under the filters of `rows`, sent
+ * when there are more than the one page (the window draws the rest from the saved rows route, which has their values).
  */
-export type TableResult = TableInput & { dataset: DataId; editable: boolean };
+export type TableResult = TableInput & { dataset: DataId; editable: boolean; sha?: string; rowIds?: string[] };
 
 /** One piece of a text part. A value is a formula placeholder (`{{revenue}}`, `{{share:percent}}`). */
 export type TextNode =

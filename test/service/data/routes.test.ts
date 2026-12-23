@@ -13,7 +13,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import type { DataPageResponse, DataPictureResponse, DataPreviewResponse, DataResultsResponse, DataRowsResponse, DataTraceResponse, RemoveDataSourceResponse } from '../../../src/shared/api.ts';
-import { SNIFF_WORKBOOK } from '../../../src/shared/data/sniff.ts';
+import { XLSX_DAMAGED } from '../../../src/service/data/xlsx/zip-read.ts';
 import { NOT_A_DATA_PAGE_MESSAGE } from '../../../src/service/routes/data.ts';
 import { DATA_NEWER_WRITE } from '../../../src/service/data/live.ts';
 import { PAGE_CHANGED_ADD, SOURCES_LINKED, UNDO_GONE } from '../../../src/service/data/sources.ts';
@@ -63,13 +63,26 @@ test('data routes: read the page, then query, trace, rows and a picture of its p
   assert.equal(await lstat(path.join(rig.dir, '.chamber', 'data')).catch(() => null), null);
 });
 
+test('data routes: the page read carries its comments for the pins, and still opens when they can\'t be read', async (t) => {
+  const rig = await serveData(t);
+  const comment = { id: 'c_aaaa1111', anchor: { part: 'revenue', point: null, label: 'Revenue' }, body: 'Is this right?', status: 'open', created: '2026-12-20T10:00:00.000Z', sentAt: null, sentVersion: null };
+  await mkdir(path.join(rig.dir, '.chamber'), { recursive: true });
+  const stateFile = path.join(rig.dir, '.chamber', 'artifact-state.json');
+  await writeFile(stateFile, JSON.stringify({ version: 1, type: 'data', created: '2026-12-20T09:00:00.000Z', brief: '', sessionId: null, projectDirectory: null, comments: [comment] }));
+  const read = await rig.call('GET', `/data/${SLUG}`);
+  assert.equal(read.status, 200, read.text);
+  assert.deepEqual(page(read.json).comments?.map((one) => [one.id, one.body]), [['c_aaaa1111', 'Is this right?']]);
+  await writeFile(stateFile, 'not json');
+  assert.equal((await rig.call('GET', `/data/${SLUG}`)).status, 200);
+});
+
 test('data routes: bad bodies are refused with a sentence, and an unknown dataset is 404', async (t) => {
   const rig = await serveData(t);
   const cases: [string, string, unknown, number][] = [
     ['POST', `/data/${SLUG}/query`, { filters: {}, view: 'poster' }, 400],
     ['POST', `/data/${SLUG}/query`, { filters: { Region: 'EU' } }, 400],
     ['POST', `/data/${SLUG}/query`, { filters: {}, extra: 1 }, 400],
-    ['POST', `/data/${SLUG}/query`, { filters: {}, version: 'v_1' }, 422],
+    ['POST', `/data/${SLUG}/query`, { filters: {}, version: 'v_1' }, 400],
     ['POST', `/data/${SLUG}/trace`, { ref: { part: 'revenue', slot: 'nowhere', key: {} }, filters: {} }, 400],
     ['POST', `/data/${SLUG}/rows`, { filters: {}, offset: 0, limit: 10 }, 400],
     ['POST', `/data/${SLUG}/rows`, { dataset: 'orders', filters: {}, offset: -1, limit: 10 }, 400],
@@ -192,7 +205,7 @@ test('data routes: a workbook, a picture or a binary renamed .csv is refused by 
     const uploadId = await rig.upload(bytes);
     const answer = await rig.call('POST', `/data/${SLUG}/sources`, { uploadId, name: 'sales-2.csv', read: {}, columns: [], baseSha: base });
     assert.equal(answer.status, 422, `${label}: ${answer.text}`);
-    if (label === 'zip') assert.equal((answer.json as { message: string }).message, SNIFF_WORKBOOK);
+    if (label === 'zip') assert.equal((answer.json as { message: string }).message, XLSX_DAMAGED.message);
     assert.deepEqual(await readdir(path.join(rig.tmp.root, '.chamber', 'uploads')), [], label);
   }
   assert.deepEqual(await snapshot(rig.dir), before);
@@ -254,7 +267,7 @@ test('data routes: preview a staged upload and a file already in the page', asyn
   assert.equal((own.json as DataPreviewResponse).rows.length, 4);
   const zip = await rig.upload(Buffer.from([0x50, 0x4b, 0x03, 0x04, 0, 0, 0, 0]));
   const refused = await rig.call('POST', `/data/${SLUG}/sources/preview`, { uploadId: zip });
-  assert.equal((refused.json as DataPreviewResponse).refused, SNIFF_WORKBOOK);
+  assert.equal((refused.json as DataPreviewResponse).refused, XLSX_DAMAGED.message);
 });
 
 test('data routes: a key file the user can fix is a 422 with its sentence, and nothing is written', async (t) => {

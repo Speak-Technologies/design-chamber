@@ -32,7 +32,11 @@ import {
   progressLine,
   uploadChunkCount,
   withChoice,
-  XLSX_LATER,
+  firstSheetName,
+  orderedSheets,
+  keepReadSizes,
+  sheetMetaLine,
+  xlsxPreview,
 } from '../../../src/ui/model/data-import-model.ts';
 
 const MB = 1024 * 1024;
@@ -51,20 +55,22 @@ describe('which files are taken', () => {
     assert.deepEqual(acceptDataFile('orders.json', 10), { ok: true, format: 'json' });
   });
 
-  test('XLSX says plainly it comes later, and how to add the data now', () => {
-    const answer = acceptDataFile('Q4.xlsx', 10);
-    assert.equal(answer.ok, false);
-    assert.equal(answer.ok ? '' : answer.message, `Q4.xlsx: ${XLSX_LATER}`);
-    assert.match(XLSX_LATER, /can’t be added yet/);
-    assert.match(XLSX_LATER, /Save it as CSV/);
+  test('XLSX is taken as a workbook and read by the service when added', () => {
+    assert.deepEqual(acceptDataFile('Q4.xlsx', 10), { ok: true, format: 'xlsx' });
+    const tooBig = acceptDataFile('Q4.xlsx', 50 * MB + 1);
+    assert.match(tooBig.ok ? '' : tooBig.message, /Q4\.xlsx is 51 MB\. The limit is 50 MB\./);
   });
 
-  test('other kinds are refused by name, without promising XLSX', () => {
-    for (const name of ['report.xls', 'budget.numbers', 'sheet.ods', 'photo.png', 'noextension']) {
+  test('old and macro workbooks say to save as CSV; other kinds are refused by name', () => {
+    for (const name of ['report.xls', 'macro.xlsm', 'binary.xlsb']) {
+      const answer = acceptDataFile(name, 10);
+      assert.equal(answer.ok, false, name);
+      assert.equal(answer.ok ? '' : answer.message, `${name}: This is an older, macro-enabled or binary Excel workbook. Save it as CSV first, then add it.`);
+    }
+    for (const name of ['budget.numbers', 'sheet.ods', 'photo.png', 'noextension']) {
       const answer = acceptDataFile(name, 10);
       assert.equal(answer.ok, false, name);
       assert.equal(answer.ok ? '' : answer.message, `${name}: ${OTHER_FORMAT}`);
-      assert.doesNotMatch(answer.ok ? '' : answer.message, /XLSX/);
     }
   });
 
@@ -281,9 +287,76 @@ describe('the upload', () => {
   });
 });
 
-test('the file types line says plainly that XLSX is not read yet', () => {
-  assert.match(FILE_TYPES_LINE, /CSV, TSV or JSON/);
-  assert.match(FILE_TYPES_LINE, /XLSX can’t be added yet/);
+test('the file types line names XLSX and the cap', () => {
+  assert.match(FILE_TYPES_LINE, /CSV, TSV, JSON or XLSX/);
+  assert.match(FILE_TYPES_LINE, /50 MB/);
+});
+
+describe('the workbook sheets', () => {
+  const sheets = [
+    { name: 'Hidden', hidden: true, rows: 2, columns: 1, estimated: false },
+    { name: 'Orders', hidden: false, rows: 12_400, columns: 6, estimated: false },
+    { name: 'Targets', hidden: false, rows: 5, columns: 3, estimated: false },
+  ];
+
+  test('visible sheets come first in their order, hidden ones last', () => {
+    assert.deepEqual(orderedSheets(sheets).map((sheet) => sheet.name), ['Orders', 'Targets', 'Hidden']);
+    assert.equal(firstSheetName(sheets), 'Orders');
+    assert.equal(firstSheetName([{ name: 'Hidden', hidden: true }]), 'Hidden');
+  });
+
+  test('a size taken from the sheet’s own claim says About', () => {
+    const claim = { name: 'Orders', hidden: false, rows: 12_400, columns: 6, estimated: true };
+    assert.equal(sheetMetaLine(claim, 'en-US'), 'About 12,400 rows · about 6 columns');
+    assert.equal(sheetMetaLine({ ...claim, hidden: true, rows: 1, columns: 1 }, 'en-US'), 'Hidden · about 1 row · about 1 column');
+    assert.equal(sheetMetaLine({ ...claim, estimated: false }, 'en-US'), '12,400 rows · 6 columns');
+  });
+
+  test('a sheet once read keeps its counts when the next answer only has its claim', () => {
+    const read = [{ name: 'Orders', hidden: false, rows: 3, columns: 2, estimated: false }, { name: 'Targets', hidden: false, rows: 90, columns: 9, estimated: true }];
+    const next = [{ name: 'Orders', hidden: false, rows: 1_048_575, columns: 16_384, estimated: true }, { name: 'Targets', hidden: false, rows: 5, columns: 3, estimated: false }];
+    assert.deepEqual(keepReadSizes(read, next), [read[0], next[1]]);
+  });
+
+  test('a sheet line names hidden sheets, rows and columns in plain words', () => {
+    assert.equal(sheetMetaLine({ name: 'Orders', hidden: false, rows: 12_400, columns: 6, estimated: false }, 'en-US'), '12,400 rows · 6 columns');
+    assert.equal(sheetMetaLine({ name: 'Targets', hidden: false, rows: 1, columns: 1, estimated: false }, 'en-US'), '1 row · 1 column');
+    assert.equal(sheetMetaLine({ name: 'Notes', hidden: true, rows: 2, columns: 1, estimated: false }, 'en-US'), 'Hidden · 2 rows · 1 column');
+    assert.equal(sheetMetaLine({ name: 'Plain', hidden: false }, 'en-US'), '');
+  });
+
+  test('a sheet preview applies the picked column types and keeps the caption in rows', () => {
+    const response = {
+      refused: null,
+      encoding: 'utf-8',
+      delimiter: null,
+      header: true,
+      headerSure: true,
+      decimal: '.' as const,
+      dateOrder: null,
+      sheets,
+      columns: [
+        { name: 'date', type: 'date' as const, bad: 0 },
+        { name: 'amount', type: 'number' as const, bad: 0 },
+      ],
+      rows: [['2026-11-01', '10.00']],
+      duplicateNames: [],
+    };
+    const picked = withChoice(NO_CHOICES, 'types', { amount: 'money' });
+    const { table, view } = xlsxPreview(response, picked, sheets[1] ?? null);
+    assert.equal(table.columns[1]?.type, 'money');
+    assert.equal(view.caption, 'First 1 of 12,400 rows in the sheet.');
+    assert.equal(columnsToAdd(table)[1]?.type, 'money');
+    const one = xlsxPreview(response, NO_CHOICES, { name: 'Orders', hidden: false, rows: 1, columns: 2, estimated: false });
+    assert.equal(one.view.caption, 'All 1 row in the sheet.');
+  });
+
+  test('a workbook asks about its header when the service had no evidence', () => {
+    const response = { refused: null, encoding: 'utf-8', delimiter: null, header: true, headerSure: false, decimal: '.' as const, dateOrder: null, sheets: null, columns: [{ name: 'Ada', type: 'text' as const, bad: 0 }], rows: [['Grace']], duplicateNames: [] };
+    assert.equal(xlsxPreview(response, NO_CHOICES, null).view.askHeader, true);
+    assert.equal(xlsxPreview({ ...response, headerSure: true }, NO_CHOICES, null).view.askHeader, false);
+    assert.equal(xlsxPreview(response, withChoice(NO_CHOICES, 'header', true), null).view.askHeader, false);
+  });
 });
 
 describe('the preview’s status line counts in plain words (browser pass item 13)', () => {

@@ -1,7 +1,7 @@
 // The guest fake answers the built data routes as the real service does (data technical §4 rows 1 to 10 and 19), over
 // pages in memory with the shared engine: the page with its datasets, a query worked out by `PageRun`, a trace, rows,
 // a picture, preview, add with the compare-and-swap, a workbook refused by its content, remove and undo, settings,
-// and the stubs that are still stubs. The fake's sentences equal the service's.
+// and the stubs that are still stubs (routes 20 to 22 are held to the service in fake-data-parity.test.ts). The fake's sentences equal the service's.
 // Mutation that must turn it red: skip the `baseSha` check in the fake's add.
 
 import assert from 'node:assert/strict';
@@ -13,8 +13,9 @@ import { FAKE_DATA_SENTENCES, fakeDataPage } from '../../src/guest/fakes/data.ts
 import { createServiceClient, ServiceError } from '../../src/guest/service-client.ts';
 import { SNIFF_WORKBOOK } from '../../src/shared/data/sniff.ts';
 import { NOT_A_DATA_PAGE_MESSAGE } from '../../src/service/routes/data.ts';
-import { DATA_JSON_BROKEN, DATASET_GONE, DATASETS_FULL, PAGE_CHANGED, PAGE_CHANGED_ADD, SHEETS_LATER, UNDO_GONE } from '../../src/service/data/sources.ts';
+import { DATA_JSON_BROKEN, DATASET_GONE, DATASETS_FULL, PAGE_CHANGED, PAGE_CHANGED_ADD, UNDO_GONE } from '../../src/service/data/sources.ts';
 import { PAGE_GONE } from '../../src/service/data/page.ts';
+import { DATA_NEWER_WRITE } from '../../src/service/data/live.ts';
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex');
 const CSV = 'region,revenue\nEU,100\nEU,150\nUS,200\n';
@@ -47,7 +48,7 @@ const failsWith = (code: string, message?: string) => (error: unknown) => error 
 test('the fake data page: its sentences are the service\'s', () => {
   assert.deepEqual(
     { ...FAKE_DATA_SENTENCES, uploadGone: undefined },
-    { notDataPage: NOT_A_DATA_PAGE_MESSAGE, gone: PAGE_GONE, pageChangedAdd: PAGE_CHANGED_ADD, pageChanged: PAGE_CHANGED, broken: DATA_JSON_BROKEN, undoGone: UNDO_GONE, datasetGone: DATASET_GONE, sheetsLater: SHEETS_LATER, datasetsFull: DATASETS_FULL, uploadGone: undefined },
+    { notDataPage: NOT_A_DATA_PAGE_MESSAGE, gone: PAGE_GONE, pageChangedAdd: PAGE_CHANGED_ADD, pageChanged: PAGE_CHANGED, broken: DATA_JSON_BROKEN, undoGone: UNDO_GONE, datasetGone: DATASET_GONE, datasetsFull: DATASETS_FULL, uploadGone: undefined, newer: DATA_NEWER_WRITE },
   );
 });
 
@@ -103,5 +104,6 @@ test('the fake data page: add with the compare-and-swap, a workbook refused, rem
 
 test('the fake data page: routes not built yet still answer "Not built yet."', async () => {
   const { client } = rig();
-  await assert.rejects(client.call('POST /data/:slug/edits', { params: { slug: 'sales' }, body: { baseSha: '', ops: [] } }), failsWith('internal', 'Not built yet.'));
+  await assert.rejects(client.call('POST /data/:slug/duplicate', { params: { slug: 'sales' }, body: { title: 'Copy', keepApprovals: false } }), failsWith('internal', 'Not built yet.'));
+  await assert.rejects(client.call('GET /data/:slug/approvals', { params: { slug: 'sales' } }), failsWith('internal', 'Not built yet.'));
 });
