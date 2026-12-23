@@ -71,7 +71,7 @@ const listed = (parts: readonly string[], more: number, detail: Detail): string 
   return ` (${[...parts, ...(more > 0 ? [`${more} more`] : [])].join(', ').replace(/, (\d+ more)$/, ' and $1')})`;
 };
 
-const changesAt = (entry: BoardEntry, quoteMax: number, detail: Detail): string => {
+const changesAt = (entry: BoardEntry, quoteMax: number, detail: Detail, drawings: boolean): string => {
   const q = (text: string): string => quoted(text, quoteMax);
   const named = (id: string, text: string): string => (detail === 'full' && oneLine(text) !== '' ? `${idOf(id)} ${q(text)}` : idOf(id));
   const parts: string[] = [];
@@ -100,7 +100,8 @@ const changesAt = (entry: BoardEntry, quoteMax: number, detail: Detail): string 
 
   const pages: string[] = [];
   const titles = (list: readonly string[]): string => (detail === 'counts' ? '' : ` ${list.map(q).join(', ')}`);
-  if (entry.pages.added.length > 0) pages.push(`Added ${detail === 'counts' ? count(entry.pages.added.length, 'board page', 'board pages') : `the board ${entry.pages.added.length === 1 ? 'page' : 'pages'}`}${titles(entry.pages.added)}.`);
+  // A canvas's drawings keep a page per wall, made with its first drawing: the user added no page.
+  if (entry.pages.added.length > 0 && !drawings) pages.push(`Added ${detail === 'counts' ? count(entry.pages.added.length, 'board page', 'board pages') : `the board ${entry.pages.added.length === 1 ? 'page' : 'pages'}`}${titles(entry.pages.added)}.`);
   if (entry.pages.renamed.length > 0) {
     pages.push(
       detail === 'counts'
@@ -112,7 +113,7 @@ const changesAt = (entry: BoardEntry, quoteMax: number, detail: Detail): string 
   if (entry.imported !== null) pages.push(`Imported ${q(entry.imported)}.`);
 
   const on = `On ${q(entry.pageTitle)}`;
-  const head = parts.length === 0 ? (pages.length === 0 ? `${on}: changed the board.` : '') : `${on}: ${parts.join(', ')}.`;
+  const head = parts.length === 0 ? (pages.length === 0 ? `${on}: changed the ${drawings ? 'drawings' : 'board'}.` : '') : `${on}: ${parts.join(', ')}.`;
   return `- ${[head, ...pages].filter((part) => part !== '').join(' ')}`;
 };
 
@@ -120,14 +121,14 @@ const changesAt = (entry: BoardEntry, quoteMax: number, detail: Detail): string 
  * One `board` ledger entry as its line of the block: what was added (ids and their text), how many items moved, were
  * resized or restyled (counted, never listed, never a coordinate), each text change, what was deleted, then the board
  * pages added, renamed or deleted. The richest form that fits `lineMax` is used: with the quoted text, then ids only,
- * then counts only.
+ * then counts only. `drawings`: the entry is a canvas's drawings on one wall, not a whiteboard's page.
  */
-export const boardChangesLine = (entry: BoardEntry, quoteMax: number = HAND_EDIT_QUOTE_MAX, lineMax: number = HAND_EDIT_LINE_MAX): string => {
+export const boardChangesLine = (entry: BoardEntry, quoteMax: number = HAND_EDIT_QUOTE_MAX, lineMax: number = HAND_EDIT_LINE_MAX, drawings = false): string => {
   for (const detail of ['full', 'ids'] as const) {
-    const line = changesAt(entry, quoteMax, detail);
+    const line = changesAt(entry, quoteMax, detail, drawings);
     if (line.length <= lineMax) return line;
   }
-  return changesAt(entry, quoteMax, 'counts');
+  return changesAt(entry, quoteMax, 'counts', drawings);
 };
 
 // ---- the messages ----

@@ -51,7 +51,7 @@ const REORDER_TITLES_SHOWN = 30;
  * cap until the line fits `HAND_EDIT_LINE_MAX`, so a long order or tweak list clips its quotes
  * instead of running over.
  */
-const lineOf = (entry: HandEdit, quoteMax: number): string => {
+const lineOf = (entry: HandEdit, quoteMax: number, drawings: boolean): string => {
   const q = (text: string): string => quoted(text, quoteMax);
   const bare = (text: string): string => safe(text, quoteMax);
   switch (entry.kind) {
@@ -118,7 +118,7 @@ const lineOf = (entry: HandEdit, quoteMax: number): string => {
     }
     // Phase 4 whiteboard AD-20: the board's own sentence (board-prompts.ts), which folds its lists to fit the line.
     case 'board':
-      return boardChangesLine(entry, quoteMax);
+      return boardChangesLine(entry, quoteMax, HAND_EDIT_LINE_MAX, drawings);
     // Phase 4 Data AD-D13 (typed in T0-D): plain lines until WP-D3 settles the wording. Saved rows are counts only.
     case 'data-text':
       return `- Changed the text of the part ${bare(entry.part)} in data.json: ${q(entry.before)} to ${q(entry.after)}`;
@@ -189,17 +189,17 @@ const ELEMENT_VERBS: Readonly<Record<Extract<HandEdit, { kind: 'element' }>['act
 };
 
 /** The line with the largest quote cap that still fits `HAND_EDIT_LINE_MAX` (cap 0 always fits). */
-const fitLine = (entry: HandEdit): string => {
-  const full = lineOf(entry, HAND_EDIT_QUOTE_MAX);
+const fitLine = (entry: HandEdit, drawings: boolean): string => {
+  const full = lineOf(entry, HAND_EDIT_QUOTE_MAX, drawings);
   if (full.length <= HAND_EDIT_LINE_MAX) return full;
   let lo = 0; // every quote one ellipsis: the shortest form, always under the line cap
   let hi = HAND_EDIT_QUOTE_MAX; // known not to fit (the full line is over)
   while (hi - lo > 1) {
     const mid = Math.floor((lo + hi) / 2);
-    if (lineOf(entry, mid).length <= HAND_EDIT_LINE_MAX) lo = mid;
+    if (lineOf(entry, mid, drawings).length <= HAND_EDIT_LINE_MAX) lo = mid;
     else hi = mid;
   }
-  return lineOf(entry, lo);
+  return lineOf(entry, lo, drawings);
 };
 
 /** The files the entries name, deduplicated in order of first appearance: what the agent must re-read. */
@@ -263,7 +263,7 @@ export const buildHandEditsBlock = (entries: readonly HandEdit[], dropped: numbe
   const files = options.drawings === true ? ['drawings.json'] : filesOf(entries);
   if (options.compact === true) return answer(compactText(count, files), true);
 
-  const lines = entries.map(fitLine);
+  const lines = entries.map((entry) => fitLine(entry, options.drawings === true));
   // A whiteboard's ledger holds board entries only; its block names the one file to re-read.
   const header = options.drawings === true ? DRAWINGS_HEADER : entries.every((entry) => entry.kind === 'board') ? BOARD_CHANGES_HEADER : HEADER;
   const assemble = (folded: number): string => {
