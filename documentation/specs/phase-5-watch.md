@@ -253,6 +253,7 @@ GuardAdapter<Edit> = {
 4. **Put back.** On the item's versions chain: read, `apply`, compare the hash, write to a temp file, rename. The write is recorded as our own
    (`recordOwnWrite`), so it never comes back as the agent's. The first put-back of a turn takes a version first, through `versions.userEdit`.
    Before it writes, Versions also gets the file as the user last saved it, once per content (`keepLastSave`): the way back if a merge is ever wrong.
+   The same when it can't write: a change has no place in the agent's file, or the file does not open. What is held for a file that still doesn't open at **Finish** is lost.
    That content is in memory, so after a restart it is there again from the user's next save on.
 5. **Tell.** A `kept` change event; the views read the list.
 6. **Finish.** On `turn-finished` or `turn-failed`: a last check, then the turn version, then `held.json` is emptied. The list stays until dismissed or

@@ -787,9 +787,9 @@ canvas and a data page. The full rules and wording are in [Watching the agent bu
 - **Pressed while holding.** Watch again leaves the user's own changes, selection, open text editor and anything they
   are typing in where it is. Present shows everything. Reduced motion jumps the pointer and shows items with no fade.
 
-The guard's two known gaps on boards are logged in [known-issues.md](../known-issues.md): KI-590 (a few table edits,
-or an agent board file that won't open, can leave the user's text in neither the board nor Versions) and KI-591 (a
-note in a hidden inner section, dragged before the outer new section appears, is saved in the outer section).
+The guard's known gaps on boards are logged in [known-issues.md](../known-issues.md): KI-591 (a note in a hidden
+inner section, dragged before the outer new section appears, is saved in the outer section), and KI-596 to KI-598 (rare
+cases where a lost change is not in Versions, or has no line).
 
 Code: `src/ui/whiteboard/watch.ts`, `src/ui/whiteboard/editor/board-editor.ts`, `src/ui/whiteboard/render/board-surface.ts`,
 `src/ui/model/board/commit-ops.ts`, `src/guest/whiteboard/doc.ts`. Tests: `test/guest/whiteboard/watch.test.ts`,

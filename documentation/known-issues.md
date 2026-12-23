@@ -2531,15 +2531,6 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Fix prompt:**
 > In Design Chamber, cap a new sticky's and note's size in `newBox` (`src/ui/model/note-model.ts`) at about twice `NEW_BOX`, and bring the wall closer when its editor opens with `readableScale` and `revealCamera` (`src/ui/model/board/text/edit-box.ts`), as `drawing-layer.ts` does for shapes. Check `walk-edge` in `canvas-tools.mjs` and `free-canvas-notes.mjs`.
 
-### KI-590: On a board, your text can end up in neither the board nor Versions
-🟣 Minor · found 2026-12-23 (watch guard) · `src/service/guard/guard.ts` (`keepLastSave`), `src/service/guard/board-adapter.ts` (`apply`, `meetTable`) · owner: backend-developer
-**What:** in two cases the board guard gives up without putting the user's last save in Versions. In the first, the user edits a table cell and the agent's copy reshaped the table so the cell has no place: `meetTable` marks it lost and `apply` answers no text to write. In the second, the agent leaves a `board.json` that does not parse or is read only while the user has a change held: `apply` answers nothing. In both, `keepLastSave` sees `merged.text === null` and takes no version, and nothing is written, so the user's last save with their words is not in Versions either.
-**Who:** end user during a running turn · **Seen:** silent until they look for their words
-**Happens:** a few table edits where the user's cell no longer fits the agent's reshaped table, or the agent saves a board file that will not open while the user's change is held · edge case · **Effect:** the words are in neither the board nor Versions, and have to be retyped
-**Why not fixed now:** it is waiting for a decision on what the guard should keep when the agent's board cannot be read, and the fix adds a version on paths that currently write nothing
-**Fix prompt:**
-> In Design Chamber's board guard (`src/service/guard/guard.ts` `keepLastSave` and `src/service/guard/board-adapter.ts` `apply`), make sure the file as the user last saved it goes to Versions before the guard reports a held change lost or gives up because the agent's board cannot be parsed or is read only. When `apply` returns lost drafts with no text, still snapshot `state.saves` for that file. When the board cannot be parsed or is read only and held edits exist, answer the held edits as lost (no text) instead of nothing, so the guard lists them and saves the user's last version, without writing into that file. Add failing tests in `test/service/guard/` first: (1) the user changes a table cell, the agent saves a reshaped table where that cell has no place, the list says lost and Versions holds the user's last board with the cell; (2) the agent writes a `board.json` that does not parse while a user edit is held, the turn ends, and Versions holds the user's last board. Run all four gates.
-
 ### KI-591: A note in a hidden inner section is saved in the outer section during playback
 🟣 Minor · found 2026-12-23 (watch board) · `src/ui/model/board/commit-ops.ts` (`opsForCommit`, `dropContainer`) · owner: ui-ux-developer
 **What:** during playback `opsForCommit` decides a moved item's `in` from `dropContainer` over `sectionsOf(table)` minus `undrawn`, and only keeps the current `in` when `still && next === null`. An item whose current section is hidden (not a drop target: held by playback or collapsed) can have its centre still inside that section while `dropContainer` returns the drawn outer section. `next !== current` and `next !== null`, so `props.in` is set to the outer section even though the item never left its inner one.
@@ -2575,3 +2566,39 @@ KI-6 and KI-7 were fixed on 2026-11-01 (kind inferred on take-over; no em dashes
 **Why not fixed now:** not part of the watch work, and the button can still be read and pressed on its left part
 **Fix prompt:**
 > In Design Chamber's full-screen canvas, at 1000 px wide the minimap (`src/ui/wall/minimap.ts`) covers the end of the toolbar's "Ask the agent" button. In `src/ui/styles/canvas-tools.css`, keep the minimap clear of the tool row on the page, the way the rail rules there already lift or hide it, so no part of the toolbar is under it between 900 and 1200 px. Extend the `canvas-tools` scenario with an `elementFromPoint` check on the button's right end at 1000 px, seen failing first. Run the four gates.
+
+### KI-596: After a service restart in the middle of a turn, words a board can't take back are not in Versions
+🟣 Minor · found 2026-12-23 (watch guard) · `src/service/guard/guard.ts` (`keepLastSave`), `src/service/guard/held-file.ts` · owner: backend-developer
+**What:** the user's last save (`state.saves`) is held in memory only, while the held edits are in `held.json`. After a restart the edits are still put back, but when one has no place in the agent's board, or the board does not open, there are no bytes to make a version from.
+**Who:** end user during a running turn · **Seen:** the change is listed as lost, and Versions does not have it
+**Happens:** the service restarts between the user's save and an agent's save that can't take the change · rare · **Effect:** those words have to be typed again
+**Why not fixed now:** it needs the user's last board on disk beside `held.json`, a new file with its own size cap
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/`, keep the bytes of `state.saves` across a restart: written with `held.json` as a blob of its own, contained and capped as the held blobs are, and removed when the turn ends or the version is taken. Failing test first in `test/service/guard/guard-words.test.ts`: the user edits, the service restarts, the agent leaves half a file, the turn ends, and a version holds the user's board. Run all four gates.
+
+### KI-597: Once the guard has stopped for a turn, later edits to a board that the agent saves over are not in Versions
+🟣 Minor · found 2026-12-23 (watch guard) · `src/service/guard/guard.ts` (`note`, `tryPutBack`) · owner: backend-developer
+**What:** after 20 put-backs `state.off` is true, and `note` returns before it remembers the user's save, so no version is taken when the agent saves over it. The list says "Your earlier versions are in Versions", which is not true of what was typed after the stop.
+**Who:** end user during a running turn · **Seen:** the stopped message shows; the missing version does not
+**Happens:** the agent saves over the user's changes 20 times in one turn and the user then edits more · rare · **Effect:** the words typed after the stop have to be typed again
+**Why not fixed now:** the guard for screens and data pages (`feat/watch-guard2`) handles this with its own path; boards are best moved to it once that is merged
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts`, once `state.off` is true keep holding a board's edits and its last save, and when the agent's save lacks them take the version (`keepLastSave`) without writing to the board, as the adapters with `owed` do. Failing test first in `test/service/guard/guard-composed.test.ts`: after 20 put-backs the user edits a note, the agent saves over it, and Versions holds the user's board. Run all four gates.
+
+### KI-598: On a board with no linked chat, changes lost to a file that does not open are not listed
+🟣 Minor · found 2026-12-23 (watch guard, by reading) · `src/service/guard/guard.ts` (`check`, `finish`) · owner: backend-developer
+**What:** held edits for a board that does not open are listed as lost at the last check of a turn (`finish`), because before that the agent may be half way through the file. With no linked chat there is no such check: the turn ends when 2 minutes pass with no save.
+**Who:** end user on a board with no linked chat · **Seen:** the board says it can't be opened; no line in the kept list
+**Happens:** no linked chat, the user edits within 2 minutes of an agent's save, and the agent then leaves a broken file · edge case · **Effect:** no line; the user's board is in Versions
+**Why not fixed now:** no words are lost, and it needs a timer for the end of such a turn
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts`, when `check` finds that a turn with no session is over, list what is held for a file that does not open (`adapter.lose`) before `endTurn`, and make that check run once `GUARD_QUIET_TURN_MS` has passed with no save. Test it with the clock in `test/service/guard/guard.test.ts`. Run all four gates.
+
+### KI-599: After a change was lost on a board, the turn's version can be named "Before your edits"
+🟣 Minor · found 2026-12-23 (watch guard review) · `src/service/guard/guard.ts` (`keepLastSave`) · owner: backend-developer
+**What:** when a held change has no place in the agent's board, and the user then saves once more before the turn ends, the last check of the turn takes a `user-edit` version of the user's last save. That is the file as it is on disk, so the turn's own version has nothing new in it and is not made.
+**Who:** end user · **Seen:** in Versions the newest version says "Before your edits", and that turn has no "After agent turn"
+**Happens:** a turn with a lost table change where the user, not the agent, saved last · edge case · **Effect:** a wrong name only; the version holds the right board and can be restored
+**Why not fixed now:** nothing is lost, and the version itself is right
+**Fix prompt:**
+> In Design Chamber's `src/service/guard/guard.ts` `keepLastSave`, when there is nothing to write and the file on disk is the user's last save (`read.was === last.sha`), return without a version and leave `state.saves` as it is, so a later save of the agent's still finds it. Failing test first in `test/service/guard/guard-words.test.ts`: the user changes a table cell, the agent saves the table with a column of its own, the user edits a note, the turn ends, and the newest version's reason is `turn`. The other tests in that file must stay green. Run all four gates.

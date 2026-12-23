@@ -162,7 +162,9 @@ agent's.
   are held. Past that the oldest go, `dropped` turns true, and the list says "Some earlier changes are no longer
   protected."
 - The first put-back of a turn takes a version first. Before the guard writes over a file, Versions also gets the file
-  as the user last saved it, once per content. With no linked chat, a turn is taken to run until 2 minutes after the
+  as the user last saved it, once per content. The same when a change has no place in the agent's file any more (a cell
+  of a table the agent reshaped), or the file does not open: Versions has the user's words, also when the user saved
+  again on top of the agent's save. With no linked chat, a turn is taken to run until 2 minutes after the
   agent's last save.
 - At the end of a turn, the guard makes a last check, the turn version is taken, and `held.json` is emptied. If the
   turn stopped without an event, its held edits end at the next turn start or after 30 minutes.
@@ -170,6 +172,8 @@ agent's.
   list says "The agent keeps saving over your changes, so Design Chamber stopped putting them back for now. Your
   earlier versions are in Versions." Dismissing that message does not restart the guard; the turn's end does.
 - A put-back that fails is tried again a few times, then it and what it held are listed as lost.
+- A board file that does not open (half written, gone, or of a newer build) is left as it is. During the turn nothing is
+  said, as the agent may be half way. If it still doesn't open at the turn's end, the held changes are listed as lost.
 
 ### The kept list
 
@@ -201,10 +205,10 @@ service's sentence). A second press of the same button is ignored, and focus lan
 buttons. If the list can't be read, it says "This list may be out of date." with the reason and **Try again**,
 keeping what was last read. A missing line is 404; an item of a newer type answers 409 from both routes.
 
-Two known gaps in the board guard are logged: KI-590 (a few table edits, or an agent board file that won't open, can
-leave the user's text in neither the board nor Versions) and KI-591 (a note in a hidden inner section, dragged before
-the outer new section appears, is saved in the outer section). Both are in
-[known-issues.md](../known-issues.md).
+Known gaps in the board guard are logged in [known-issues.md](../known-issues.md): KI-591 (a note in a hidden inner
+section, dragged before the outer new section appears, is saved in the outer section), KI-596 and KI-597 (a lost change
+is not in Versions after a service restart, or once the guard has stopped for the turn) and KI-598 (no line for a broken
+board with no linked chat).
 
 ## When nothing is held
 

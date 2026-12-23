@@ -47,6 +47,8 @@ export type GuardApply = {
   text: string | null;
   kept: KeptDraft[];
   lost: KeptDraft[];
+  /** The file does not open as what it should be (half written, or of a newer build), so nothing in it was looked at. */
+  unread?: true;
 };
 
 export type GuardAdapter<Edit extends HeldEdit> = {
@@ -60,7 +62,7 @@ export type GuardAdapter<Edit extends HeldEdit> = {
   fold: (held: readonly Edit[], next: Edit) => Edit[];
   /** The held edits without the oldest `count`. */
   drop: (held: readonly Edit[], count: number) => Edit[];
-  /** Pure; a file that can't be read gives nothing to do. */
+  /** Pure; a file that can't be read gives nothing to do, and says so (`unread`). */
   apply: (theirs: string, held: readonly Edit[]) => GuardApply;
   /** The agent's version of one kept thing back in the file; null when that thing has changed since. */
   useAgents: (now: string, undo: JsonValue) => string | null;
@@ -767,11 +769,13 @@ const printOf = (key: string, at: BoardIndex, board: BoardFile): string | null =
 const UNDO_CHARS_MAX = 64 * 1024;
 
 const NOTHING: GuardApply = Object.freeze({ text: null, kept: [], lost: [] });
+const UNREAD: GuardApply = Object.freeze({ ...NOTHING, unread: true });
 
 const apply = (text: string, held: readonly BoardEdit[]): GuardApply => {
   const kit = held[0]?.kit ?? NO_KIT;
   const parsed = parseBoard(text);
-  if (held.length === 0 || !parsed.ok || parsed.readOnly) return NOTHING;
+  if (held.length === 0) return NOTHING;
+  if (!parsed.ok || parsed.readOnly) return UNREAD;
   const theirs = parsed.board;
   const wants = wantsOf(held);
   const { board: result, lost: lostKeys } = meet(theirs, wants, kit);
