@@ -15,6 +15,7 @@ import { filterTypeLines, shippedTypesOf, type ShippedTypes } from '../../src/sh
 import { skillReferenceDocs, TYPE_DOC_HEADINGS, typeDocOutlineProblem } from '../../src/shared/agent/skill-doc.ts';
 import { ARTIFACT_TYPES } from '../../src/shared/artifact-types.ts';
 import { BUCKETS, COLUMN_TYPES, FILTER_KINDS, parseDataJson, PART_KINDS, SOURCE_KINDS } from '../../src/shared/data/data-json.ts';
+import { askedParam } from '../../src/ui/model/data-filters-model.ts';
 import { FUNCTIONS } from '../../src/shared/data/formula/parse.ts';
 import { parseRowsEnvelope } from '../../src/shared/data/rows.ts';
 import { DATA_SOURCE_KINDS_SHIPPED, type DataJson, type SourceKind } from '../../src/shared/data/types.ts';
@@ -68,7 +69,7 @@ const codeSpans = (text: string): string[] => [...text.matchAll(/```(?:json)?\n(
 
 describe('reference/data.md: size, outline and words', () => {
   test('the raw source with its markers, the doc for a build with every source and the doc for this build all fit DATA_GUIDE_TEXT_MAX', () => {
-    // Mutation: add text until the raw doc is over 10,400 characters.
+    // Mutation: add text until the raw doc is over 10,800 characters.
     assert.ok(raw.length <= DATA_GUIDE_TEXT_MAX, `raw ${raw.length} characters; the cap is ${DATA_GUIDE_TEXT_MAX}`);
     assert.ok(full.length <= DATA_GUIDE_TEXT_MAX, `every source shipped: ${full.length}`);
     assert.ok(d1.length <= DATA_GUIDE_TEXT_MAX, `this build: ${d1.length}`);
@@ -187,14 +188,20 @@ describe('reference/data.md: every name it uses is one the code has, and the cod
     }
   });
 
-  test('it promises nothing the page cannot do yet: no filtering by the user, no step filters, no hand edits', async () => {
-    // Mutation: use a step's filters in story-view.ts, or put "A table they will filter." back in the guide.
+  test('it teaches what the page does today: filters the user changes, editable saved tables and hand edits, and no step filters', async () => {
+    // Mutation: use a step's filters in story-view.ts, or put "leave filters out" back in the guide.
     const storyView = await readFile(path.join(ROOT, 'src', 'ui', 'data', 'story-view.ts'), 'utf8');
     assert.ok(storyView.includes("A step's own filters are not used"), 'the Story view uses step filters now: teach them in data.md (Layout, story) and in examples/data-kpi, then change this test');
     for (const text of [d1, full]) {
-      assert.ok(text.includes("The user can't change one yet") && text.includes('No "filters" in a step: the app ignores them') && text.includes("They can't edit the page by hand yet"));
-      assert.ok(!text.includes('they will filter') && !text.includes('filter choices'));
+      for (const sentence of [
+        'Each shows as a chip the user can change, so add the ones that help',
+        '`"editable": true` on a table over saved rows lets the user edit them.',
+        'change titles, text, chart type, order and which parts show by hand, so re-read data.json before you edit it',
+        'No "filters" in a step: the app ignores them',
+      ]) assert.ok(text.includes(sentence), sentence);
+      assert.doesNotMatch(text, /can't change one yet|leave filters out|can't edit the page by hand|they will filter|filter choices/);
     }
+    assert.ok(full.includes('It runs only when the user clicks Apply and refresh') && full.includes('Set one up only if the user asks.'));
   });
 
   test('the reads it names: dc check, dc look with part, dashboard, story and step targets the look parses, design_check', () => {
@@ -263,6 +270,29 @@ describe('reference/data.md: the snippets it shows are real', () => {
       checked += 1;
     }
     assert.ok(checked >= 4, `${checked} snippets were checked`);
+  });
+
+  test('the editable table and the filter that asks the source, put together from the guide, read with the real parser', () => {
+    const base = JSON.parse(blocks[0] ?? '{}') as { datasets: unknown[]; parts: unknown[] };
+    const spans = codeSpans(full);
+    const span = (start: string): string => spans.find((one) => one.startsWith(start)) ?? assert.fail(`the guide shows ${start}`);
+    const params = (JSON.parse(`{${span('"params":')}}`) as { params: { name: string }[] }).params;
+    const asks = (JSON.parse(`{${span('"asksSource":')}}`) as { asksSource: { dataset: string; param: string } }).asksSource;
+    const filter = JSON.parse(span('{"id":"region"')) as object;
+    const columns = [{ name: 'region', type: 'text' }, { name: 'date', type: 'date' }];
+    const asked = { id: 'orders', title: 'Orders', columns: [...columns, { name: 'amount', type: 'money', currency: 'EUR' }], source: { kind: 'agent', tool: 'warehouse', language: 'sql', query: 'select 1', params } };
+    const saved = { id: 'notes', title: 'Notes', columns, source: { kind: 'saved' } };
+    const table = `{"id":"edit","kind":"table","title":"Notes","dataset":"notes","columns":[{"column":"region"}],${span('"editable"')}}`;
+    const page = JSON.stringify({ ...base, datasets: [asked, saved], filters: [{ ...filter, id: 'since', kind: 'date-range', rule: {}, asksSource: asks }], parts: [...base.parts, JSON.parse(table)] });
+    const parsed = parseDataJson(page);
+    assert.deepEqual(parsed.warnings.map((one) => one.message), []);
+    assert.equal(parsed.definition?.filters?.[0]?.asksSource?.param, asks.param);
+    assert.equal(parsed.definition?.parts.some((part) => part.kind === 'table' && part.editable === true), true);
+    assert.ok(asks.dataset === asked.id && params.some((param) => param.name === asks.param), 'the filter asks for a parameter the source declares');
+    // "a date range sends its start"
+    assert.deepEqual(askedParam({ from: '2026-01-01', to: '2026-02-01' }, 'date'), { ok: true, param: '2026-01-01' });
+    // Mutation: a word where the parser wants true or false reads with a warning.
+    assert.ok(parseDataJson(page.replace('"editable":true', '"editable":"yes"')).warnings.length > 0);
   });
 
   test('the rows envelope it shows reads with the real rows reader (once sources through the agent ship)', () => {
