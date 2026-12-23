@@ -62,7 +62,7 @@ Fix any of these before showing work.
 
 **Hierarchy**: Build it by position, then size, weight, colour. One primary action per view. A squint test must still show what matters most.
 
-**Type**: Modular scale (×1.2 or ×1.25), 6 to 8 sizes, all from `tokens.css`. Body 16px minimum on web, line-height ≈1.5; tighten display (≈1.05 to 1.2). Measure 45 to 75ch. 2 to 3 weights per family. Tabular numerals (`font-variant-numeric: tabular-nums`) for data, prices, timers. `text-wrap: balance` on headings, `pretty` on paragraphs.
+**Type**: Modular scale (×1.2 or ×1.25), 6 to 8 sizes, all from `tokens.css`. Body 16px minimum on web, line-height ≈1.5; tighten display (≈1.05 to 1.2). Measure 45 to 75ch. 2 to 3 weights per family. Tabular numerals (`font-variant-numeric: tabular-nums`) for data, prices, timers. `text-wrap: balance` on headings, `pretty` on paragraphs. Need a face? `fonts/` beside the skill (`../fonts/` from `reference/`) has eight open-licensed families with regular and bold, latin and latin-ext; copy a family with its `OFL.txt` into `assets/fonts/`, load it with `@font-face`, and see `fonts/README.md` for uses and CSS.
 
 **Spacing**: 4/8px scale tokens (`--space-1…`), 8 as the base rhythm; 4 only inside dense controls. Align everything to the grid. More space between groups than within them.
 
