@@ -280,6 +280,13 @@ same everywhere. A value belongs to a block: the smallest part of the page aroun
   its tag, such as `nav`). More than half of its other texts and attributes still stand, and a part next to it is the same; with exactly half, both are. In it the
   smallest element with the value fits one place, and is the same one of its kind from either end, or beside one it was beside.
 - **Or three of the block's texts** still name one block, and the value's own part stands in it once.
+- **In a page, all of these also need the row to be the user's.** A value in one of several like parts (a card, a table row, a list item, a `dt` with its `dd`) goes
+  back only when that part still has its own name: its first text, and a text or attribute that stands once in the file, starts with a word and not a number, and was
+  not typed by the user. None of its own texts may stand in another part, and one of the two
+  parts beside it is still there (or it is still the first or the last). Where the user's own value already stands somewhere in the agent's copy, it is not written a second time. A cell is known by its row. In a flat list the names right before and after the value must both be as the agent wrote them, and it is
+  still as far from the start or the end of the list. A part whose class none of the others beside it shares is known by that class, but never a row, a list item, a pair or an
+  `article`. Prices move from row to row, so a price alone never tells a row. A row whose name the user changed has nothing that tells it, unless another text of its
+  own does: its values are listed.
 - A name (a selector, a tag with its class) that stood twice in any copy seen while something is held names nothing for the rest of the turn. Those names are kept
   in `held.json` with the edits (`twins`).
 - One place, and a text the value has had stands there: ours goes back. Our words are there already: nothing to do.

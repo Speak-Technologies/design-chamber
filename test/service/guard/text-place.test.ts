@@ -53,7 +53,7 @@ for (const extra of ['  <p>Fresh from the sea every day</p>\n', '  <footer>About
 }
 
 test('a value that could stand in two places is never put in the first one', () => {
-  const card = (...links: string[]): string => `<!doctype html>\n<html>\n<body>\n<section class="hero">\n  <h2>Fresh fish</h2>\n  <p>Caught this morning</p>\n  <p>Open until six</p>\n${links.map((words) => `  <a>${words}</a>\n`).join('')}</section>\n</body>\n</html>\n`;
+  const card = (...links: string[]): string => `<!doctype html>\n<html>\n<body>\n<section class="hero">\n  <h2>Fresh fish</h2>\n  <p>Caught this morning</p>\n  <p>Open until six</p>\n${links.map((words) => `  <a href="${words.split(' ')[0]?.toLowerCase()}.html">${words}</a>\n`).join('')}</section>\n</body>\n</html>\n`;
   const before = card('Order');
   const start = before.indexOf('Order');
   const after = card('Order now');
@@ -74,7 +74,7 @@ test('a value that could stand in two places is never put in the first one', () 
 
 test('a held.json made to be slow ends in a line, not in a stuck service', { timeout: 30_000 }, () => {
   const parts = ['<p>', ...Array.from({ length: 40 }, () => [['a', 'aa', 'aaa'], '']).flat(), null, 'z</p>'];
-  const want = { past: ['a'.repeat(200)], mine: 'x', stop: '', near: '>', only: false, closed: false, what: { kind: 'text', where: '', words: 'x' }, marks: [{ by: 'block', in: 'body', parts, signs: [], olds: [], alone: false, prev: null, next: null }] };
+  const want = { past: ['a'.repeat(200)], mine: 'x', stop: '', near: '>', only: false, closed: false, what: { kind: 'text', where: '', words: 'x' }, marks: [{ by: 'block', in: 'body', parts, signs: [], olds: [], alone: false, prev: null, next: null, levels: [{ tag: 'p', name: 'p', alone: false, slot: false, bare: true, label: '', signs: Array.from({ length: 200 }, (_, n) => `Fish ${n}`), nth: [0, 0], prev: null, next: null }], gone: [] }] };
   const edits = Array.from({ length: 300 }, (_, n) => htmlAdapter.fromJson({ id: `e_${String(n).padStart(12, '0')}`, at: 1, want }, null)).flatMap((edit) => (edit === null ? [] : [edit]));
   assert.equal(edits.length, 300);
   const result = htmlAdapter.apply(`<html><body>${`<p>${'a'.repeat(300)}</p>`.repeat(5000)}</body></html>`, edits);

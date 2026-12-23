@@ -146,21 +146,21 @@ test("one edit on a page and the agent's next save: how often it goes back, alwa
   const sums = new Map<string, Tally>();
   for (const page of [PRICING, SPARSE, DASH]) tally(page, false, sums);
   check(sums, {
-    'new section at the end': 100,
-    'new section right after the one edited': 100,
-    'new section at the start': 100,
-    'new section + new card + another text': 98,
-    'adds a stylesheet and a section': 100,
-    're-indents the file': 100,
-    'rewrites a text in another block': 100,
-    'new card at the end of the row': 98,
-    'new card at the start of the row': 90,
-    'new card right after the one edited': 85,
-    'rewrites a text in the next card': 96,
-    'removes another card': 78,
-    'adds a line to the same card/block': 72,
-    'rewrites another text in the same card/block': 71,
-    'adds a class to every card': 59,
+    'new section at the end': 92,
+    'new section right after the one edited': 92,
+    'new section at the start': 92,
+    'new section + new card + another text': 86,
+    'adds a stylesheet and a section': 92,
+    're-indents the file': 92,
+    'rewrites a text in another block': 92,
+    'new card at the end of the row': 84,
+    'new card at the start of the row': 78,
+    'new card right after the one edited': 64,
+    'rewrites a text in the next card': 86,
+    'removes another card': 70,
+    'adds a line to the same card/block': 64,
+    'rewrites another text in the same card/block': 23,
+    'adds a class to every card': 36,
   });
 });
 

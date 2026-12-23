@@ -140,7 +140,8 @@ agent cannot have known about them.
   place is listed as lost.
 - **Screens (`screens/*.html`, `index.html`), stylesheets and `tokens.css`.** One value at a time: a piece of text, an
   attribute, a style declaration or a token. It goes back only where its place is certain from the page's
-  structure (its own card, part or rule, never the characters around it), and only over one of the user's earlier values. Everything else in the file is the agent's. When the agent
+  structure (its own card, part or rule, never the characters around it), and only over one of the user's earlier values. In a list of like cards or rows it goes back only
+  while the row still has its own name, one the user didn't change; if not, it is listed as lost, with its copy in Versions. Everything else in the file is the agent's. When the agent
   wrote something newer in that place, the agent's value stays and the user's is listed as lost. Undo of a hand edit
   during the turn is held too, as the user's last word.
 - **A data page's `data.json`.** Hand edits by part id and key: title, text, summary, hidden, how the part is shown,

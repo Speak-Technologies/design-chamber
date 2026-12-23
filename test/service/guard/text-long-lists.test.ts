@@ -58,14 +58,15 @@ const back = (shape: Shape, edits: readonly number[], cell: 0 | 1, agent: (rows:
 
 for (const [name, shape] of Object.entries(SHAPES))
   for (const [cell, what] of [[1, 'price'], [0, 'label']] as const)
-    test(`${name}: every ${what} the user typed goes back to its row`, () => {
+    test(`${name}: every ${what} the user typed ${cell === 0 ? 'is listed, as nothing else tells its row' : 'goes back to its row'}`, () => {
       for (const [doing, agent] of Object.entries(AGENT))
         // First and last row, rows beside each other, and sixty at once.
         for (const [count, edits] of [[40, [0]], [40, [39]], [40, [10, 11, 12]], [300, Array.from({ length: 60 }, (_, n) => n * 4)]] as const) {
           const [old, held] = typeIn(shape, count, edits, cell);
           // The last row is not sure when one was added after it: eight before it, but its end is not the end any more.
           const floor = doing === 'adds a row at the end' && edits[0] === 39 && name === 'a table with three columns' ? 0 : edits.length;
-          assert.ok(back(shape, edits, cell, agent, old, held) >= floor, `${name}, ${what}, the agent ${doing}: ${edits.length} of ${count} rows`);
+          const went = back(shape, edits, cell, agent, old, held);
+          assert.ok(cell === 0 ? went === 0 : went >= floor, `${name}, ${what}, the agent ${doing}: ${edits.length} of ${count} rows`);
         }
     });
 

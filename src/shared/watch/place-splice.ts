@@ -15,6 +15,7 @@
 //     both, and in it the smallest element with the value stands once, as the same one of its kind or beside one it was
 //     beside; or
 //   - it is a declaration of the one rule with that selector, by its property.
+// In a page the place must also be in the user's own row or card (`isOwnRow`), whatever found it.
 // A name that stood twice in any copy of the file seen while the value is held (`twins`) names nothing from then on.
 // Everything the value is remembered by must name the same place. Anything else is null, never a guess. Pure.
 
@@ -29,7 +30,14 @@ export type Holding = Place & { known: readonly string[] };
 type Part = string | null | string[];
 /** What stands before and after a row, nearest first: the stamp of each one's source, one for each text the held values in it have had. */
 export type Run = [string[][], string[][]];
-export type Mark =
+/**
+ * One element around a value, from the smallest up. `alone`: no other of its tag beside it. `slot`: it has a class or an id
+ * none of those has. `bare`: nothing in it but the value. `label`: its first text. `signs`: what stands in it and nowhere else.
+ */
+export type Level = { tag: string; name: string; alone: boolean; slot: boolean; bare: boolean; label: string; signs: string[]; nth: [number, number]; prev: Part[] | null; next: Part[] | null };
+/** What finds a value again, and (in a page) the elements around it, which say whether it is still the same row. `gone`: older words of it that stood nowhere else. `lone`: nor did the user's. */
+export type Mark = Shape & { levels: Level[]; gone: string[]; lone: boolean };
+export type Shape =
   | { by: 'block'; in: string; parts: Part[]; signs: string[]; olds: string[]; alone: boolean; prev: Part[] | null; next: Part[] | null; row?: Part[] | null; run?: Run | null }
   | { by: 'home'; name: string; signs: string[]; beside: (Part[] | null)[]; parts: Part[]; nth: [number, number]; prev: Part[] | null; next: Part[] | null }
   | { by: 'texts'; tag: string; texts: string[]; parts: Part[] }
@@ -249,6 +257,26 @@ const byName = (text: string, elements: readonly Block[]): Map<string, Block | n
 };
 const isTwin = (twins: ReadonlySet<string>, name: string): boolean => twins.has(ALL_TWINS) || twins.has(name);
 const homeName = (name: string): string => `home | ${name}`;
+/** Elements that are a row whatever their class says: one can take another's. */
+const ROWS: ReadonlySet<string> = new Set(['tr', 'li', 'dt', 'dd', 'article', 'option']);
+const classesOf = (text: string, block: Block): string[] => (/\sclass\s*=\s*["']([^"'<>]*)/i.exec(text.slice(block.start, text.indexOf('>', block.start)))?.[1] ?? '').split(/\s+/).filter(Boolean);
+/** The others of its tag in the same parent. */
+const kinOf = (block: Block): Block[] => {
+  const out: Block[] = [];
+  for (const side of ['prev', 'next'] as const) for (let one = block[side]; one !== null; one = one[side]) if (one.tag === block.tag) out.push(one);
+  return out;
+};
+/** Its class tells it from the others of its tag there: none of those shares one, or it is the only one without. */
+const isSlot = (text: string, block: Block, kin: readonly Block[]): boolean => {
+  const own = classesOf(text, block);
+  return (
+    !ROWS.has(block.tag) &&
+    kin.every((one) => {
+      const its = classesOf(text, one);
+      return own.length === 0 ? its.length > 0 : its.length > 0 && !its.some((name) => own.includes(name));
+    })
+  );
+};
 const plain = (words: string): string => words.replace(/\s+/g, ' ').trim();
 const within = (inner: Place, outer: Place): boolean => inner.start >= outer.start && inner.end <= outer.end;
 /** The texts between the tags of `[start, end)`, but for what stands in `holes`. */
@@ -362,12 +390,12 @@ const signsAround = (text: string, one: Holding): string[] => {
   return signs;
 };
 /** Older texts of the block's held values that stand nowhere else in this file: found again, they tell it too. */
-const oldsOf = (text: string, block: Block, value: Holding, others: readonly Holding[]): string[] => {
+const oldsOf = (text: string, block: Place, value: Holding, others: readonly Holding[]): string[] => {
   const now = new Map<string, number>();
   for (const one of [value, ...others]) if (within(one, block)) now.set(plain(text.slice(one.start, one.end)), 1);
   return [...value.known.slice(0, -1), ...others.flatMap((one) => (within(one, block) ? one.known.slice(0, 1) : []))].map(plain).filter((old) => old.length > 1 && old.length <= TEXT_CHARS_MAX && (textCounts(text).get(old) ?? 0) === (now.get(old) ?? 0));
 };
-const blockMark = (text: string, block: Block, parts: Part[], value: Holding, others: readonly Holding[]): Mark => {
+const blockMark = (text: string, block: Block, parts: Part[], value: Holding, others: readonly Holding[]): Shape => {
   const head = { by: 'block' as const, in: scopeOf(block), parts, alone: isAlone(text, block), prev: partsOfHead(text, block.prev, others), next: partsOfHead(text, block.next, others) };
   if (block.kind === 'rule') return { ...head, olds: [], signs: [] };
   const elsewhere = signsElsewhere(text, block, others);
@@ -391,6 +419,73 @@ export const twinNames = (before: readonly string[], text: string, css: boolean)
 const ruleName = (rule: Block): string => `${scopeOf(rule)} | ${rule.selector}`;
 const isNamed = (rules: readonly Block[], rule: Block, twins: ReadonlySet<string>): boolean => ruleName(rule).length <= NAME_CHARS_MAX && !isTwin(twins, ruleName(rule)) && ruleOf(rules, scopeOf(rule), rule.selector) !== null;
 
+/** The smallest element that holds a value, and those around it, up to what a page has one of. */
+const pathOf = (elements: readonly Block[], value: Place): Block[] => {
+  let owner: Block | null = null;
+  for (const one of elements) if (within(value, one) && (one.start < value.start || value.end < one.end)) owner = one; // The last that holds it is the smallest.
+  const out: Block[] = [];
+  for (let one = owner; one !== null && !FRAMES.has(one.tag); one = one.parent) out.push(one);
+  return out;
+};
+/** Words, not a number: a price or an amount moves from row to row. A letter comes before any digit. */
+const isName = (sign: string): boolean => /^[^\p{L}\p{N}]*\p{L}/u.test(sign);
+const levelsOf = (text: string, elements: readonly Block[], value: Holding, others: readonly Holding[]): Level[] => {
+  const holes = [value, ...others];
+  return pathOf(elements, value).map((one) => {
+    const kin = kinOf(one);
+    const isLong = one.end - one.start > HOME_CHARS_MAX;
+    const elsewhere = signsElsewhere(text, one, others);
+    const all = isLong ? [] : textsOf(text, one, holes);
+    const signs = isLong ? [] : [...new Set(signsOf(text, one, holes))].filter((sign) => sign.length <= TEXT_CHARS_MAX && textCounts(text).get(sign) === 1 && !elsewhere.has(sign)).slice(0, TEXTS_KEPT);
+    return {
+      tag: one.tag, name: nameOf(text, one).slice(0, NAME_CHARS_MAX), alone: kin.length === 0, slot: isSlot(text, one, kin), bare: !isLong && all.length === 0, label: (all[0] ?? '').slice(0, TEXT_CHARS_MAX), signs,
+      nth: nthOf(one), prev: partsOfHead(text, one.prev, others), next: partsOfHead(text, one.next, others),
+    };
+  });
+};
+/**
+ * Whether the value found is still in the user's own row. One of several rows, cards or list items is known by what is written
+ * in it: its first text, and a text or attribute no other has, neither typed by the user; none of those may stand in another.
+ * One of the two beside it is still there too. A cell is known by its row, and one of a flat list (a `dd` after its `dt`) by the names right before and after it, as the
+ * agent wrote them.
+ */
+const isOwnRow = (text: string, elements: readonly Block[], at: Place, levels: readonly Level[], typed: ReadonlySet<string>, work: Work): boolean => {
+  const path = pathOf(elements, at);
+  const counts = textCounts(text);
+  if (levels.slice(path.length).some((one) => !one.alone)) return false;
+  /** The last row its own words told. */
+  let told: Block | null = null;
+  /** The agent's own words, no number, and nowhere else. */
+  const isTelling = (sign: string): boolean => isName(sign) && counts.get(sign) === 1 && ![...typed].some((mine) => mine !== '' && sign.includes(mine));
+  for (let n = path.length - 1; n >= 0; n -= 1) {
+    const [one, was] = [path[n], levels[n]];
+    if (one === undefined) return false;
+    const kin = kinOf(one);
+    if (was === undefined || was.tag !== one.tag) {
+      if (was === undefined && kin.length === 0) continue;
+      return false;
+    }
+    if (was.alone && kin.length === 0) continue;
+    if (was.slot && was.name === nameOf(text, one).slice(0, NAME_CHARS_MAX) && isSlot(text, one, kin)) continue;
+    if ((work.left -= one.end - one.start) < 0) return false;
+    const here = new Set(signsOf(text, one, []));
+    const isTold = was.signs.some((sign) => here.has(sign) && isTelling(sign));
+    // The agent can give another row that name: one of the two beside it, with a name no other has, is still there too, or it is still the first or the last.
+    const isStill = (block: Block | null, parts: Part[] | null, nth: number): boolean => (parts === null || block === null ? nth === -1 && parts === null && block === null : isSame(text, block, parts, work) && signsOf(text, headOf(text, block), []).some((sign) => counts.get(sign) === 1));
+    const isThere = isStill(one.prev, was.prev, was.nth[0] - 1) || isStill(one.next, was.next, was.nth[1] - 1);
+    if (isTold && isThere && (was.label === '' || here.has(was.label)) && !was.signs.some((sign) => counts.has(sign) && !here.has(sign))) {
+      told = one;
+      continue;
+    }
+    if (!was.bare) return false;
+    const nth = nthOf(one);
+    if (told !== null && told === one.parent && (told.tag === 'tr' || told.tag === 'li') && nth[0] === was.nth[0] && nth[1] === was.nth[1]) continue;
+    const isBeside = (block: Block | null, parts: Part[] | null): boolean => (block === null || parts === null ? block === null && parts === null : parts.every((part) => typeof part === 'string') && isSame(text, block, parts, work) && textsOf(text, headOf(text, block), []).concat(textsOf(text, block, [])).some(isTelling));
+    if ((nth[0] !== was.nth[0] && nth[1] !== was.nth[1]) || (one.prev === null && one.next === null) || !isBeside(one.prev, was.prev) || !isBeside(one.next, was.next)) return false;
+  }
+  return true;
+};
+
 /** Which of its kind among its siblings: from the first, and from the last. */
 const nthOf = (block: Block): [number, number] => {
   let [first, last] = [0, 0];
@@ -399,7 +494,7 @@ const nthOf = (block: Block): [number, number] => {
   return [first, last];
 };
 /** The smallest element with the value that stands once in the nearest part of the page with a name of its own. */
-const homeMark = (text: string, elements: readonly Block[], owner: Block | null, value: Holding, others: readonly Holding[], twins: ReadonlySet<string>, work: Work): Mark | null => {
+const homeMark = (text: string, elements: readonly Block[], owner: Block | null, value: Holding, others: readonly Holding[], twins: ReadonlySet<string>, work: Work): Shape | null => {
   const holes = [value, ...others];
   for (let part = owner; part !== null && !FRAMES.has(part.tag); part = part.parent) {
     const parts = partsOf(text, part, value, others);
@@ -425,12 +520,21 @@ const homeMark = (text: string, elements: readonly Block[], owner: Block | null,
  * `twins`: the names another copy has more than once.
  */
 export const marksOf = (text: string, css: boolean, value: Holding, others: readonly Holding[], twins: ReadonlySet<string> = new Set()): Mark[] => {
+  const shapes = shapesOf(text, css, value, others, twins);
+  const isRule = shapes.some((one) => one.by === 'name' || (one.by === 'block' && one.in.startsWith('rule ')));
+  const levels = isRule || shapes.length === 0 ? [] : levelsOf(text, outlineOf(text, css).elements, value, others);
+  const gone = isRule ? [] : oldsOf(text, value, value, []).filter(isName);
+  const mine = plain(value.known.at(-1) ?? '');
+  const lone = !isRule && (textCounts(text).get(mine) ?? 0) <= (plain(text.slice(value.start, value.end)) === mine ? 1 : 0);
+  return shapes.map((one) => ({ ...one, levels, gone, lone }));
+};
+const shapesOf = (text: string, css: boolean, value: Holding, others: readonly Holding[], twins: ReadonlySet<string>): Shape[] => {
   const { elements, rules } = outlineOf(text, css);
   const work: Work = { left: BUDGET };
   const rule = rules.find((one) => one.start < value.start && value.end < one.end);
   if (rule !== undefined) {
     if (!isNamed(rules, rule, twins)) return [];
-    const marks: Mark[] = [];
+    const marks: Shape[] = [];
     const parts = partsOf(text, rule, value, others);
     if (parts !== null && !hasTwin(text, rules, scopeOf(rule), parts, value, others, work)) marks.push(blockMark(text, rule, parts, value, others));
     const all = declarationsOf(text, rule) ?? [];
@@ -447,7 +551,7 @@ export const marksOf = (text: string, css: boolean, value: Holding, others: read
     if (block.end - block.start > HOME_CHARS_MAX) return homes;
     const texts = textsOf(text, block, holes);
     if (!FRAMES.has(block.parent?.tag ?? '') && texts.length < TEXTS_MIN) continue;
-    const marks: Mark[] = [];
+    const marks: Shape[] = [];
     const parts = partsOf(text, block, value, others);
     if (parts !== null && !hasTwin(text, elements, scopeOf(block), parts, value, others, work)) marks.push(blockMark(text, block, parts, value, others));
     const inner = part === null ? null : partsOf(text, part, value, others);
@@ -475,7 +579,7 @@ const textCounts = (text: string): Map<string, number> => {
 /** `sure`: more than the user's own words tells this place from the others. `beside`: if not, it still has a neighbour it had. */
 export type Found = Place & { sure: boolean; beside?: boolean };
 /** Where one mark finds the value; 'two' when it could be more than one place, 'maybe' when only another mark can say. */
-const findMark = (text: string, css: boolean, mark: Mark, known: readonly string[], mine: string | undefined, twins: ReadonlySet<string>, work: Work): Found | 'two' | 'maybe' | null => {
+const findMark = (text: string, css: boolean, mark: Shape, known: readonly string[], mine: string | undefined, twins: ReadonlySet<string>, work: Work): Found | 'two' | 'maybe' | null => {
   const { elements, rules } = outlineOf(text, css);
   if (mark.by === 'block') {
     const found = standing(text, mark.in.startsWith('rule ') ? rules : elements, mark.in, mark.parts, known, work);
@@ -544,13 +648,21 @@ export const stillTrue = (text: string, css: boolean, marks: readonly Mark[], va
   });
 };
 
-/** The one place all the marks that say something name; 'two' when they name more. */
-export const placeOf = (text: string, css: boolean, marks: readonly Mark[], known: readonly string[], twins: ReadonlySet<string> = new Set(), work: Work = { left: BUDGET }): Found | 'two' | null => {
+/** The one place all the marks that say something name; 'two' when they name more. `typed`: all the user's own words in the file. */
+export const placeOf = (text: string, css: boolean, marks: readonly Mark[], known: readonly string[], twins: ReadonlySet<string> = new Set(), typed: ReadonlySet<string> = new Set(), work: Work = { left: BUDGET }): Found | 'two' | null => {
   const texts = longestFirst(known);
   let place: Found | null = null;
   let maybe = false;
   for (const mark of marks) {
-    const one = findMark(text, css, mark, texts, known.at(-1), twins, work);
+    let one = findMark(text, css, mark, texts, known.at(-1), twins, work);
+    if (one !== null && typeof one !== 'string' && mark.by !== 'name' && !(mark.by === 'block' && mark.in.startsWith('rule '))) {
+      const isMine = text.slice(one.start, one.end) === known.at(-1);
+      // In another row, or one that can't be told from the others: never written there. Nor is it the user's for sure while its old name stands.
+      if (!isOwnRow(text, outlineOf(text, css).elements, one, mark.levels, typed, work)) one = isMine ? { ...one, sure: false } : 'maybe';
+      // Theirs stands somewhere already: this may be another row with its old name and price.
+      else if (!isMine && mark.lone && textCounts(text).has(plain(known.at(-1) ?? ''))) one = 'maybe';
+      else if (isMine && mark.gone.some((old) => textCounts(text).has(old))) one = { ...one, sure: false };
+    }
     if (work.left < 0) return null;
     if (one === 'maybe') maybe = true;
     else if (one === 'two' || (one !== null && place !== null && (one.start !== place.start || one.end !== place.end))) return 'two';

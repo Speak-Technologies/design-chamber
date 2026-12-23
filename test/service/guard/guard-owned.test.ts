@@ -287,6 +287,22 @@ for (const [name, tag, before, after, find, now] of DAILY)
     assert.deepEqual((await rig.kept('shop')).entries.map((entry) => [entry.state, entry.what.words]), [['kept', after]]);
   });
 
+test("the user changes Medium's price and the agent raises every old one: no other row gets the user's, and it is listed", { timeout: 40_000 }, async (t) => {
+  const tmp = await scratch(t);
+  await writeFile(tmp.at('designs/shop/screens/home.html'), SHOP);
+  const rig = await start(t, tmp);
+  await rig.turn('turn-started');
+  await rig.words('home', 'p', '£20', '£22');
+  // Small is £20 now, as Medium was.
+  const theirs = SHOP.replace(/£(\d+)/g, (_, price) => `£${Number(price) + 8}`);
+  assert.equal(await rig.agent('shop/screens/home.html', theirs), theirs);
+  await rig.turn('turn-finished');
+  await until('the line', async () => (await rig.kept('shop')).entries.length > 0);
+  assert.deepEqual((await rig.kept('shop')).entries.map((entry) => [entry.state, entry.what.words]), [['lost', '£22']]);
+  assert.equal(await rig.text('shop/screens/home.html'), theirs);
+  assert.ok((await rig.versions('shop', 'screens/home.html')).some((text) => text.includes('>£22<')), 'with its copy in Versions');
+});
+
 test('a nav label still goes back after the service stopped in the middle of the turn', { timeout: 60_000 }, async (t) => {
   const tmp = await scratch(t);
   await writeFile(tmp.at('designs/shop/screens/home.html'), SHOP);
