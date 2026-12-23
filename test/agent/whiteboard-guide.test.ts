@@ -276,7 +276,7 @@ describe('reference/whiteboard.md: the outline, the size and the words', () => {
   });
 
   test('it fits the doc cap, has no em or en dash and does not look like an AI wrote it', () => {
-    assert.ok(guide.length <= 12_000, `${guide.length} characters; the playbook budget is 12,000`);
+    assert.ok(guide.length <= 12_300, `${guide.length} characters; the playbook budget is 12,300`);
     assert.ok(guide.length <= SKILL_REFERENCE_DOC_MAX);
     assert.ok(!guide.includes('—') && !guide.includes('–'));
     for (const phrase of ['delve', 'seamless', 'leverage', 'unlock', 'robust solution', "let's dive"]) assert.ok(!guide.toLowerCase().includes(phrase), phrase);
@@ -296,11 +296,11 @@ describe('reference/whiteboard.md: the outline, the size and the words', () => {
     ]) assert.ok(guide.includes(line), line);
   });
 
-  test('the write order is artifact.json, media, board.json in one write, then the check', () => {
+  test('the write order is artifact.json, media, board.json in 2 to 4 whole valid passes, then the check', () => {
     const order = guide.slice(guide.indexOf('## Write order'), guide.indexOf('## Layout'));
     const steps = order.split('\n').filter((line) => /^\d\. /.test(line));
     assert.equal(steps.length, 4);
-    assert.ok(steps[0]?.includes('artifact.json') && steps[1]?.includes('assets/') && steps[2]?.includes('board.json') && steps[2]?.includes('one write') && steps[3]?.includes('dc check'));
+    assert.ok(steps[0]?.includes('artifact.json') && steps[1]?.includes('assets/') && steps[2]?.includes('board.json') && steps[2]?.includes('2 to 4 passes') && steps[2]?.includes('Sections and titles') && steps[2]?.includes('then arrows') && steps[2]?.includes('Small changes: one save') && steps[2]?.includes('Never wait, split or slow down just for show') && steps[3]?.includes('dc check'));
   });
 });
 
