@@ -16,14 +16,32 @@ export const stepOwnFilters = (definition: unknown, written: Readonly<Record<str
 };
 
 /**
- * The plan of a view worked out under `used`: its header's chips say those values in place of the defaults, and a value
- * the query refused says it isn't there, never that it is on.
+ * Whether a refused value gave way to the filter's default. The query uses a default only when the data takes it, so one
+ * that is the refused value again, or isn't in a select's or multi's list, is never named. `listed` is null for the other
+ * kinds.
  */
-export const planSaying = (input: PlanDataViewInput & { definition: DataJson }, used: Readonly<Record<string, FilterValue>>, rejected: readonly { filter: string }[]): ViewPlan => {
+export const fallsBack = (fallback: FilterValue | undefined, refused: FilterValue | undefined, listed: readonly string[] | null): boolean => {
+  const parts: string[] = typeof fallback === 'string' ? [fallback] : Array.isArray(fallback) ? fallback : Object.values(fallback ?? {});
+  if (!parts.some((part) => part !== '') || JSON.stringify(fallback) === JSON.stringify(refused)) return false;
+  return listed === null || parts.every((part) => listed.includes(part));
+};
+
+/**
+ * The plan of a view worked out with `asked` sent as its filters: its header's chips say those values in place of the
+ * defaults. A value the query refused says it isn't there, never that it is on, and names the default when the rows
+ * fell back to it. `known` is the query's own lists of values.
+ */
+export const planSaying = (input: PlanDataViewInput & { definition: DataJson }, asked: Readonly<Record<string, FilterValue>>, rejected: readonly { filter: string }[], known: Readonly<Record<string, { values: readonly string[] } | undefined>> = {}): ViewPlan => {
   const { definition } = input;
-  const said: DataJson = definition.filters === undefined ? definition : { ...definition, filters: definition.filters.map((filter) => (Object.hasOwn(used, filter.id) ? { ...filter, default: used[filter.id] } : filter)) };
-  const plan = planDataView({ ...input, definition: said });
-  if (rejected.length === 0) return plan;
   const refused = new Set(rejected.map((one) => one.filter));
-  return { ...plan, header: { ...plan.header, filters: plan.header.filters.map((chip) => (refused.has(chip.id) ? { ...chip, value: FILTER_GONE_TEXT } : chip)) } };
+  const said: DataJson = definition.filters === undefined ? definition : { ...definition, filters: definition.filters.map((filter) => (Object.hasOwn(asked, filter.id) && !refused.has(filter.id) ? { ...filter, default: asked[filter.id] } : filter)) };
+  const plan = planDataView({ ...input, definition: said });
+  if (refused.size === 0) return plan;
+  const words = (id: string, fallback: string): string => {
+    const filter = definition.filters?.find((one) => one.id === id);
+    if (filter === undefined) return FILTER_GONE_TEXT;
+    const listed = filter.kind === 'select' || filter.kind === 'multi' ? (known[id]?.values ?? []) : null;
+    return fallsBack(filter.default, asked[id], listed) ? `${FILTER_GONE_TEXT}, showing ${fallback}` : FILTER_GONE_TEXT;
+  };
+  return { ...plan, header: { ...plan.header, filters: plan.header.filters.map((chip) => (refused.has(chip.id) ? { ...chip, value: words(chip.id, chip.value) } : chip)) } };
 };

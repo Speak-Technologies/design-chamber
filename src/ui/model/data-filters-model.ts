@@ -6,7 +6,7 @@
 
 import type { DatasetView } from '../../shared/api.ts';
 import type { ParamValue } from '../../shared/data/approval.ts';
-import { FILTER_GONE_TEXT } from '../../shared/data/step-filters.ts';
+import { FILTER_GONE_TEXT, fallsBack } from '../../shared/data/step-filters.ts';
 import type { FilterKind, FilterValue, TraceRef } from '../../shared/data/types.ts';
 import { stripInvisible } from '../../shared/display-text.ts';
 import { DATA_FILTER_OPTIONS_MAX, DATA_FILTERS_MAX, DATA_ID_PATTERN, DATA_LABEL_MAX } from '../../shared/limits.ts';
@@ -622,4 +622,26 @@ export const asksOther = (def: FilterDef, value: FilterValue | null, loaded: Par
   const have = loaded === undefined ? askedParam(usual, type) : ({ ok: true, param: loaded } as const);
   if (!wanted.ok || !have.ok) return loaded !== undefined || JSON.stringify(value) !== JSON.stringify(usual);
   return String(wanted.param ?? '') !== String(have.param ?? '');
+};
+
+// ---------------------------------------------------------------- a story step's chips
+
+/**
+ * A story step's own filters as chips, in the bar's words. A refused one warns, and names the default when the rows fell
+ * back to it. A step's chip has no Clear, so it carries no note that offers one.
+ */
+export const stepChipsOf = (input: Omit<ChipInput, 'state'> & { own: Readonly<Record<string, FilterValue>> }): FilterChip[] => {
+  const defs = input.defs.filter((def) => Object.hasOwn(input.own, def.id));
+  return chipsOf({ ...input, defs, state: { values: { ...input.own }, clicks: [] } })
+    .filter((chip) => chip.kind === 'filter' || chip.tone === 'warning')
+    .map((chip) => {
+      if (chip.tone !== 'warning') return chip;
+      const def = defs.find((one) => one.id === chip.id);
+      if (def === undefined || chip.kind !== 'filter') return { ...chip, note: null };
+      const listed = def.kind === 'select' || def.kind === 'multi' ? optionsFor(def, input.options).values : null;
+      if (!fallsBack(def.default ?? undefined, input.own[def.id], listed)) return { ...chip, note: null };
+      const [shown] = chipsOf({ ...input, defs: [def], state: { values: {}, clicks: [] }, rejected: {} });
+      const text = `${chip.text.replace(/\.$/u, '')}, showing ${shown?.text ?? ''}`;
+      return { ...chip, text, name: `${def.label} filter, ${text}`, note: null };
+    });
 };

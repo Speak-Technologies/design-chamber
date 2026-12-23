@@ -330,6 +330,20 @@ describe('static', () => {
     assert.match(right, />250</, 'the EU rows alone add up to 250');
   });
 
+  test('a step value is not blamed when the rows it would be found in are not there', async (t) => {
+    const tmp = await useTmpRoot(t, 'dc-data-check-');
+    const base = definitionWith('sources/missing.csv');
+    const north = { id: 'north', title: 'North', columns: [{ name: 'region', type: 'text' }, { name: 'n', type: 'number' }], source: { kind: 'calc', from: 'orders', groupBy: [{ column: 'region' }], measures: [{ name: 'n', expr: 'count(orders)' }] } };
+    for (const dataset of ['orders', 'north']) {
+      const filters = [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset, column: 'region' }], rule: { values: 'column' } }];
+      const story = [{ id: 'right', title: 'EU', text: 'EU', parts: ['revenue'], filters: { region: 'EU' } }];
+      const dir = await writePage(tmp, { ...base, datasets: [...base.datasets, north], filters, story });
+      const { findings } = await adapter().check.static(dir, SIGNAL);
+      assert.deepEqual(findings.filter((one) => one.params?.field === 'step-filter'), [], dataset);
+      assert.ok(findings.some((one) => one.code === 'data-stale' && one.params?.field === 'failed'), 'the real cause is said');
+    }
+  });
+
   test('a dataset with no rows warns; one past its cache age is only a note', async (t) => {
     const tmp = await useTmpRoot(t, 'dc-data-check-');
     const definition = definitionWith('sources/missing.csv');

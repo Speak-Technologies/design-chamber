@@ -51,7 +51,9 @@ once, and the chart colours that follow the theme. The screen itself, state by s
   it is drawn under. `dc check` and `dc look` draw each step under them too.
 - **A step value the data doesn't take** (a region written "Europe" where the data says "EU") is never shown as on: the
   step warns in the filter bar's words ("Region: No longer available"), its numbers are the page's default for that
-  filter (everything, with no default), an export's header says the same, and `dc check` reports it.
+  filter (everything, with no default), an export's header says the same, and `dc check` reports it. When the rows fell back to the filter's default the
+  warning names it ("Region: No longer available, showing EU"). `dc check` says nothing about a step value when the
+  source to find it in has no rows yet, since that is reported on its own.
 - **Present is for looking.** Pressing a number or a part's ⋯ in Present opens nothing under the stage; Esc leaves.
 - **The choice of view is kept** per page and surface (host storage). A page with no story still opens its Story tab and
   says "No story yet. Ask the agent to write one." with an Ask the agent button.

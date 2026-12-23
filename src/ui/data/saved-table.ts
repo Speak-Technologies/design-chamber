@@ -544,6 +544,8 @@ export const createSavedTable = (firstPart: PlannedPart, firstData: TableResult,
         options.onChanged();
         options.say('Row added.');
         paint();
+        // A phone edits in a sheet, so a blank row alone looks as if nothing happened.
+        if (added !== undefined && options.layout === 'phone' && sheet === null) openRowSheet(added);
       } else {
         const id = applied.request.id;
         opNotes.set(id, {

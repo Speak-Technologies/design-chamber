@@ -381,6 +381,15 @@ test("a step's value the data does not take is never said as on, nor as All", as
   assert.doesNotMatch(html, /Region: Europe/);
 });
 
+test('a refused step value names the default its rows fell back to, only when the data has it', async (t) => {
+  for (const [fallback, said] of [['EU', /Region: No longer available, showing EU/], ['Mars', /Region: No longer available(?!, showing)/]] as const) {
+    const filters = [{ ...FILTERED_PARTS.filters[0], default: fallback }];
+    const r = await rig(t, { definition: definition({ filters, story: [{ id: 'one', title: 'First', text: 'Europe', parts: ['revenue'], filters: { region: 'Europe' } }] }) });
+    assert.equal((await r.run({ kind: 'data-html', slug: SLUG })).state, 'done');
+    assert.match(await readFile(path.join(r.out, 'sales-snapshot.html'), 'utf8'), said, fallback);
+  }
+});
+
 test('a filtered picture draws other numbers than the whole page', async (t) => {
   const picture = async (filters: Record<string, string>): Promise<string> => {
     const r = await rig(t, { definition: FILTERED });

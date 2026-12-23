@@ -90,6 +90,7 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep }) => {
         check(/saved in this data page’s folder/.test(await p.guest('const n = doc.querySelector(".dc-data-live-first"); return n.hidden ? "" : n.textContent')), `${tag}: the one-time line shows`);
         check(await p.guest('const c = doc.querySelector(".dc-data-meta .dc-data-chip"); return !c.hidden && c.textContent === "Refreshing" && !doc.querySelector(".dc-data-asof").hidden && doc.querySelectorAll(".dc-data-part").length > 5'), `${tag}: the page says Refreshing beside its As of, with its numbers still there`);
         await fits(p, tag);
+        if (s.width === 320) check(await p.guest('return [...doc.querySelectorAll(".dc-data-source-head")].every((head) => { const chip = head.querySelector(".dc-data-chip"); return !chip || chip.getBoundingClientRect().top >= head.querySelector(".dc-data-source-title").getBoundingClientRect().bottom - 1; })'), `${tag}: the status sits under the name, not squeezing it`);
         if (s.device) {
           const small = await p.guest('return [...doc.querySelectorAll(".dc-data-sources-sheet button, .dc-data-sources-sheet summary")].filter((n) => n.getClientRects().length > 0 && n.getBoundingClientRect().height < 43.5).map((n) => (n.getAttribute("aria-label") ?? n.textContent).trim())');
           check(small.length === 0, `${tag}: every control is big enough for a finger (${small.join(', ')})`);

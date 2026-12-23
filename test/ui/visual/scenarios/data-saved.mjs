@@ -230,6 +230,10 @@ export const run = async ({ PHONE, openPage, check, checkSoon, sleep, straight }
     await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-saved-part tr[data-row-id]").length')) === 5, `${tag}: Undo puts the row back`);
     await p.click('.dc-saved-add');
     await checkSoon(async () => (await phoneTable()).rows === 6, `${tag}: Add row adds a sixth row`);
+    await checkSoon(async () => (await p.guest('return doc.querySelector(".dc-saved-sheet .oc-sdk-field-label") !== null')), `${tag}: and opens it to be filled in`);
+    await p.shot(`${tag}-04-add-sheet`);
+    await p.click('.dc-saved-sheet .dc-sheet-foot button', { text: 'Cancel' });
+    await checkSoon(async () => !(await p.guest('return !!doc.querySelector(".dc-saved-sheet")')), `${tag}: Cancel closes it`);
     await sleep(700);
     const after = await phoneTable();
     check(after.clipped === 0, `${tag}: after Add row no row sits under the header (${JSON.stringify(after)})`);

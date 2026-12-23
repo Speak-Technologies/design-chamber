@@ -53,8 +53,8 @@ import { openAddFileSheet } from './import-preview.ts';
 import { openSourcesPanel, refreshOnOpen, type SourcesPanel } from './sources-panel.ts';
 import { client, feed, flows, host, isServiceError, store } from '../guest.ts';
 import { placeTooltip } from '../model/data-marks-model.ts';
-import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partActionFor, partName, partLink, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
-import { chipsInUse, chipsOf, columnIndexOf, filterDefsOf, filtersSentence, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, valueFormulaOf, wholePageFilters, type FilterChip, type FilterOptions } from '../model/data-filters-model.ts';
+import { changeAction, dataLayoutOf, dataPaletteOf, pageProblemsOf, partActionFor, partName, partLink, sourceNeedsAttention, PART_LINK_COPIED, PART_LINK_NO_CLIPBOARD, PART_LINK_NO_NAME, viewStatus, type PartAction, type PartMenuId } from '../model/data-view-model.ts';
+import { chipsInUse, chipsOf, columnIndexOf, filterDefsOf, filtersSentence, formulaIdsOf, formulaRowsOf, reasonOfTrace, reasonSentence, stepChipsOf, valueFormulaOf, wholePageFilters, type FilterChip, type FilterOptions } from '../model/data-filters-model.ts';
 import { mountFilters } from './filters-bar.ts';
 import { openFormulaCard, type FormulaCard } from './formula-card.ts';
 import { formatValue } from '../../shared/data/scene/format.ts';
@@ -1091,7 +1091,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     const line = page === null ? '' : sourcesHeadLine(page.datasets);
     sourcesButton.setAttribute('aria-label', line === '' ? 'Sources' : `Sources: ${line}`);
     sourcesButton.title = line === '' ? 'Sources' : `Sources: ${line}`;
-    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => d.status === 'failed' || d.status === 'unreadable' || d.status === 'held' || d.status === 'never-loaded'));
+    sourcesButton.dataset.attention = String(page !== null && page.datasets.some((d) => sourceNeedsAttention(d.status)));
   };
   /** A route answered the page as it is now: draw it, ask for its numbers again, and let the panel follow. */
   const pageChanged = (next: DataPageResponse): void => {
@@ -1241,7 +1241,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
    */
   const ownChips = (step: StoryStepRef | null, own: Record<string, FilterValue>): (FilterChip & { pending: boolean })[] => {
     const refusal = step?.id == null ? undefined : refusals.get(refusalKey(step.id, own));
-    return chipsOf({ defs: filterDefsOf(page?.definition).filter((def) => Object.hasOwn(own, def.id)), state: { values: own, clicks: [] }, columns: columnIndexOf(page?.definition), options: refusal?.options ?? {}, rejected: refusal?.rejected ?? {} }).filter((chip) => chip.kind === 'filter' || chip.tone === 'warning').map((chip) => ({ ...chip, pending: refusal === undefined }));
+    return stepChipsOf({ defs: filterDefsOf(page?.definition), own, columns: columnIndexOf(page?.definition), options: refusal?.options ?? {}, rejected: refusal?.rejected ?? {} }).map((chip) => ({ ...chip, pending: refusal === undefined }));
   };
   const stepFilters = (step: StoryStepRef) => {
     const own = stepOwn(step);

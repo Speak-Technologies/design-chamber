@@ -9,6 +9,7 @@
 
 import type { PartResult } from '../../shared/api.ts';
 import type { FilterValue } from '../../shared/data/types.ts';
+import type { DataResultsResponse } from '../../shared/api.ts';
 import { resolveChromeTokens, type ChromeTokens } from '../../shared/data/chrome-tokens.ts';
 import { planSaying, stepOwnFilters } from '../../shared/data/step-filters.ts';
 import { systemTokensOfCss, type PaletteScheme, type PaletteSystemToken } from '../../shared/data/scene/palette.ts';
@@ -89,11 +90,11 @@ export const planView = async (source: Pick<DataExportSource, 'engine'>, page: P
   const used: Record<string, FilterValue> = { ...filters, ...stepOwnFilters(page.definition, step?.filters ?? {}) };
   let results: PartResult[] = [];
   let rejected: { filter: string }[] = [];
-  if (view.kind === 'dashboard') ({ results, rejected } = await source.engine().query({ ...input, body: { filters: used, view: 'dashboard' } }));
-  else if (step !== undefined) ({ results, rejected } = await source.engine().query({ ...input, body: { filters: used, view: 'story', step: step.id } }));
-  // A value the data doesn't take fell back to the default (or to everything), so its chip says it isn't there.
-  for (const one of rejected) delete used[one.filter];
-  const plan = planSaying({ slug: page.slug, title: page.title, definition: page.definition, results, datasets: input.datasets, width, view, locale: look.locale, timeZone: look.timeZone }, used, rejected);
+  let filterOptions: DataResultsResponse['filterOptions'] | undefined;
+  if (view.kind === 'dashboard') ({ results, rejected, filterOptions } = await source.engine().query({ ...input, body: { filters: used, view: 'dashboard' } }));
+  else if (step !== undefined) ({ results, rejected, filterOptions } = await source.engine().query({ ...input, body: { filters: used, view: 'story', step: step.id } }));
+  // A value the data doesn't take fell back to the default (or to everything), and its chip says so.
+  const plan = planSaying({ slug: page.slug, title: page.title, definition: page.definition, results, datasets: input.datasets, width, view, locale: look.locale, timeZone: look.timeZone }, used, rejected, filterOptions);
   return { plan, results };
 };
 

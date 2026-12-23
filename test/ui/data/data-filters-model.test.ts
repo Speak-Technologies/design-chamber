@@ -27,6 +27,7 @@ import {
   optionsFor,
   presetRange,
   readStoredFilters,
+  stepChipsOf,
   reasonOfTrace,
   reasonSentence,
   setValue,
@@ -353,4 +354,19 @@ test('the whole page turns every default off, by its kind, and leaves a filter t
     ],
   });
   assert.deepEqual(wholePageFilters(defs), { region: '', plan: [], period: {} });
+});
+
+test('a step chip the data refuses names the default that took its place, only when the data has it', () => {
+  const chip = (fallback: string | undefined, step = 'Europe') => {
+    const definition = { datasets: [{ id: 'orders', columns: [{ name: 'region', type: 'text' }] }], filters: [{ id: 'region', label: 'Region', kind: 'select', default: fallback, target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' } }] };
+    const [made] = stepChipsOf({ defs: filterDefsOf(definition), own: { region: step }, columns: columnIndexOf(definition), options: { region: { values: ['EU', 'UK'], more: 0 } }, rejected: { region: "That value isn't allowed here." } });
+    return made;
+  };
+  assert.equal(chip('EU')?.text, 'No longer available, showing EU');
+  assert.equal(chip('EU')?.name, 'Region filter, No longer available, showing EU');
+  assert.equal(chip('EU')?.tone, 'warning');
+  assert.equal(chip('EU')?.note, null, 'a step chip has no Clear, so it never says to clear it');
+  assert.equal(chip(undefined)?.text, 'No longer available');
+  assert.equal(chip('Mars')?.text, 'No longer available', 'the query does not use a default the data lacks');
+  assert.equal(chip('Europe')?.text, 'No longer available', 'nor the refused value again');
 });

@@ -117,9 +117,15 @@ export const partStateAction = (part: Pick<PlannedPart, 'state'>): PartAction | 
   }
 };
 
-/** A part whose source was never loaded offers the Sources sheet first, so a look costs no chat turn. */
+/** Sources the user can move on from the Sources sheet: never loaded, or waiting for an approval. */
+const WAITS_FOR_THE_USER: ReadonlySet<DatasetStatus> = new Set(['never-loaded', 'not-approved', 'query-changed']);
+
+/** Whether the Sources button carries its dot for a source in this status. */
+export const sourceNeedsAttention = (status: DatasetStatus): boolean => WAITS_FOR_THE_USER.has(status) || status === 'failed' || status === 'unreadable' || status === 'held';
+
+/** A part whose source waits for the user offers the Sources sheet first, so a look costs no chat turn. */
 export const partActionFor = (part: Pick<PlannedPart, 'state'>, datasetStatus: DatasetStatus | null): PartAction | null =>
-  part.state === 'empty' && datasetStatus === 'never-loaded' ? 'review' : partStateAction(part);
+  part.state === 'empty' && datasetStatus !== null && WAITS_FOR_THE_USER.has(datasetStatus) ? 'review' : partStateAction(part);
 
 export type PartMenuId = 'trace' | 'formula' | 'show-rows' | 'copy-link';
 

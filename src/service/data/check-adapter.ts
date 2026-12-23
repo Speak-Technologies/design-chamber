@@ -500,7 +500,7 @@ const UNAPPROVED_WORDS = { pending: 'not approved yet', changed: 'changed since 
 
 type Loaded = { key: string; slug: string; page: PageFiles; datasets: PageDataset[]; live: LiveRecord };
 /** A view's numbers, and the filter values the engine refused for it. */
-type Queried = { results: PartResult[]; rejected: { filter: string; message: string }[] };
+type Queried = { results: PartResult[]; rejected: { filter: string; message: string }[]; filterOptions: Record<string, { values: string[] }> };
 type Stashed = { plan: ViewPlan; screen: string; viewport: DataViewport; width: DataLookWidth; titles: Map<string, string>; kinds: Map<string, string>; estimates: ReturnType<typeof dataViewEstimates> };
 
 const LAYOUT_CODES: ReadonlySet<CheckCode> = new Set<CheckCode>(['data-label-cut', 'data-axis-unreadable', 'data-table-clipped', 'data-number-clipped']);
@@ -650,12 +650,12 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
   const resultsFor = (loaded: Loaded, view: ViewPlanView): Promise<Queried> => {
     const steps = loaded.page.definition.story ?? [];
     const stepId = view.kind === 'step' ? steps[view.step - 1]?.id : undefined;
-    if (view.kind === 'step' && stepId === undefined) return Promise.resolve({ results: [], rejected: [] });
+    if (view.kind === 'step' && stepId === undefined) return Promise.resolve({ results: [], rejected: [], filterOptions: {} });
     const body = view.kind === 'step' && stepId !== undefined ? { filters: stepFiltersOf(loaded, view), view: 'story' as const, step: stepId } : { filters: {}, view: 'dashboard' as const };
     const memoKey = JSON.stringify([loaded.key, body]);
     const known = results.get(memoKey);
     if (known !== undefined) return known;
-    const started = engine.query({ definition: loaded.page.definition, datasets: loaded.datasets, body }).then(({ results: parts, rejected }): Queried => ({ results: parts, rejected }));
+    const started = engine.query({ definition: loaded.page.definition, datasets: loaded.datasets, body }).then(({ results: parts, rejected, filterOptions }): Queried => ({ results: parts, rejected, filterOptions }));
     // A run keeps a handful of views; older page states go first.
     if (results.size >= STASH_MAX) results.delete(results.keys().next().value ?? '');
     results.set(memoKey, started);
@@ -665,9 +665,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
 
   /** `planDataView` called exactly as the window calls it (`data-view.ts`), at this width and view. */
   const planOf = (loaded: Loaded, view: ViewPlanView, width: number, queried: Queried, locale: string): ViewPlan => {
-    const used = stepFiltersOf(loaded, view);
-    for (const one of queried.rejected) delete used[one.filter];
-    return planSaying({ slug: loaded.slug, title: loaded.page.title, definition: loaded.page.definition, results: queried.results, width, view, locale, timeZone }, used, queried.rejected);
+    return planSaying({ slug: loaded.slug, title: loaded.page.title, definition: loaded.page.definition, results: queried.results, width, view, locale, timeZone }, stepFiltersOf(loaded, view), queried.rejected, queried.filterOptions);
   };
 
   const schemesOf = (loaded: Loaded, themes: ViewThemes): { page: 'light' | 'dark'; other: 'light' | 'dark' } => {
@@ -686,6 +684,7 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     const findings: CheckFindingData[] = dataStaticIssues(loaded.page.definition, loaded.page.parsed.warnings).map(issueFinding);
     if (loaded.page.parsed.definition === null) return { findings: capDataFindings(findings) };
     // Datasets with no rows: a file that isn't there, a link, a kind this build doesn't read, or rows that can't be read.
+    const rowless = new Set<string>();
     for (const one of loaded.datasets) {
       const title = one.dataset.title || one.id;
       let failed = one.source === null ? (one.failed ?? 'it has no rows yet') : null;
@@ -695,13 +694,14 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
         if (!read.ok) {
           failed = read.message;
           outside = read.outside === true;
-        }
+        } else if (read.table.store.rowCount === 0) rowless.add(one.id);
       }
       stopIfAborted(signal);
       const say = (field: string, words: string): void => {
         const detail = detailOf(words);
         findings.push({ code: 'data-stale', file: 'data.json', screen: null, viewport: null, params: { field }, ...(detail !== undefined ? { detail } : {}) });
       };
+      if (failed !== null) rowless.add(one.id);
       if (failed !== null) say(outside ? 'outside' : 'failed', `${title}: ${failed}`);
       else if (one.stale) say('stale', title);
       const source = one.dataset.source;
@@ -714,6 +714,17 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
     const queried = await resultsFor(loaded, dashboard);
     const partResults = queried.results;
     stopIfAborted(signal);
+    /** A calculation has no rows when the source it is worked out from has none. */
+    const sourceOf = (id: string): string => {
+      const seen = new Set<string>();
+      let at = id;
+      for (;;) {
+        const source = loaded.page.definition.datasets.find((dataset) => dataset.id === at)?.source;
+        if (source?.kind !== 'calc' || seen.has(at)) return at;
+        seen.add(at);
+        at = source.from;
+      }
+    };
     // A step whose filter the data refuses is drawn without it, so the story says something its numbers don't.
     for (const [index, step] of (loaded.page.definition.story ?? []).slice(0, DATA_STORY_STEPS_MAX).entries()) {
       const view: ViewPlanView = { kind: 'step', step: index + 1 };
@@ -723,7 +734,10 @@ export const createDataCheckAdapter = (deps: DataCheckDeps = {}): DataCheck => {
       stopIfAborted(signal);
       for (const one of rejected) {
         if (!Object.hasOwn(own, one.filter)) continue;
-        const label = loaded.page.definition.filters?.find((filter) => filter.id === one.filter)?.label ?? one.filter;
+        const filter = loaded.page.definition.filters?.find((each) => each.id === one.filter);
+        // With no rows to look in, every value is refused. The cause is said above, and the step's value may well be right.
+        if (filter?.target.some((target) => rowless.has(sourceOf(target.dataset))) === true) continue;
+        const label = filter?.label ?? one.filter;
         const detail = detailOf(`Step ${index + 1}${step.title === undefined ? '' : `, ${step.title}`}: ${label} can't be ${JSON.stringify(own[one.filter])}. ${one.message}`);
         findings.push({ code: 'data-definition', file: 'data.json', screen: null, viewport: null, params: { field: 'step-filter' }, ...(detail !== undefined ? { detail } : {}) });
       }
