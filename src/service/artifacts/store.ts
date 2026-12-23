@@ -44,7 +44,7 @@ import { ARTIFACT_JSON_MAX_BYTES, ARTIFACT_STATE_MAX_BYTES, COMMENTS_MAX } from 
 import type { DesignWarning, IsoDate, JsonObject, JsonValue, ThumbState } from '../../shared/types.ts';
 import type { ChangeHub, DesignStore, LinkIfUnlinkedOutcome, Logger, ServiceContext, SettingsStore, ThumbnailService } from '../context.ts';
 import { ApiError } from '../http.ts';
-import { assertSlug, isSlug, replaceFileIfUnchanged, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
+import { assertSlug, isSlug, realUserFolder, replaceFileIfUnchanged, resolveInside, resolvePlainTarget, writeFileAtomic } from '../paths.ts';
 import { createFolderClassifier, folderFactsOf, folderErrorSentence, isDirectory, plainJsonOf, readPlainBounded } from '../root.ts';
 import { DESIGN_JSON_BUSY_MESSAGE, mintCommentId, moveToTrash } from '../store.ts';
 import { createArtifactRegistry, productionAdapters, unknownItemMessage, unsupportedMessage, UNREADABLE_ITEM_MESSAGE, type ArtifactAdapter, type ArtifactRegistry } from './registry.ts';
@@ -589,12 +589,14 @@ export const createArtifactStore = (options: ArtifactStoreOptions): ArtifactStor
         return null;
       });
       if (entries === null) return [];
+      // As `locate` answers it: an item's state and facts are not read through a folder that may be a link.
+      const real = await realUserFolder(root);
       const out: ArtifactSummary[] = [];
       for (const entry of entries) {
         // A Dirent of a link is never isDirectory(): a linked slug is never an item.
         if (!entry.isDirectory() || entry.name.startsWith('.') || !isSlug(entry.name)) continue;
         const slug = entry.name;
-        const dir = path.join(root, slug); // the slug is pattern-checked and a real folder: stat and bounded reads only
+        const dir = path.join(real, slug); // the slug is pattern-checked and a real folder: stat and bounded reads only
         try {
           const folder = await classify(dir, slug);
           if (folder.as === 'unknown') out.push(await unknownSummary(slug, dir, folder));

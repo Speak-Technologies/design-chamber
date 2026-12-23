@@ -22,7 +22,7 @@ import { createRouter, createServiceServer, listenLoopback, type Router } from '
 import { registerDataRoutes } from '../../../src/service/routes/data.ts';
 import { registerUploadsRoutes } from '../../../src/service/routes/uploads.ts';
 import { createFakeContext, type FakeContext } from '../../helpers/fake-context.ts';
-import { useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
+import { linkTo, useTmpRoot, type TmpRoot } from '../../helpers/tmp-root.ts';
 import { beforeDataRegistry, fakeAdapter, shippedTypes } from '../artifacts/fake-types.ts';
 
 export const TOKEN = 'data-routes-token-0123456789abcdef';
@@ -68,15 +68,17 @@ export type DataRig = {
   upload(bytes: Uint8Array): Promise<string>;
 };
 
-export const serveData = async (t: TestContext, options: { shipped?: boolean; definition?: unknown; files?: Record<string, string | Uint8Array>; now?: () => number; kinds?: readonly SourceKind[]; net?: Partial<FetchSourceDeps>; hostCalls?: HostCalls; turns?: Pick<TurnEvents, 'onSession'>; ingestNow?: (slug: string) => Promise<void>; drops?: Parameters<typeof registerDataRoutes>[2]['drops']; more?: (router: Router, ctx: FakeContext, root: string) => void } = {}): Promise<DataRig> => {
+export const serveData = async (t: TestContext, options: { linked?: boolean; shipped?: boolean; definition?: unknown; files?: Record<string, string | Uint8Array>; now?: () => number; kinds?: readonly SourceKind[]; net?: Partial<FetchSourceDeps>; hostCalls?: HostCalls; turns?: Pick<TurnEvents, 'onSession'>; ingestNow?: (slug: string) => Promise<void>; drops?: Parameters<typeof registerDataRoutes>[2]['drops']; more?: (router: Router, ctx: FakeContext, root: string) => void } = {}): Promise<DataRig> => {
   const tmp = await useTmpRoot(t, 'dc-data-');
   const settingsDir = await mkdtemp(path.join(os.tmpdir(), 'dc-data-settings-'));
   t.after(() => rm(settingsDir, { recursive: true, force: true }));
-  const keyFile = path.join(settingsDir, 'data-key');
+  // `linked`: the user's designs and settings folders are both reached through a link.
+  const [root, dataDir] = options.linked === true ? [await linkTo(t, tmp.root), await linkTo(t, settingsDir)] : [tmp.root, settingsDir];
+  const keyFile = path.join(dataDir, 'data-key');
   const hub = createChangeHub('data-test-epoch');
   const events: ChangeEvent[] = [];
   hub.subscribe((event) => events.push(event));
-  const ctx = createFakeContext({ root: tmp.root, overrides: { hub, ...(options.hostCalls === undefined ? {} : { hostCalls: options.hostCalls }) } });
+  const ctx = createFakeContext({ root, overrides: { hub, ...(options.hostCalls === undefined ? {} : { hostCalls: options.hostCalls }) } });
   t.after(() => ctx.dispose());
   // This build's types with the real data adapter; `shipped: false` is a build from before data pages shipped.
   if (options.shipped !== false) {

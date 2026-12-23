@@ -11,7 +11,7 @@ import { constants, open, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import { DATA_APPROVAL_COUNTER_BYTES_MAX } from '../../shared/limits.ts';
-import { replaceFileIfHashUnchanged } from '../paths.ts';
+import { realUserFolder, replaceFileIfHashUnchanged } from '../paths.ts';
 import { readPlainBytes } from './files.ts';
 import { DATA_KEY_MODE } from './key.ts';
 
@@ -39,7 +39,7 @@ const parsePages = (text: string): Map<string, number> => {
 
 /** `sha` null: no file yet. Throws when the disk refuses the read right now. */
 const readPages = async (file: string): Promise<{ kind: 'ok' | 'not-ours' | 'too-large'; pages: Map<string, number>; sha: string | null }> => {
-  const read = await readPlainBytes(path.dirname(file), [path.basename(file)], DATA_APPROVAL_COUNTER_BYTES_MAX);
+  const read = await readPlainBytes(await realUserFolder(path.dirname(file)), [path.basename(file)], DATA_APPROVAL_COUNTER_BYTES_MAX);
   if (read.kind === 'ok') return { kind: 'ok', pages: parsePages(read.bytes.toString('utf8')), sha: read.sha };
   if (read.kind === 'missing') return { kind: 'ok', pages: new Map(), sha: null };
   if (read.kind === 'unreadable') throw new ApprovalCounterError("its approvals file couldn't be read");

@@ -30,7 +30,7 @@ import type { BoardFile } from '../../../shared/board/schema.ts';
 import { BOARD_MEDIA_BYTES_MAX, BOARD_MEDIA_FILES_MAX, MEDIA_READ_CHUNK_BYTES, REFERENCE_UNDO_MS } from '../../../shared/limits.ts';
 import type { ChangeHub, Logger, SelfWrites } from '../../context.ts';
 import { ApiError } from '../../http.ts';
-import { moveNoReplace, resolveInside, resolvePlainTarget, samePath } from '../../paths.ts';
+import { moveNoReplace, realUserFolder, resolveInside, resolvePlainTarget, samePath } from '../../paths.ts';
 import { isReadOnly, setReadOnly } from '../../read-only.ts';
 import { uniqueReferenceName } from '../../../shared/file-name.ts';
 import { createLetterCase, type ReadNames } from '../letter-case.ts';
@@ -443,10 +443,11 @@ export const createMediaStore = (deps: MediaStoreDeps): MediaStore => {
         if (!undos.delete(undoId)) throw new ApiError('not-found', MEDIA_UNDO_GONE_MESSAGE);
         let blocked = 0;
         const back: string[] = [];
+        const root = await realUserFolder(undo.root);
         for (const one of undo.moved) {
           // The trashed file must still be the plain file this run moved there.
-          const trashedRel = path.relative(undo.root, one.trashed).split(path.sep);
-          const trashed = await resolvePlainTarget(undo.root, trashedRel).catch(() => null);
+          const trashedRel = path.relative(root, one.trashed).split(path.sep);
+          const trashed = await resolvePlainTarget(root, trashedRel).catch(() => null);
           if (trashed === null) {
             blocked += 1;
             continue;
