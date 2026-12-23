@@ -62,7 +62,7 @@ Fix any of these before showing work.
 
 **Hierarchy**: Build it by position, then size, weight, colour. One primary action per view. A squint test must still show what matters most.
 
-**Type**: Modular scale (×1.2 or ×1.25), 6 to 8 sizes, all from `tokens.css`. Body 16px minimum on web, line-height ≈1.5; tighten display (≈1.05 to 1.2). Measure 45 to 75ch. 2 to 3 weights per family. Tabular numerals (`font-variant-numeric: tabular-nums`) for data, prices, timers. `text-wrap: balance` on headings, `pretty` on paragraphs.
+**Type**: Modular scale (×1.2 or ×1.25), 6 to 8 sizes, all from `tokens.css`. Body 16px minimum on web, line-height ≈1.5; tighten display (≈1.05 to 1.2). Measure 45 to 75ch. 2 to 3 weights per family. Tabular numerals (`font-variant-numeric: tabular-nums`) for data, prices, timers. `text-wrap: balance` on headings, `pretty` on paragraphs. Need a face? `fonts/` beside the skill (`../fonts/` from `reference/`) has eight open-licensed families with regular and bold, latin and latin-ext; copy a family with its `OFL.txt` into `assets/fonts/`, load it with `@font-face`, and see `fonts/README.md` for uses and CSS.
 
 **Spacing**: 4/8px scale tokens (`--space-1…`), 8 as the base rhythm; 4 only inside dense controls. Align everything to the grid. More space between groups than within them.
 
@@ -79,6 +79,8 @@ Fix any of these before showing work.
 **Motion**: The user's words win, then the project's own times and curves. In an app motion shows what happened: 120 to 320ms, ease-out, quicker on the way out, no bounce on controls. A website may also move to feel good, and a post to be noticed. A surface fixed to an edge slides in and out by it; one opened from a spot grows from it and shrinks back. Nothing snaps open, shut or away. Animate `transform` and `opacity` (a grid track for size changes). One big entrance beats scattered effects. Always write the `prefers-reduced-motion` version. When something moves, read `reference/motion.md`.
 
 **Real content**: Write copy that says what happens: verbs on buttons, plain nouns on headings. Stress the layout with real extremes (a long name, a missing value, a big number). Never leave a placeholder that looks real.
+
+**Labels and numbers**: No numbered sections, eyebrow labels, dividers or stat cards unless a real order, grouping or figure sits behind them. Open with what is most particular to the subject, not a big number with stat cards.
 
 **Character**: Commit to a direction (tone, one memorable move) and execute it with precision. Restraint and maximalism both work; timid blends do not. Vary light/dark, fonts and layout between designs unless a system says otherwise.
 

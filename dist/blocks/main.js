@@ -7,11 +7,11 @@
   // <define:__DC_SYSTEM_QUESTIONS__>
   var define_DC_SYSTEM_QUESTIONS_default = { roundOne: [{ topic: "home", label: "Where should the design system live?", multiple: false, options: [{ choice: "repo", label: "Repo + living page", why: "The system and its living page ship with your repo, next to the code.", recommended: true }, { choice: "internal", label: "In Design Chamber", why: "Stays in the Designs folder. No page in the repo.", recommended: false }] }, { topic: "mode", label: "Should building it also fix the code, or only describe what should be?", multiple: false, options: [{ choice: "fix", label: "Fix tokens, then document", why: "I change the token definitions in your code after you approve a diff.", recommended: true }, { choice: "describe", label: "Describe only, never change the app's code", why: "The system documents the target and your code keeps its values. New system files are still created after you approve a diff.", recommended: false }] }, { topic: "coverage", label: "Which parts should it cover?", multiple: true, options: [{ choice: "foundations", label: "Foundations", why: "Colour, type, space, radius, shadows, layers and sizes.", recommended: true }, { choice: "components", label: "Components", why: "The components the code has, with when to use them.", recommended: true }, { choice: "patterns", label: "Patterns & voice", why: "Layout patterns and how the product speaks.", recommended: true }, { choice: "brand", label: "Brand & marketing", why: "Logos, brand guidance and marketing surfaces.", recommended: true }] }, { topic: "depth", label: "How complete should it be?", multiple: false, options: [{ choice: "core", label: "Product core", why: "Foundations, your components with every state, and the patterns your screens use.", recommended: true }, { choice: "full", label: "Full system", why: "Core plus motion, navigation, overlays, forms, feedback, data display and page templates.", recommended: false }, { choice: "tokens", label: "Tokens only", why: "Values and notes only.", recommended: false }] }, { topic: "dark", label: "Dark mode as part of this?", multiple: false, options: [{ choice: "not-now", label: "Not now", why: "Light values only. Dark can be added later.", recommended: true }, { choice: "include", label: "Include dark values", why: "I derive a dark value for every colour, and round two asks how.", recommended: false }] }], roundTwo: [{ topic: "status-colours", label: "Status colours", multiple: false, options: [{ choice: "brand-tuned", label: "Brand-tuned set", why: "One warning, one danger, one success, tuned to your brand. The proposed values are shown with this call.", recommended: true }, { choice: "stock", label: "Keep the stock set", why: "The code keeps its current status colours. The system records them as they are.", recommended: false }, { choice: "custom", label: "Custom", why: "Say what you want in the note.", recommended: false }] }, { topic: "greys", label: "Greys", multiple: false, options: [{ choice: "brand-tinted", label: "Brand-tinted greys", why: "The neutral ramp leans a few degrees toward the brand hue.", recommended: true }, { choice: "neutral", label: "Keep neutral grey", why: "The current greys stay; only the colours change.", recommended: false }] }, { topic: "access", label: "Who can open the living page", multiple: false, options: [{ choice: "dev", label: "Dev builds only", why: "The page ships in the repo and is not published.", recommended: true }, { choice: "public", label: "Public", why: "GitHub Pages or a similar host. Fonts fall back unless you turn on Embed fonts.", recommended: false }] }, { topic: "typography", label: "Typography", multiple: false, options: [{ choice: "one-font", label: "One font only", why: "The same font everywhere, including marketing headings.", recommended: true }, { choice: "display", label: "Add a display font", why: "A second face for marketing headings. Specimens fall back where the face is missing.", recommended: false }] }, { topic: "dark-values", label: "Dark values", multiple: false, options: [{ choice: "derive", label: "Derive dark values from the light ones", why: "A dark value for every colour, computed from the light set. Consistent, and quick to review.", recommended: true }, { choice: "hand-tune", label: "Hand-tune them with me", why: "We go through the dark values together, one group at a time.", recommended: false }] }, { topic: "platforms", label: "Platforms", multiple: false, options: [{ choice: "laptop-phone", label: "Laptop and phone", why: "Both, at the code's breakpoints.", recommended: true }, { choice: "phone-first", label: "Phone first", why: "Wider screens add columns.", recommended: false }, { choice: "laptop", label: "Laptop only", why: "No phone layouts.", recommended: false }, { choice: "custom", label: "Custom", why: "Say which in the note.", recommended: false }] }, { topic: "navigation", label: "Navigation", multiple: false, options: [{ choice: "keep", label: "Keep the code's pattern", why: "Plus a phone version if it lacks one.", recommended: true }, { choice: "top-bottom", label: "Top bar, bottom bar on phone", why: "Up to 7 destinations on top, 3 to 5 at the bottom.", recommended: false }, { choice: "rail-bottom", label: "Side rail, bottom bar on phone", why: "For 8+ destinations or a deep app.", recommended: false }, { choice: "custom", label: "Custom", why: "Say what in the note.", recommended: false }] }, { topic: "overlays", label: "Overlays", multiple: false, options: [{ choice: "sheet", label: "Sheets on phone, modals on laptop", why: "Short tasks rise from the bottom on phone.", recommended: true }, { choice: "modal", label: "Modals everywhere", why: "Centred at every width.", recommended: false }, { choice: "keep", label: "Keep the code's", why: "Recorded as is.", recommended: false }] }, { topic: "motion", label: "Motion", multiple: false, options: [{ choice: "calm", label: "A calm set", why: "Three durations, ease-out in, ease-in out, fades under reduced motion.", recommended: true }, { choice: "keep", label: "Keep the code's values", why: "Recorded as is.", recommended: false }, { choice: "none", label: "No motion", why: "Changes are instant.", recommended: false }] }, { topic: "scales", label: "Spacing and radius", multiple: false, options: [{ choice: "snap", label: "Snap to one scale", why: "Values move to the nearest step, listed in the diff.", recommended: true }, { choice: "keep", label: "Keep every value", why: "Recorded as is.", recommended: false }] }, { topic: "brand-colour", label: "Brand colour", multiple: false, options: [{ choice: "split", label: "Brand palette for marketing, one product accent", why: "The app keeps one accent for actions.", recommended: true }, { choice: "one", label: "One colour everywhere", why: "One accent in the app and marketing.", recommended: false }] }], closing: "Reply with changes, or say go to accept the defaults." };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/api-version.js
+  // node_modules/@openchamber/sdk/dist/api-version.js
   var OPENCHAMBER_SDK_CHANNEL = "openchamber.sdk";
   var OPENCHAMBER_SDK_API_VERSION = 1;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/scrollbar-style.js
+  // node_modules/@openchamber/sdk/dist/scrollbar-style.js
   var GUEST_SCROLLING_ATTRIBUTE = "data-oc-scrolling";
   var GUEST_SCROLLBAR_CSS = `
 :root {
@@ -71,15 +71,15 @@
   }
   var GUEST_SCROLLBAR_SCRIPT = `(${installGuestScrollbarActivity.toString()})(document);`;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/workspace.js
+  // node_modules/@openchamber/sdk/dist/workspace.js
   var GUEST_STORAGE_KEY_MAX = 128;
   var GUEST_STORAGE_VALUE_BYTES = 65536;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/shells.js
+  // node_modules/@openchamber/sdk/dist/shells.js
   var GUEST_SHELL_ID_MAX = 128;
   var GUEST_SHELL_OUTPUT_TAIL_MAX = 65536;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/microphone.js
+  // node_modules/@openchamber/sdk/dist/microphone.js
   var GUEST_MICROPHONE_SAMPLE_RATE_MIN = 8e3;
   var GUEST_MICROPHONE_SAMPLE_RATE_MAX = 192e3;
   var GUEST_MICROPHONE_OPEN_TIMEOUT_MS = 12e4;
@@ -124,7 +124,7 @@
     };
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/status-controls.js
+  // node_modules/@openchamber/sdk/dist/status-controls.js
   var GUEST_STATUS_CONTROLS_MAX = 4;
   var GUEST_STATUS_CONTROL_ID = /^[a-z][a-z0-9-]{0,39}$/;
   var GUEST_STATUS_CONTROL_LABEL_MAX = 60;
@@ -167,14 +167,14 @@
     return true;
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/manifest.js
+  // node_modules/@openchamber/sdk/dist/manifest.js
   var GUEST_PROVIDER_LOGO_BYTES_MAX = 1024 * 1024;
   var TRACKER_URL_TOKENS = ["{id}", "{segment}", "{segments+}"];
   var TRACKER_URL_TOKEN_SET = new Set(TRACKER_URL_TOKENS);
   var GUEST_BLOCK_ARGS_TEXT_MAX = 16e3;
   var GUEST_BLOCK_HEIGHT_MAX = 960;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/session-events.js
+  // node_modules/@openchamber/sdk/dist/session-events.js
   var GUEST_SESSION_EVENT_TYPES = [
     "turn-finished",
     "turn-failed",
@@ -188,11 +188,11 @@
   var SESSION_EVENTS_IDLE_MS = 10 * 6e4;
   var EVENT_TYPES = new Set(GUEST_SESSION_EVENT_TYPES);
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/service-host.js
+  // node_modules/@openchamber/sdk/dist/service-host.js
   var SERVICE_SCHEDULE_IDLE_MS = 10 * 6e4;
   var MENTIONS_IDLE_MS = 10 * 6e4;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/file-editor.js
+  // node_modules/@openchamber/sdk/dist/file-editor.js
   var GUEST_FILE_EDITOR_CONTENT_MAX = 2e7;
   var GUEST_FILE_EDITOR_VERSION_MAX = 256;
   var fileEditorPayloadSize = (value) => "bytes" in value ? value.bytes.byteLength : value.content.length;
@@ -211,7 +211,7 @@
     return true;
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/popover.js
+  // node_modules/@openchamber/sdk/dist/popover.js
   var GUEST_POPOVER_ID = /^[A-Za-z0-9_-]{1,80}$/;
   var GUEST_POPOVER_COORDINATE_MAX = 1e5;
   var GUEST_POPOVER_WIDTH_MIN = 160;
@@ -254,7 +254,7 @@
     }
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/navigation.js
+  // node_modules/@openchamber/sdk/dist/navigation.js
   var GUEST_COMMIT_SHA = /^[0-9a-f]{7,64}$/i;
   var isGuestCommitSha = (value) => GUEST_COMMIT_SHA.test(value);
   var GUEST_WALKTHROUGH_BASE_MAX = 255;
@@ -268,7 +268,7 @@
     }
   });
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/contract.js
+  // node_modules/@openchamber/sdk/dist/contract.js
   var GUEST_BLOCK_ANSWER_MAX = 2e3;
   var GUEST_FILE_STAT_KINDS = ["file", "directory", "other", "missing"];
   var isStartSessionResult = (value) => Boolean(value && "sessionId" in value);
@@ -485,7 +485,7 @@
     return wire;
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/host.js
+  // node_modules/@openchamber/sdk/dist/host.js
   var isKeyEvent = (event) => "key" in event && "metaKey" in event && "ctrlKey" in event;
   var isSaveShortcut = (event) => (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s";
   var HostRequestError = class extends Error {
@@ -1561,7 +1561,7 @@
     };
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/service-providers.js
+  // node_modules/@openchamber/sdk/dist/service-providers.js
   var BROWSER_CONTROL_ACTIONS = [
     "browser.open",
     "browser.snapshot",
@@ -1583,11 +1583,11 @@
   var TRACKER_PROVIDER_IDLE_MS = 10 * 6e4;
   var QUOTA_PROVIDER_IDLE_MS = 10 * 6e4;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/service-surface.js
+  // node_modules/@openchamber/sdk/dist/service-surface.js
   var SURFACE_CONTROLLERS = ["none", "agent", "user"];
   var CONTROLLERS = new Set(SURFACE_CONTROLLERS);
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/theme.js
+  // node_modules/@openchamber/sdk/dist/ui/theme.js
   var TOKEN_VARS = [
     ["--oc-bg", "background"],
     ["--oc-elevated", "elevated"],
@@ -1677,7 +1677,7 @@
     }
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/style.js
+  // node_modules/@openchamber/sdk/dist/ui/style.js
   var OC_ALIAS = {
     "surface-background": "bg",
     "surface-elevated": "elevated",
@@ -1988,7 +1988,7 @@ ${GUEST_SCROLLBAR_CSS}
 ${UI_SIZE_CSS}
 ${GUEST_UI_LOOK_CSS}`;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/dom.js
+  // node_modules/@openchamber/sdk/dist/ui/dom.js
   var STYLE_ID = "oc-sdk-ui-style";
   var ensureStyle = (css) => {
     const existing = document.getElementById(STYLE_ID);
@@ -2030,7 +2030,7 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/button.js
+  // node_modules/@openchamber/sdk/dist/ui/button.js
   var ring = () => {
     const spinner = document.createElement("span");
     spinner.className = "oc-sdk-spinner-ring";
@@ -2078,7 +2078,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/field.js
+  // node_modules/@openchamber/sdk/dist/ui/field.js
   var mountTextField = (root2, initial) => {
     ensureStyle(UI_CSS);
     let props = initial;
@@ -2126,7 +2126,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/icons.js
+  // node_modules/@openchamber/sdk/dist/ui/icons.js
   var SVG_NS = "http://www.w3.org/2000/svg";
   var ICON_PATH = {
     search: "M18.031 16.617l4.283 4.282-1.415 1.415-4.282-4.283A8.96 8.96 0 0 1 11 20c-4.968 0-9-4.032-9-9s4.032-9 9-9 9 4.032 9 9a8.96 8.96 0 0 1-1.969 5.617zm-2.006-.742A6.977 6.977 0 0 0 18 11c0-3.868-3.133-7-7-7-3.868 0-7 3.132-7 7 0 3.867 3.132 7 7 7a6.977 6.977 0 0 0 4.875-1.975l.15-.15z",
@@ -2152,7 +2152,7 @@ ${GUEST_UI_LOOK_CSS}`;
     return node;
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/checkbox.js
+  // node_modules/@openchamber/sdk/dist/ui/checkbox.js
   var mountToggle = (root2, initial, role) => {
     ensureStyle(UI_CSS);
     let props = initial;
@@ -2195,7 +2195,7 @@ ${GUEST_UI_LOOK_CSS}`;
   };
   var mountSwitch = (root2, initial) => mountToggle(root2, initial, "switch");
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/badge.js
+  // node_modules/@openchamber/sdk/dist/ui/badge.js
   var applyTone = (node, tone2) => {
     setAttr(node, "data-tone", tone2 && tone2 !== "neutral" ? tone2 : null);
   };
@@ -2220,7 +2220,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/spinner.js
+  // node_modules/@openchamber/sdk/dist/ui/spinner.js
   var mountSpinner = (root2, initial = {}) => {
     ensureStyle(UI_CSS);
     let props = initial;
@@ -2249,7 +2249,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/banner.js
+  // node_modules/@openchamber/sdk/dist/ui/banner.js
   var mountBanner = (root2, initial) => {
     ensureStyle(UI_CSS);
     let props = initial;

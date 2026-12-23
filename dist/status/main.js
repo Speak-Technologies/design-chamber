@@ -4,7 +4,7 @@
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/theme.js
+  // node_modules/@openchamber/sdk/dist/ui/theme.js
   var TOKEN_VARS = [
     ["--oc-bg", "background"],
     ["--oc-elevated", "elevated"],
@@ -94,7 +94,7 @@
     }
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/scrollbar-style.js
+  // node_modules/@openchamber/sdk/dist/scrollbar-style.js
   var GUEST_SCROLLING_ATTRIBUTE = "data-oc-scrolling";
   var GUEST_SCROLLBAR_CSS = `
 :root {
@@ -154,7 +154,7 @@
   }
   var GUEST_SCROLLBAR_SCRIPT = `(${installGuestScrollbarActivity.toString()})(document);`;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/style.js
+  // node_modules/@openchamber/sdk/dist/ui/style.js
   var OC_ALIAS = {
     "surface-background": "bg",
     "surface-elevated": "elevated",
@@ -465,7 +465,7 @@ ${GUEST_SCROLLBAR_CSS}
 ${UI_SIZE_CSS}
 ${GUEST_UI_LOOK_CSS}`;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/dom.js
+  // node_modules/@openchamber/sdk/dist/ui/dom.js
   var STYLE_ID = "oc-sdk-ui-style";
   var ensureStyle = (css) => {
     const existing = document.getElementById(STYLE_ID);
@@ -495,7 +495,7 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/ui/spinner.js
+  // node_modules/@openchamber/sdk/dist/ui/spinner.js
   var mountSpinner = (root2, initial = {}) => {
     ensureStyle(UI_CSS);
     let props = initial;
@@ -644,19 +644,19 @@ ${GUEST_UI_LOOK_CSS}`;
   var GUARD_HELD_MS_MAX = 30 * 6e4;
   var GUARD_QUIET_TURN_MS = 2 * 6e4;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/api-version.js
+  // node_modules/@openchamber/sdk/dist/api-version.js
   var OPENCHAMBER_SDK_CHANNEL = "openchamber.sdk";
   var OPENCHAMBER_SDK_API_VERSION = 1;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/workspace.js
+  // node_modules/@openchamber/sdk/dist/workspace.js
   var GUEST_STORAGE_KEY_MAX = 128;
   var GUEST_STORAGE_VALUE_BYTES = 65536;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/shells.js
+  // node_modules/@openchamber/sdk/dist/shells.js
   var GUEST_SHELL_ID_MAX = 128;
   var GUEST_SHELL_OUTPUT_TAIL_MAX = 65536;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/microphone.js
+  // node_modules/@openchamber/sdk/dist/microphone.js
   var GUEST_MICROPHONE_SAMPLE_RATE_MIN = 8e3;
   var GUEST_MICROPHONE_SAMPLE_RATE_MAX = 192e3;
   var GUEST_MICROPHONE_OPEN_TIMEOUT_MS = 12e4;
@@ -701,7 +701,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/status-controls.js
+  // node_modules/@openchamber/sdk/dist/status-controls.js
   var GUEST_STATUS_CONTROLS_MAX = 4;
   var GUEST_STATUS_CONTROL_ID = /^[a-z][a-z0-9-]{0,39}$/;
   var GUEST_STATUS_CONTROL_LABEL_MAX = 60;
@@ -744,12 +744,12 @@ ${GUEST_UI_LOOK_CSS}`;
     return true;
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/manifest.js
+  // node_modules/@openchamber/sdk/dist/manifest.js
   var GUEST_PROVIDER_LOGO_BYTES_MAX = 1024 * 1024;
   var TRACKER_URL_TOKENS = ["{id}", "{segment}", "{segments+}"];
   var TRACKER_URL_TOKEN_SET = new Set(TRACKER_URL_TOKENS);
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/session-events.js
+  // node_modules/@openchamber/sdk/dist/session-events.js
   var GUEST_SESSION_EVENT_TYPES = [
     "turn-finished",
     "turn-failed",
@@ -763,11 +763,11 @@ ${GUEST_UI_LOOK_CSS}`;
   var SESSION_EVENTS_IDLE_MS = 10 * 6e4;
   var EVENT_TYPES = new Set(GUEST_SESSION_EVENT_TYPES);
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/service-host.js
+  // node_modules/@openchamber/sdk/dist/service-host.js
   var SERVICE_SCHEDULE_IDLE_MS = 10 * 6e4;
   var MENTIONS_IDLE_MS = 10 * 6e4;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/file-editor.js
+  // node_modules/@openchamber/sdk/dist/file-editor.js
   var GUEST_FILE_EDITOR_CONTENT_MAX = 2e7;
   var GUEST_FILE_EDITOR_VERSION_MAX = 256;
   var fileEditorPayloadSize = (value) => "bytes" in value ? value.bytes.byteLength : value.content.length;
@@ -786,7 +786,7 @@ ${GUEST_UI_LOOK_CSS}`;
     return true;
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/popover.js
+  // node_modules/@openchamber/sdk/dist/popover.js
   var GUEST_POPOVER_ID = /^[A-Za-z0-9_-]{1,80}$/;
   var GUEST_POPOVER_COORDINATE_MAX = 1e5;
   var GUEST_POPOVER_WIDTH_MIN = 160;
@@ -829,7 +829,7 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/navigation.js
+  // node_modules/@openchamber/sdk/dist/navigation.js
   var GUEST_COMMIT_SHA = /^[0-9a-f]{7,64}$/i;
   var isGuestCommitSha = (value) => GUEST_COMMIT_SHA.test(value);
   var GUEST_WALKTHROUGH_BASE_MAX = 255;
@@ -843,7 +843,7 @@ ${GUEST_UI_LOOK_CSS}`;
     }
   });
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/contract.js
+  // node_modules/@openchamber/sdk/dist/contract.js
   var GUEST_BLOCK_ANSWER_MAX = 2e3;
   var GUEST_FILE_STAT_KINDS = ["file", "directory", "other", "missing"];
   var isStartSessionResult = (value) => Boolean(value && "sessionId" in value);
@@ -1062,7 +1062,7 @@ ${GUEST_UI_LOOK_CSS}`;
     return wire;
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/host.js
+  // node_modules/@openchamber/sdk/dist/host.js
   var isKeyEvent = (event) => "key" in event && "metaKey" in event && "ctrlKey" in event;
   var isSaveShortcut = (event) => (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "s";
   var HostRequestError = class extends Error {
@@ -2138,7 +2138,7 @@ ${GUEST_UI_LOOK_CSS}`;
     };
   };
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/service-providers.js
+  // node_modules/@openchamber/sdk/dist/service-providers.js
   var BROWSER_CONTROL_ACTIONS = [
     "browser.open",
     "browser.snapshot",
@@ -2160,7 +2160,7 @@ ${GUEST_UI_LOOK_CSS}`;
   var TRACKER_PROVIDER_IDLE_MS = 10 * 6e4;
   var QUOTA_PROVIDER_IDLE_MS = 10 * 6e4;
 
-  // ../../../../home/sam/Documents/GitHub/design-chamber/node_modules/@openchamber/sdk/dist/service-surface.js
+  // node_modules/@openchamber/sdk/dist/service-surface.js
   var SURFACE_CONTROLLERS = ["none", "agent", "user"];
   var CONTROLLERS = new Set(SURFACE_CONTROLLERS);
 

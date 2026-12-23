@@ -1,12 +1,12 @@
-# Dev build 13 (version 0.11.0-dev.13)
+# Dev build 14 (version 0.11.0-dev.14)
 
 This is a test build of Design Chamber, made from branches that are not merged yet. It is for testing only and is not a release.
 
-- Source: origin/dev at eb7ba41cf77ff85d3887d913410bdff00b476dd9
-- Merged on top: nothing
-- Built: 2026-12-23T13:28:39.967Z
+- Source: origin/dev at e45c74258ddd5c168a1eaaf014cfd0605e1006c5 (4692f46eccf1c86c17b5262ff93e3963d5889ac0 after the merges)
+- Merged on top: origin/feat/design-fonts at 4692f46eccf1c86c17b5262ff93e3963d5889ac0
+- Built: 2026-12-23T15:46:48.755Z
 - Node: v26.13.0
-- CI when it was built: typecheck, build and SDK package check passed; full suite passed in CI on Ubuntu, Windows, Fedora and macOS
+- CI when it was built: Includes the design fonts (pull request #87) ahead of its merge. Its checks were still running when this was built.
 
 ## Go back to the release
 
@@ -18,7 +18,22 @@ The release is a lower version number than this build (a dev build counts as the
 The newest 30 commits (`git log --oneline -30`):
 
 ```
+4692f46e Wait out navigation races in the font proof page probe
+cd73a6c4 Merge remote-tracking branch 'origin/dev' into feat/design-fonts
+19fad43d Point agents at the design font shelf in the type rules
+962f2560 Merge remote-tracking branch 'origin/docs/design-judgement-rules' into feat/design-fonts
+e45c7425 Merge pull request #84 from Speak-Technologies/chore/no-local-paths
+367006d3 Merge pull request #86 from Speak-Technologies/docs/design-judgement-rules
+b2046543 Merge pull request #85 from Speak-Technologies/docs/readme-rewrite
+5f78720f Add design font shelf beside the bundled skill
+d9875579 test: steady the two cross-platform CI flakes and cover home folder path forms
+75bc7f06 Add design judgement rules to the agent guides
+c631e2b7 docs: README says what watching does, clean data page picture, plainer version row
+2fe69700 docs: rewrite the README, shorter, with a fair comparison and new pictures
+a28f94d3 chore: replace the local home path in docs and tests and keep dev builds free of it
+a37c439b Merge pull request #65 from Speak-Technologies/chore/dev-install-script
 eb7ba41c Merge pull request #82 from Speak-Technologies/ci/macos
+fe95622e Merge remote-tracking branch 'origin/ci/macos' into chore/dev-install-script
 5e9da5d3 test(macos): the change-time test writes until the file's change time is past the watch's start; one ENOSPC and the default board time everywhere but macOS
 88a66664 Merge dev (PR #83) into ci/macos: both sides kept
 8b5c9a46 Merge fix/guard-put-back into ci/macos: the review's test repair and KI-605
@@ -33,19 +48,4 @@ a7e7729c test(macos): five tests corrected for the Mac: Chrome's half-scale thum
 db4c89c5 ci(macos): run the whole suite on macOS too; three tests that assumed Linux corrected; docs say macOS is in CI
 9d10f99c docs: a new blank whiteboard does not read as the agent writing
 f3116116 docs: bring the Where we are line in AGENTS.md up to date
-64a9d2ce fix(watch): a blank whiteboard the user just made no longer reads as the agent writing
-6d7288f9 Merge pull request #81 from Speak-Technologies/feat/watch-live
-d933257a Merge feat/one-whiteboard-button (f49eebe7: one Whiteboard button, Create blank in the New dialog) into feat/watch-live
-020f44be fix(watch): one agent save told twice by Windows is announced once, and a put-back just written is never taken for the agent's; CI: 60 minutes for the Windows and Ubuntu checks
-f49eebe7 test: the library scenario counts six New entries now there is one Whiteboard
-fb016adc fix: Checks focuses Check again when Ask the agent to fix is hidden; put the plays comment back
-85ed401f feat: one Whiteboard button; Create blank in the New dialog starts a board with no chat
-d4f45c79 docs(watch): the guard's two plain limits, KI-600 (a replaced product can get the old one's edit), and Checks during a data refresh
-3e0be10a fix(watch): saves made while the canvas is in Play or Present count in the finished total; Checks offers no Ask the agent to fix while a data refresh runs
-f77a64bc Merge feat/watch-guard2 (51a4db3d: the guard for screens, stylesheets, tokens and data pages) into feat/watch-live; a board that does not open at the turn's end is still listed as lost
-14504851 Merge feat/watch-guard-fix (3690fd71: the board guard fix, KI-590 closed) into feat/watch-live
-1b8046eb fix(data): the Checks badge follows new rows (the service drops its findings on data events and the badge asks again; an older rendering counts as out of date), and a card whose source is loading says so with Stop instead of offering Ask the agent
-3690fd71 docs(watch): KI-599, a turn's version named "Before your edits" after a lost board change
-51a4db3d fix(watch): a value in a card, row or list item goes back only while that row still has its own name, so a price the agent moved to another row is never written over
-4b3da3db fix(watch): a board change that can't go back is always in Versions, and a board that doesn't open at the turn's end lists what was held as lost (KI-590)
 ```
