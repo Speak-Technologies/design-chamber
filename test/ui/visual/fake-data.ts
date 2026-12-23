@@ -90,6 +90,8 @@ export type FakeDataHooks = {
   remove: (slug: string) => void;
   /** The agent takes one part off the page (a `files` event); its picture and results are gone from then on. */
   dropPart: (slug: string, part: string) => void;
+  /** The agent puts dropped parts back, in one save (a `files` event). */
+  addParts: (slug: string, parts: string[]) => void;
   /** How many part pictures were drawn (`GET /data/:slug/parts/:part/picture`). */
   pictureCount: () => number;
   /** Every data-file upload chunk takes this long (ms): the progress line and Stop stay up. 0 lets them through. */
@@ -1021,7 +1023,8 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
         firstReplyTries += body.parts === undefined || body.parts.includes('first-reply') ? 1 : 0;
         all = supportResults(firstReplyTries <= 1);
       }
-      all = all.map((r) => afterChange(r, page.change));
+      // As the service: no numbers for a part the page no longer has.
+      all = all.filter((r) => !page.droppedParts?.has(r.part)).map((r) => afterChange(r, page.change));
       const results = Array.isArray(body.parts) ? all.filter((r) => body.parts?.includes(r.part)) : all;
       return { results, formulas: [], filterOptions: {}, readAloud: slug === 'launch-story' ? readAloudFor(definitionOf(page), all, body.view, body.step) : [], rejected: [] };
     },
@@ -1541,6 +1544,12 @@ export const createFakeData = (deps: FakeDataDeps): { handlers: Partial<Record<R
       const page = pages.get(slug);
       if (page === undefined) return;
       page.droppedParts = new Set([...(page.droppedParts ?? []), part]);
+      deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
+    },
+    addParts: (slug, parts) => {
+      const page = pages.get(slug);
+      if (page === undefined) return;
+      page.droppedParts = new Set([...(page.droppedParts ?? [])].filter((id) => !parts.includes(id)));
       deps.emitEvent({ slug, kind: 'files', files: ['data.json'] });
     },
     pictureCount: () => pictures,

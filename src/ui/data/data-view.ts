@@ -33,6 +33,7 @@ import { paletteCssVars } from '../../shared/data/scene/palette.ts';
 import type { SceneMark } from '../../shared/data/scene/types.ts';
 import type { TraceRef } from '../../shared/data/types.ts';
 import { dataViewCssVars } from '../../shared/data/view-css.ts';
+import { parseDataAnchor } from '../../shared/data/anchor.ts';
 import { dashboardIsEmpty, dataWindowLocale, planDataView, planFingerprint, type PlannedPart, type ViewPlan } from '../../shared/data/view-plan.ts';
 import { DATA_FILTER_DEBOUNCE_MS, DATA_ID_PATTERN, DATA_SHOW_ROWS_MAX } from '../../shared/limits.ts';
 import { createScope, errorText, h } from '../components/dom.ts';
@@ -78,6 +79,7 @@ import { createPartEditor } from './part-menu.ts';
 import { createPinLayer } from './pin-layer.ts';
 import { createReadAloud, type ReadAloud } from './read-aloud.ts';
 import { createStoryView, type StoryView } from './story-view.ts';
+import { mountDataWatch, type DataWatch } from './watch.ts';
 import { markOf } from './render/scene-dom.ts';
 import { markRefKey } from '../model/data-marks-model.ts';
 import { foldBlock } from '../components/motion.ts';
@@ -194,6 +196,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const note = h('p', { class: 'dc-data-note', hidden: true });
   const screen = h('div', { class: 'dc-data-screen', hidden: true });
   const scroll = h('div', { class: 'dc-data-scroll' }, grid, note, screen);
+  // The scroll area (and the Story view in its place): the watch bar and the agent's pointer are laid over it.
+  const area = h('div', { class: 'dc-data-body' }, scroll);
   const tipLabel = h('span', { class: 'dc-data-tip-label' });
   const tipValue = h('span', { class: 'dc-data-tip-value' });
   const tipHint = h('span', { class: 'dc-data-tip-hint', hidden: true });
@@ -208,7 +212,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const dropCover = h('div', { class: 'dc-data-dropcover', 'aria-hidden': 'true', hidden: true }, h('p', { class: 'dc-data-dropcover-text' }, 'Drop to add this file as a source'));
   // What the service says about data.json: the broken-file banner, or the notices about parts it left out.
   const problems = h('div', { class: 'dc-banner dc-data-problems', hidden: true });
-  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, exportNotices.el, problems, filtersSlot, status, scroll, tip, picker, dropCover);
+  const root = h('div', { class: 'dc-data-view', 'data-layout': layout, 'data-slug': slug, 'data-phase': 'loading', 'data-coarse': String(coarse) }, header, notice.el, exportNotices.el, problems, filtersSlot, status, area, tip, picker, dropCover);
   // The plan's card and text metrics, so the stylesheet draws the boxes the plan measured (never a size of its own). The
   // check's document sets the same list (`view-css.ts`), so a check picture's cards are these cards.
   for (const [name, value] of dataViewCssVars()) root.style.setProperty(name, value);
@@ -328,6 +332,8 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   let present: DataPresent | null = null;
   let readAloud: ReadAloud | null = null;
   let trace: TraceCard | null = null;
+  /** Watch the agent build (watch.ts). */
+  let watch: DataWatch | null = null;
   let said = '';
   /** data.json can't be drawn now: the service's sentence. `page` keeps the last good page, drawn dimmed. */
   let broken: string | null = null;
@@ -517,6 +523,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
    * offers the trace and the rows too, so the two never fight.
    */
   const onMark = (button: HTMLButtonElement, mark: SceneMark, part: PlannedPart, how: 'press' | 'menu'): void => {
+    watch?.touch(part.id);
     const targets = filters.targetsOf(mark.ref, mark.value);
     // Comments are pinned on the dashboard only; the Story view's numbers trace and filter as before.
     const canComment = !showingStory;
@@ -556,6 +563,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const showPointRows = (mark: SceneMark, part: PlannedPart): void => rowsFor(mark.ref, null, `Rows behind ${mark.value}`, `${partName(part)} · ${mark.label}`, part.id);
 
   const onMenu = (part: PlannedPart, id: PartMenuId, anchor: HTMLElement): void => {
+    watch?.touch(part.id);
     if (id === 'copy-link') {
       void copyPartLink(part);
       return;
@@ -625,6 +633,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const draw = (): void => {
     drawView();
     syncView();
+    watch?.paint();
     followTrace();
     pins.place();
     paintActionsLater();
@@ -746,6 +755,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
             onMenu,
             editing: editor,
             onChanged: () => {
+              watch?.touch(part.id);
               if (phase.kind === 'ready' && broken === null) void query(null);
             },
             say: sayAgain,
@@ -950,6 +960,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     }
     settled();
     draw();
+    watch?.contentReady();
     present?.update();
     if (answered) void explainMissing();
   };
@@ -991,8 +1002,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
       // A data.json that can't be drawn keeps the last good page on show (dimmed); there are no numbers to ask for.
       if (broken === null || page === null || pageProblemsOf(page.warnings).blocked !== null) {
         noticeLost(page, answer);
+        // Before it is drawn: what the agent added waits its turn (never on the first reading of the page).
+        if (broken !== null) watch?.stop();
+        else if (page !== null) watch?.save(page.definition, answer.definition);
         page = answer;
-      }
+      } else watch?.stop();
       repaintPaletteIfChanged();
       filters.setDefinition(page.definition);
       filters.setSource(page);
@@ -1090,6 +1104,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
   const pageChanged = (next: DataPageResponse): void => {
     if (disposed) return;
     noticeLost(page, next);
+    watch?.own(page?.definition, next.definition);
     page = next;
     repaintPaletteIfChanged();
     filters.setDefinition(next.definition);
@@ -1264,6 +1279,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     viewName = next;
     viewTabs.update({ activeId: next });
     readAloud?.stop();
+    watch?.stop();
     keepState((now) => viewStateWith(now, next));
     draw();
     if (showingStory) story?.focus();
@@ -1339,7 +1355,11 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     },
     onReading: (reading) => {
       if (showingStory && story !== null) story.setReading(readStep, reading === null ? false : reading.part);
-      else for (const [id, card] of cards) card.el.toggleAttribute('data-reading', reading !== null && reading.part === id);
+      else {
+        // A part being read out is shown, not left as a box.
+        if (reading !== null && reading.part !== null) watch?.reach([reading.part]);
+        for (const [id, card] of cards) card.el.toggleAttribute('data-reading', reading !== null && reading.part === id);
+      }
     },
     nameOf: (reading) => {
       if (reading === null) return null;
@@ -1381,6 +1401,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     readAloud?.stop();
     trace?.close();
     hideTip();
+    watch?.stop();
     present = mountDataPresent({
       surface: ctx.surface === 'page' ? 'page' : 'rail',
       slug,
@@ -1550,6 +1571,41 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     () => (compact ? dataExportNotes(exportInput()) : {}),
   );
 
+  /** The parts the user is in or has something on: Watch again leaves them where they are. */
+  const partsInUse = (): ReadonlySet<string> => {
+    const ids = new Set<string>();
+    const focused = document.activeElement?.closest<HTMLElement>('[data-part]')?.dataset.part;
+    if (focused !== undefined) ids.add(focused);
+    if (traceOn !== null) ids.add(traceOn.partId);
+    for (const comment of page?.comments ?? []) {
+      const anchor = parseDataAnchor((comment as { anchor?: unknown }).anchor);
+      if (anchor !== null && typeof anchor.part === 'string') ids.add(anchor.part);
+    }
+    return ids;
+  };
+
+  watch = mountDataWatch({
+    slug,
+    area,
+    scroll,
+    grid,
+    compact,
+    partEl: (id) => cards.get(id)?.el ?? savedTables.get(id)?.table.el ?? null,
+    drawPart: (id) => void cards.get(id)?.drawNow(),
+    loaded: (id) => results?.has(id) ?? false,
+    inUse: partsInUse,
+    source: () => {
+      const item = store.getState().designs.data?.artifacts?.find((entry) => entry.slug === slug);
+      if (item === undefined || item.type === 'unknown') return null;
+      return { sessionId: item.sessionId, projectDirectory: item.projectDirectory, pending: false, created: item.created, screensWritten: 0, screensTotal: 0, isCanvas: false };
+    },
+    onSource: (listener) => store.subscribe(listener),
+    away: () => present !== null || showingStory,
+    showDashboard: () => setView('dashboard'),
+    openChat: () => void continueChat(),
+    onMoved: () => pins.place(),
+  });
+
   void load();
   queueMicrotask(measure);
 
@@ -1559,6 +1615,7 @@ export const mountDataView = (ctx: ItemContext): ItemView => {
     startPresent: () => startPresentNow(),
     dispose: () => {
       disposed = true;
+      watch?.dispose();
       readAloud?.dispose();
       present?.dispose();
       story?.dispose();
