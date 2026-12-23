@@ -80,6 +80,8 @@ Fix any of these before showing work.
 
 **Real content**: Write copy that says what happens: verbs on buttons, plain nouns on headings. Stress the layout with real extremes (a long name, a missing value, a big number). Never leave a placeholder that looks real.
 
+**Labels and numbers**: No numbered sections, eyebrow labels, dividers or stat cards unless a real order, grouping or figure sits behind them. Open with what is most particular to the subject, not a big number with stat cards.
+
 **Character**: Commit to a direction (tone, one memorable move) and execute it with precision. Restraint and maximalism both work; timid blends do not. Vary light/dark, fonts and layout between designs unless a system says otherwise.
 
 ## 5. File & technical rules

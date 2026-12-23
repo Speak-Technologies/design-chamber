@@ -43,13 +43,13 @@ This build ships every type: page, canvas, design system, whiteboard and data pa
 
 ## Sizes
 
-Measured on the source files, in characters. Each guide stays under the 13,000 cap, and all of them together under 146,500 (raised from 130,000 for the motion code, by 1,000 when the data pages and the canvas tools met, then by 500 when Watch joined them). The total can be large because an agent opens about five files for one job; the cap per file is the one that protects it.
+Measured on the source files, in characters. Each guide stays under the 13,000 cap, and all of them together under 147,500 (raised from 130,000 for the motion code, by 1,000 when the data pages and the canvas tools met, then by 500 when Watch joined them, then by 1,000 for the design judgement rules). The total can be large because an agent opens about five files for one job; the cap per file is the one that protects it.
 
 | File | With nothing shipped | With every type shipped |
 |---|---|---|
 | Chooser (cap 1,750) | 1,492 | 1,726 |
-| `design-practice.md` | 3,723 | 3,723 |
-| `questions.md` | 5,459 | 5,459 |
+| `design-practice.md` | 3,951 | 3,951 |
+| `questions.md` | 5,780 | 5,780 |
 | `ways-out.md` | 4,263 | 4,723 |
 | `choose.md` | 6,035 | 7,056 |
 | `recipes-make.md` | 8,430 | 8,444 |
@@ -63,12 +63,12 @@ Measured on the source files, in characters. Each guide stays under the 13,000 c
 | `page.md` | 3,846 | 3,846 |
 | `canvas.md` (with section 7) | 11,986 | 12,998 |
 | `system.md` | 3,075 | 3,075 |
-| `see.md` | 4,323 | 4,592 |
+| `see.md` | 4,708 | 4,977 |
 | `whiteboard.md` | not shipped | 12,185 |
 | `recipes-flows.md` | not shipped | 10,477 |
 | `data.md` | not shipped | 10,785 |
 | `data-show.md` | not shipped | 2,517 |
-| **All reference docs** (cap 146,500) | 105,575 | 146,211 |
+| **All reference docs** (cap 147,500) | 106,509 | 147,145 |
 | SKILL.md (cap 19,000) | 18,684 | 18,982 |
 
 ## Making a video
