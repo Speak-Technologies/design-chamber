@@ -135,9 +135,15 @@ const evaluatePage = async (browser: string, file: string, profileDir: string, e
     let last: unknown = null;
     for (;;) {
       try {
-        const answer = await send<{ result?: { value?: unknown }; exceptionDetails?: { text?: string } }>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-        last = answer.result?.value ?? answer.exceptionDetails?.text ?? null;
-        if (last !== null && last !== undefined && last !== false && last !== '') return last;
+        const answer = await send<{ result?: { value?: unknown }; exceptionDetails?: { text?: string; exception?: { description?: string } } }>('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+        // A navigation in progress can evaluate before the new document has a root element; that
+        // throws in the expression. It is a retry, never an answer like "Uncaught".
+        if (answer.exceptionDetails) {
+          last = answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text ?? 'exception';
+        } else {
+          last = answer.result?.value ?? null;
+          if (last !== null && last !== undefined && last !== false && last !== '') return last;
+        }
       } catch {
         // The new document may not have its execution context yet.
       }
@@ -259,7 +265,7 @@ test('thumbnails, single-file export and the sandboxed srcdoc frames draw the sh
   assert.ok(!exportedHtml.includes('assets/fonts/caveat/Caveat-Latin.woff2'));
   const exportProfile = tmp.at('profile-export');
   await mkdir(exportProfile, { recursive: true });
-  assert.equal(await evaluatePage(browserPath, exported.path, exportProfile, `document.documentElement.getAttribute('data-font')`), 'ok', 'exported HTML rendered the font');
+  assert.equal(await evaluatePage(browserPath, exported.path, exportProfile, `document.documentElement ? document.documentElement.getAttribute('data-font') : null`), 'ok', 'exported HTML rendered the font');
 
   // In-app viewer/canvas frames and Present: the bundled HTML in a sandboxed srcdoc iframe, under
   // OpenChamber's guest policy (font-src allows data:). The frame document is the real one.
@@ -297,7 +303,7 @@ document.getElementById('present').srcdoc = ${scriptJson(presentFrame.html)};
     browserPath,
     parentFile,
     srcdocProfile,
-    `(() => { const e = document.documentElement.getAttribute('data-font-edit'); const p = document.documentElement.getAttribute('data-font-present'); return e && p ? JSON.stringify({ edit: e, present: p }) : null; })()`,
+    `(() => { const root = document.documentElement; if (!root) return null; const e = root.getAttribute('data-font-edit'); const p = root.getAttribute('data-font-present'); return e && p ? JSON.stringify({ edit: e, present: p }) : null; })()`,
   );
   assert.equal(srcdocResult, JSON.stringify({ edit: 'ok', present: 'ok' }), 'sandboxed srcdoc frame and Present loaded the font');
 
