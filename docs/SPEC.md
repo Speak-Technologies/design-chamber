@@ -449,6 +449,8 @@ Release. Install URLs: `https://github.com/Speak-Technologies/design-chamber#rel
     index.html                   page entry (kind "page")
     screens/<screenId>.html      canvas screens (kind "canvas"); screenId ^[a-z0-9][a-z0-9-]{0,40}$
     assets/**                    images, fonts, scripts, css referenced relatively
+    layout.json                  canvas: what the user arranged (Phase 4, `src/shared/layout-json.ts`)
+    drawings.json                canvas: what the user drew over the screens (6.1a)
     DESIGN.md, tokens.css        per-design design system
     .thumb.png                   thumbnail cache (service)
     .chamber/                    service-owned, never exported/versioned
@@ -460,6 +462,8 @@ Release. Install URLs: `https://github.com/Speak-Technologies/design-chamber#rel
       dc-check-*/                throwaway Chrome profile on Linux, removed after the run
       edits.json                 Phase 2: undo records + hand-edit ledger, schema design-chamber/edits@1 (§9.16)
       page-state.json            Phase 2: the design's saved page data (§9.17)
+      drawings-edits.json        the hand changes made to drawings.json, for the next message; its own file because
+                                  edits.json already holds the design's undo records and hand edits
     .versions/                   snapshots (6.4)
   .chamber/bin/dc, dc.cmd        check launchers (sh, Windows) written by the service (§9.9)
   AGENTS.md                      agent guide kept by the service (§11.5); a file, never a design
@@ -479,6 +483,17 @@ answer `not-found`). A folder without `design.json` but with
 `index.html` is listed as a page with `warnings:["no-design-json"]` (agent may write HTML
 first; its state is provisional until design.json lands, §6.3); the service writes a minimal
 `design.json` on the first rename or link (comments on a provisional design stay in state.json).
+
+**6.1a `drawings.json`** (`documentation/specs/rail-parity-and-canvas-tools.md`, Part T; `src/shared/drawings.ts`). A
+canvas's drawings in the whiteboard's own format (`design-chamber/board@1`), one board page per wall: the page's `id` is
+the wall's id, its title the wall's name. Absent until the first drawing; a read then answers an empty board and that
+text's sha256, and the first save only creates the file. The service writes it only through
+`POST /designs/:slug/drawings/patch`; the agent may write it too. A save may add `text`, `shape`, `table`, `stroke`,
+`connector` and `group` items on the canvas's walls, within ±100,000 px; anything else in the file is kept as it is, and
+an item or a place the file held since the service started may be put back (Undo). A change the canvas no longer takes
+(its wall went) is left out of the view's queue with a notice once the service has refused it, so the rest is still
+saved. The caps are the board's (5 MB, 3,000 items). It is a design file: versioned, restored and zipped. Builds that do
+not know it keep it and show nothing. `design.json` and `layout.json` are never changed by a drawing.
 
 **Phase 2.5 additions** (P25 §2.1, §2.10; full tree there):
 ```
@@ -1046,7 +1061,7 @@ longer in your Designs folder."; no body carries a path (screens by `SCREEN_ID_P
 | `POST /designs/:slug/edits` | `EditRequest`, one op: `text { screen, base, target, before, after }` · `tokens { base, values }` · `reorder { screens, order }` · `duplicate { screens, id, file }` · `trash-screen { screens, id, file }` · `keep-direction { screens, of, keep, files: { id, file }[] }` (`screens` = the screens stamp, `file` = `FileStamp { size, mtime }`) | `EditResponse { edit: { id, label, detail?, files, undoable }, version: VersionSummary \| null, coalesced, stamps: { file?, tokens?, screens? }, created?: { id, title } }`; 400 malformed op · 404 gone · 409 `stale` (per-op sentence) or `conflict` (a lock) · 413 `too-large` · 422 `invalid` (cannot place, not UTF-8, a link, version first failed, design.json unreadable) · 500 with the folder sentence. Failure table P2 §2.8 | `routes/edits.ts`, `edits/pipeline.ts` |
 | `POST /designs/:slug/edits/:id/undo` | `{}` (anything else 400); `:id` matches `EDIT_ID_PATTERN` (400) | `UndoEditResponse { files, stamps, version }`; 404 "This edit can't be undone any more." (unknown, expired, already undone); 409 `stale` "This file changed after your edit, so it can't be undone here. Restore the version 'Before your edits' from Versions." | same |
 | `GET /designs/:slug/tokens` | — | `TokensResponse { exists, editable, sha256, knobs: TweakState[] }` (each knob `ok`, `value`, `missing`, `formula`, `unit` or `no-file`, with `value`, `fileUnit`, `alsoSet`) | `edits/ops-tokens.ts` `readTokens` |
-| `POST /designs/:slug/hand-edits/clear` | `{ upTo }` (positive integer) | `{ ok:true }`; removes ledger entries with `seq ≤ upTo`; idempotent | `routes/edits.ts` |
+| `POST /designs/:slug/hand-edits/clear` | `{ upTo, drawingsUpTo? }` (positive integers; `upTo` may be 0 beside `drawingsUpTo`) | `{ ok:true }`; removes ledger entries with `seq ≤ upTo`, and with `drawingsUpTo` the same in `.chamber/drawings-edits.json`; idempotent | `routes/edits.ts` |
 | `GET /designs/:slug/page-state` | — | `{ items: [string, string][], chars, gen, damaged?: true }` | `routes/page-state.ts`, `page-state.ts` |
 | `PATCH /designs/:slug/page-state` | `{ gen, clear?, changes?: [string, string \| null][] }` (≤ `PAGE_STATE_CHANGES_MAX`) or `{ gen, uploadId }` | `{ chars, gen }`; 409 `stale` when `gen` predates a Clear (nothing applied); 413 `too-large` "This design tried to save more than 1 MB of page data. The extra wasn't saved." (nothing of the delta applied); 400 malformed (a missing or ill-formed `gen` included) | same |
 | `DELETE /designs/:slug/page-state` | — | `{ ok:true, gen }` (removes the file, bumps the clear counter) | same |
@@ -1174,6 +1189,17 @@ same checks, until the slice named in the last column fills them.
 | `GET /whiteboards/:slug/embed/chunk` | `RenderChunkQuery` | `RenderChunkResponse` | W8 | stub |
 | `POST /whiteboards/:slug/embed/snapshot` | `{ id, uploadId }` | `{ ok:true }`; a PNG of a running embed, for exports | W8 | stub |
 
+**Drawing on the canvas** (`documentation/specs/rail-parity-and-canvas-tools.md`, Part T; owner `'DRAW'` in
+`ROUTE_OWNERS`; 3 routes, 172 → **175**, asserted in `test/shared/api.test.ts`; `src/service/routes/drawings.ts`). Each
+route first checks that the folder is a canvas this build knows: a page, another type's item or an unknown one answers
+409. The bodies and answers are the board's.
+
+| Method & path | Request | Response |
+|---|---|---|
+| `GET /designs/:slug/drawings` | `?fallback=last-good`, or `?version=<vid>` for what that version held (`missing` when it had none; read only) | `BoardReadResponse`; no file yet answers `state:"ok"` with an empty board and its sha; `comments` is always empty |
+| `GET /designs/:slug/drawings/chunk` | `RenderChunkQuery`, with the same `version` when the read had one | `RenderChunkResponse`; 409 `stale` when the key was evicted |
+| `POST /designs/:slug/drawings/patch` | `BoardPatchBody` | `BoardPatchResponse`; the board patch's rules and refusals, then `checkDrawingOps`: a type, wall or place that isn't allowed, or more items than the file holds, is 422 `invalid` and nothing is written |
+
 `DesignSummary.pending` = no entry/screen file exists yet. Thumbnail `key` = sha256 of the render
 inputs; the guest caches thumbnails by key in memory.
 
@@ -1270,7 +1296,7 @@ inputs; the guest caches thumbnails by key in memory.
     fetched data. Clear cancels the flush, waits for an in-flight `PATCH`, then `DELETE`s.
   - `build-activity.ts` `batchAgentFiles` ignores events with `origin: "user"` (no "Writing …", not counted
     in "Done"); the store still reloads those boards.
-  - `flows.ts` `deliver` calls `POST /designs/:slug/hand-edits/clear { upTo }` after `sent`, `composed`,
+  - `flows.ts` `deliver` calls `POST /designs/:slug/hand-edits/clear { upTo, drawingsUpTo? }` after `sent`, `composed`,
     `outbox` or `new-session`; a failure there is logged and ignored (the lines may repeat once). A failed
     delivery clears nothing.
   - `camera.ts` `layoutWall` takes an optional ghost row (the "+ Screen" board) and direction rows

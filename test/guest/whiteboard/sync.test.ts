@@ -210,10 +210,30 @@ describe('the newest undo step', () => {
     assert.equal(doc.lastStep(), null);
     doc.apply([setText('st_1', 'One')], 'Edit text');
     doc.apply([setText('st_2', 'Two')], 'Edit text 2');
-    assert.deepEqual(doc.lastStep(), { label: 'Edit text 2', ops: [setText('st_2', 'Two')] });
+    assert.deepEqual(doc.lastStep(), { label: 'Edit text 2', ops: [setText('st_2', 'Two')], order: 2 });
     assert.deepEqual(doc.lastStep()?.label, 'Edit text 2', 'reading it again takes nothing');
     doc.undo();
     assert.equal(doc.lastStep()?.label, 'Edit text');
+    doc.dispose();
+  });
+});
+
+describe('the page of the next step', () => {
+  test('stepPage names the page Undo and Redo change something on, for an item that is there and one that is not', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    const home = doc.state().board?.pages[0]?.id;
+    assert.ok(home !== undefined);
+    assert.deepEqual([doc.stepPage('undo'), doc.stepPage('redo')], [null, null]);
+    doc.apply([setText('st_1', 'One')], 'Edit text');
+    assert.equal(doc.stepPage('undo'), home);
+    doc.undo();
+    assert.deepEqual([doc.stepPage('undo'), doc.stepPage('redo')], [null, home]);
+    doc.apply([{ op: 'page-add', page: { id: 'other', title: 'Other', parent: null }, index: 1 }], '', { system: true });
+    doc.apply([{ op: 'add', page: 'other', item: { id: 'st_9', type: 'sticky', x: 0, y: 0, w: 100, h: 100, text: 'New' } }], 'Add');
+    assert.equal(doc.stepPage('undo'), 'other');
+    doc.undo();
+    assert.equal(doc.stepPage('redo'), 'other', 'its item is gone from the board: the step names the page');
     doc.dispose();
   });
 });

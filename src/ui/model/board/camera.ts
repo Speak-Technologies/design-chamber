@@ -88,6 +88,9 @@ export const viewCenter = (view: ViewSize): Point => ({ x: view.width / 2, y: vi
 /** Whether two cameras draw the same picture (to skip a redraw). */
 export const sameCamera = (a: Camera, b: Camera): boolean => Math.abs(a.x - b.x) < 0.01 && Math.abs(a.y - b.y) < 0.01 && Math.abs(a.scale - b.scale) < 1e-6;
 
+/** How long the camera eases to where it was sent. */
+export const CAMERA_ANIMATION_MS = 180;
+
 /**
  * The camera part way from `from` to `to` at `t` (0..1), zooming in log space so the speed feels even, and keeping
  * the board point at the view's centre on the straight line between the two centres.

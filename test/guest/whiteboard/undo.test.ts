@@ -59,6 +59,28 @@ describe('the undo stack', () => {
     assert.equal(createUndoStack().prune(new Set(['item:st_1'])), false);
   });
 
+  test('every step has a number that only grows: a rename keeps it, more of a step and a redone step take a new one, a dropped one is never used again', () => {
+    const stack = createUndoStack();
+    assert.equal(stack.made(), 0);
+    stack.push(entry('a', 'st_1'));
+    stack.push(entry('b', 'st_2'));
+    assert.deepEqual([stack.peekUndo()?.order, stack.made()], [2, 2]);
+    // Mutation: number the entries again in `rewrite`: this is 4.
+    stack.rewrite((op) => op);
+    assert.deepEqual([stack.peekUndo()?.order, stack.made()], [2, 2]);
+    stack.join(entry('more of b', 'st_2'));
+    assert.equal(stack.peekUndo()?.order, 3);
+    stack.pushRedo(stack.takeUndo() as UndoEntry);
+    assert.deepEqual([stack.peekUndo()?.order, stack.made()], [1, 3]);
+    stack.pushUndone(stack.takeRedo() as UndoEntry);
+    // Mutation: put a redone step back under its old number: this is 3.
+    assert.equal(stack.peekUndo()?.order, 4);
+    stack.prune(new Set(['item:st_2']));
+    assert.deepEqual([stack.peekUndo()?.order, stack.made()], [1, 4]);
+    stack.push(entry('c', 'st_3'));
+    assert.equal(stack.peekUndo()?.order, 5);
+  });
+
   test('a writer id fits the pattern the service asks for and is new each time', () => {
     const ids = new Set(Array.from({ length: 50 }, () => newWriterId()));
     assert.equal(ids.size, 50);
@@ -127,6 +149,23 @@ describe('undo on an open board', () => {
     assert.equal(doc.undo(), true);
     assert.deepEqual([itemOf(doc.state().board, 'st_1')?.text, itemOf(doc.state().board, 'st_3')?.text], ['the agent rewrote it', 'Risks']);
     assert.equal(doc.undo(), false);
+    doc.dispose();
+  });
+
+  test('steps() counts every step made and says when someone else’s change took one, so the view can say why Undo stops', async () => {
+    const rig = createRig();
+    const doc = await rig.open();
+    assert.deepEqual(doc.steps(), { made: 0, lost: false });
+    doc.apply([setText('st_3', 'older, other item')], 'Edit text');
+    doc.apply([setText('st_1', 'mine')], 'Edit text');
+    await rig.drain(doc);
+    rig.agent([setText('st_2', 'nobody’s step')]);
+    await rig.deliver();
+    assert.deepEqual([doc.lastStep()?.order, doc.steps()], [2, { made: 2, lost: false }]);
+    rig.agent([setText('st_1', 'the agent rewrote it')]);
+    await rig.deliver();
+    // Mutation: count the steps that are left instead of the ones made: made is 1 and the older step looks new.
+    assert.deepEqual([doc.lastStep()?.order, doc.steps()], [1, { made: 2, lost: true }]);
     doc.dispose();
   });
 

@@ -20,6 +20,15 @@ export const run = async (h) => {
   const open = (width, height, surface, theme, label) => h.openPage({ width, height, surface, theme, label, query: `&live=1&session=${SESSION}` });
   const wants = (name) => !only || only.test(name);
   const listReady = (p) => p.waitFor('return doc.querySelectorAll(".dc-row[data-slug], .dc-card[data-slug]").length >= 3', 'the list');
+  // The first-run arrange hint sits over the wall until dismissed; the README pictures show the wall without it.
+  const dismissHint = async (p) => {
+    await p.waitFor('return !!doc.querySelector(".dc-arrange-hint[data-shown=true] [aria-label=\\"Dismiss this tip\\"]")', 'the arrange hint', 5000).catch(() => undefined);
+    if (await p.guest('return !!doc.querySelector(".dc-arrange-hint[data-shown=true] [aria-label=\\"Dismiss this tip\\"]")')) {
+      await p.click('.dc-arrange-hint [aria-label="Dismiss this tip"]');
+      await p.waitFor('return doc.querySelector(".dc-arrange-hint")?.dataset.shown === "false"', 'the arrange hint to close');
+      await p.settle(150);
+    }
+  };
 
   const openDesign = async (p, slug, boards) => {
     await listReady(p);
@@ -44,6 +53,7 @@ export const run = async (h) => {
     await p.wheel(plans.x + plans.w / 2, plans.y, 0, -110, { ctrl: true });
     await p.wheel(plans.x + plans.w / 2, plans.y, 0, -150);
     await p.settle(900);
+    await dismissHint(p);
     await p.shot('hero-wall-pins');
     await p.close();
   }
@@ -172,6 +182,7 @@ export const run = async (h) => {
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
     await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Tweaks' });
     await p.settle(900);
+    await dismissHint(p);
     await p.shot('tweaks');
     await p.close();
   }

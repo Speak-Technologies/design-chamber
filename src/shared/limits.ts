@@ -948,6 +948,8 @@ export const LOOK_RUNS_KEPT = 3;
 
 /** The board file inside a whiteboard folder, and the schema it declares (AD-4). */
 export const BOARD_FILE = 'board.json';
+/** What the user draws over a canvas's screens, in the board file's own format (src/shared/drawings.ts). */
+export const DRAWINGS_FILE = 'drawings.json';
 export const BOARD_SCHEMA = 'design-chamber/board@1';
 /** `board.json` on disk; a larger file is refused before it is parsed. */
 export const BOARD_FILE_BYTES_MAX = 5 * 1024 * 1024;

@@ -248,8 +248,9 @@ send the change event. The first save of a missing file only creates: if a file 
 
 ## Versions, Undo and live changes
 
-- **Versions.** The file is part of the design, so agent-turn and manual versions already hold it and Restore brings it back.
-  Showing an old version shows its drawings, read only.
+- **Versions.** The file is part of the design, so agent-turn and manual versions already hold it. Restore brings it back
+  only when the canvas has no drawings now or the file can't be read: it never deletes or replaces current drawings (owner, 22 December 2026).
+  Showing an old version shows its drawings, read only (`GET /designs/:slug/drawings?version=<vid>`).
 - **Undo.** The canvas has one undo slot today; drawings have a stack. `UndoSlot` gains `drew()` and Ctrl/Cmd+Z undoes whichever
   came last. A run of drawing steps undoes one by one. Once a board edit has been made after them, that is undone first,
   then the drawings again. Undo never touches another view's or the agent's change.
@@ -261,8 +262,9 @@ send the change event. The first save of a missing file only creates: if a file 
 
 ## Find and replace, export and the agent
 
-- **Find** covers text, shape labels and table cells on every wall, listed as "Drawing on <wall>". **Replace** changes them through the
-  patch route, as one Undo step beside the screens' own. If one of the two saves fails, the message says which part changed.
+- **Find** covers text, shape labels and table cells on every wall, listed as "Drawing on <wall>". **Replace** changes them in
+  the same edit as the screens (op `replace-text`, with `drawings`: the wall ids), so there is one version and one Undo and both are
+  saved or neither is. Only the found words' bytes change in `drawings.json`.
 - **Pictures.** The Whole wall export, the check's `wall.png`, `dc look` and the thumbnail draw the wall's drawings, using the
   whiteboard's SVG drawing code (`src/shared/board/scene/svg-backend.ts`). The wall's size grows to hold them (`wall-geometry.ts`). Per-screen
   exports, Present and hand off show no drawings, because a drawing isn't part of a screen. The ZIP holds the file.
@@ -374,3 +376,33 @@ T1 writes the user's files: strongest models for build and QA.
 # Open questions
 
 None that block a start.
+
+## Notes from T3 for T4
+
+T3 built the options and tried them on the real wall (`test/ui/board/layer-harness-entry.ts` is a working example of the wiring).
+
+**To decide**
+
+- **Ink on screens.** Default ink follows the app's theme, so in dark mode words and lines are white and vanish on a light screen.
+- **Pins.** Comment pins are inside the wall's world, so a layer after `.dc-wall-world` covers them. They need to be lifted above it.
+
+**Wiring**
+
+- Put the layer's host inside the wall, after `.dc-wall-world`. `createBoardView(host, { transparent: true, input: { target: wall.el, wants, moveCamera } })`.
+- `wants` is `view.catches(at, event)`, but false over pins, labels, notes, popovers and buttons, while Space or the wall's pan tool is on, and in Play.
+- Call `view.setCamera(camera, { now: true })` from the wall's camera `apply()`, so the layer draws in the same frame. The page switch never moves the camera.
+- `moveCamera` is asked when a new item or the text field should come into view. Without it nothing moves.
+
+**Presses and keys**
+
+- A press the layer takes is marked `defaultPrevented` before any wall listener runs. The wall's capture listeners still hear it (they count fingers); its other listeners do not. `arrange-controller.ts` skips a marked press. A new capture listener must too.
+- A press the layer does not take clears no drawing selection: do that from the wall's own press. Picking a drawing likewise leaves a picked screen picked.
+- Keys act on the layer once it has the focus, which the first taken press gives it. `arrange-controller.ts` listens for keys in the capture phase, so it sees the arrows and Delete first when a screen is picked too.
+- `allowed` stops tools from starting, but paste and drop are in `insert.ts`: ask `toolGate(allowed).item(type)` there.
+
+**The row**
+
+- `mountToolbar(..., set)`, `mountFormatRow(..., set)` and `toolKeys(set)` take one `ToolSet`. A letter that is not in the set, or whose tool is not in `allowed`, is left for the wall.
+- With an Insert of its own, the row folds in a rail: Insert's entries go under More tools below 440 px, and Ask is its icon below 360 px. Six tools with More fit at 320 px that way.
+- Each tool has one letter. F as a second letter for Section has to be added to the map.
+- The wall's hint, minimap and small Ask button sit where the row goes.

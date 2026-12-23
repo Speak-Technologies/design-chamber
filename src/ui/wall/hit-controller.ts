@@ -97,6 +97,8 @@ export const createHitController = (ctx: WallContext, deps: HitDeps): HitControl
     hoverTimer = requestAnimationFrame(() => {
       hoverTimer = 0;
       if (!pointer || held || ctx.mode !== 'edit' || ctx.readOnly() || ctx.editing || popovers.current() || deps.isPanning()) return;
+      // A drawing tool is on (drawing-layer.ts): a press here draws, so nothing under the mouse is offered for a comment.
+      if (ctx.surface.hasAttribute('data-drawing')) return clearHover();
       const now = performance.now();
       if (now - lastHitAt < HOVER_MIN_INTERVAL) return scheduleHover();
       lastHitAt = now;

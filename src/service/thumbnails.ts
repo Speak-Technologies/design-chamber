@@ -41,6 +41,10 @@ import { chamberFolderOf, ensureChamberFolder, foldsCase } from './paths.ts';
 import { ensureRenderService } from './render-cache.ts';
 import { ensureArtifactStore } from './artifacts/store.ts';
 import { readLayoutFile } from './layout-file.ts';
+import { overlayPng } from './check/png-stitch.ts';
+import { drawingsSvg } from './drawings/picture.ts';
+import { drawingFonts, drawingsDocument } from './drawings/raster.ts';
+import { thumbDrawingsOf, type ThumbDrawings } from './drawings/thumbnail.ts';
 
 export const THUMB_FILE = '.thumb.png';
 const THUMB_META_FILE = path.join('.chamber', 'thumb.json');
@@ -330,6 +334,37 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
     }
   };
 
+  /** A design's thumbnail choice, key and what the user drew over it; the key changes when the drawings there do. */
+  const designKeyOf = async (slug: string, record: DesignRecord): Promise<{ choice: ThumbChoice | null; drawn: ThumbDrawings | null; key: string | null }> => {
+    const choice = await readThumbChoice(record);
+    const rendered = await renderKeyOf(slug, choice);
+    if (rendered === null) return { choice, drawn: null, key: null };
+    const screen = choice?.screen ?? record.design.screens.find((one) => record.files.screens[one.id]?.exists)?.id;
+    const drawn = screen === undefined ? null : await thumbDrawingsOf(record.path, record.design, screen, viewportOf(record, choice));
+    return { choice, drawn, key: drawn === null ? rendered : createHash('sha256').update(`${rendered}\n${drawn.key}`).digest('hex') };
+  };
+
+  /**
+   * The screen's picture with the drawings over it: a second, see-through shot of them at the same size, laid on top.
+   * When it can't be made the screen alone is kept, and the log says so.
+   */
+  const withDrawings = async (slug: string, png: Buffer, drawn: ThumbDrawings, work: string, browserPath: string, shot: Omit<CaptureArgsInput, 'out' | 'url'>): Promise<Buffer> => {
+    try {
+      const page = path.join(work, 'drawings.html');
+      const out = path.join(work, 'drawings.png');
+      // Their words are the file's own: the page gets the CSP every thumbnail document does.
+      const html = withThumbCsp(drawingsDocument(drawingsSvg(drawn.drawings, await drawingFonts(), { scale: 1, region: drawn.region })));
+      if (html === null) throw new Error('The drawings page has no head.');
+      await (deps.writeFile ?? writeFile)(page, html);
+      const args = captureArgs({ ...shot, out, url: pathToFileURL(page).href });
+      await runBrowser(slug, browserPath, ['--default-background-color=00000000', ...args]);
+      return overlayPng(png, await readFile(out));
+    } catch (error) {
+      log.warn('thumbnail.drawings-failed', { slug, error: error instanceof Error ? error.message : String(error) });
+      return png;
+    }
+  };
+
   /**
    * A new-type item's `.chamber/`, as the service may use it: 'folder', 'absent', or 'refused' when it is a link or not
    * a folder. The agent can put a link there, to a folder outside the designs root or to another item, and nothing is
@@ -426,7 +461,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       });
     });
 
-  const capture = async (slug: string, record: DesignRecord, key: string, choice: ThumbChoice | null): Promise<void> => {
+  const capture = async (slug: string, record: DesignRecord, key: string, choice: ThumbChoice | null, drawn: ThumbDrawings | null): Promise<void> => {
     const browserPath = browser().path;
     if (browserPath === null) {
       memory.set(slug, { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE });
@@ -484,7 +519,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       try {
         // Checked again after the browser ran: the folder may have been swapped for a link meanwhile.
         if ((await itemChamber(dir)) !== 'folder') throw new Error('.chamber is a link or not a folder');
-        await publish(path.join(dir, THUMB_FILE), png);
+        await publish(path.join(dir, THUMB_FILE), drawn === null ? png : await withDrawings(slug, png, drawn, work, browserPath, { workDir: work, viewport, scale, platform, isRoot: isRoot() }));
         const meta: ThumbMeta = { key, createdAt: new Date().toISOString(), viewport: viewport.id, scheme: THUMB_SCHEME };
         await publish(path.join(dir, THUMB_META_FILE), `${JSON.stringify(meta, null, 2)}\n`);
       } catch (error) {
@@ -690,8 +725,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       memory.set(slug, { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE });
       return;
     }
-    const choice = await readThumbChoice(record);
-    const key = await renderKeyOf(slug, choice);
+    const { choice, drawn, key } = await designKeyOf(slug, record);
     if (key === null) {
       hub.emit({ slug, kind: 'thumb' });
       return;
@@ -701,7 +735,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       hub.emit({ slug, kind: 'thumb' });
       return;
     }
-    await capture(slug, record, key, choice);
+    await capture(slug, record, key, choice, drawn);
   };
 
   // Content events re-run the capture, debounced (§9.5).
@@ -806,7 +840,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       if (!browser().path) {
         return { state: 'unavailable', key: null, message: NO_BROWSER_MESSAGE };
       }
-      const key = await renderKeyOf(slug, await readThumbChoice(record));
+      const { key } = await designKeyOf(slug, record);
       if (key === null) {
         const known = memory.get(slug);
         return { state: known?.state ?? 'unavailable', key: null, message: known?.message };
@@ -836,7 +870,7 @@ export const createThumbnailService = (deps: ThumbnailDeps): ThumbnailServiceFul
       if (!browser().path) {
         return { state: 'unavailable' };
       }
-      const key = await renderKeyOf(slug, await readThumbChoice(record));
+      const { key } = await designKeyOf(slug, record);
       if (key === null) return { state: memory.get(slug)?.state ?? 'unavailable' };
       schedule(slug);
       return { state: 'pending' };

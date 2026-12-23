@@ -37,7 +37,8 @@ import { viewingBanner } from '../model/versions-model.ts';
 import { pageViewOptions, remoteBannerHidden, remoteNotice, resolvePageView, shortUrl } from '../model/wall-model.ts';
 import * as arrangeFeature from './feature-arrange.ts';
 import * as askBar from './feature-ask-bar.ts';
-import * as notesFeature from './feature-notes.ts';
+import * as drawFeature from './feature-draw.ts';
+import { drawingSeamFor } from './drawing-seam.ts';
 import * as linkCardsFeature from './feature-link-cards.ts';
 import * as sizesFeature from './feature-sizes.ts';
 import * as wallsFeature from './feature-walls.ts';
@@ -254,6 +255,8 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         );
       },
     };
+    /** Px the canvas's bottom row covers. The wall asks while it is being made, before there is a row. */
+    let rowHeight = (): number => 0;
     const wall: WallHandle = createWall(
       {
         slug,
@@ -263,9 +266,10 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
         coveredRight: () => (!fullRail && dockEl && !dockEl.hidden && getComputedStyle(dockEl).position === 'absolute' ? dockEl.offsetWidth : 0),
         // The rail's Tweaks sheet sits over the bottom of the view; what it covers of the wall is where the sheet's top meets the stage.
         coveredBottom: () => {
-          if (drawer?.sheet.el.dataset.variant !== 'bottom') return 0;
+          const row = rowHeight();
+          if (drawer?.sheet.el.dataset.variant !== 'bottom') return row;
           const panel = drawer.sheet.el.querySelector('.dc-sheet-panel');
-          return panel ? Math.max(0, stage.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) : 0;
+          return panel ? Math.max(row, stage.getBoundingClientRect().bottom - panel.getBoundingClientRect().top) : row;
         },
         initialCamera: isPage ? null : walls.initialCamera(prefs.camera),
         openWall: () => walls.open(),
@@ -308,6 +312,7 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       walls.scoped(first),
     );
     walls.bind(wall, () => data);
+    rowHeight = () => drawingSeamFor(wall)?.rowHeight() ?? 0;
     stage.append(wall.el, slots.overlay);
     wall.setMode(mode);
     wall.setShowPins(showPins);
@@ -1222,10 +1227,10 @@ export const mountDesignView = (options: DesignViewOptions): DesignViewHandle =>
       mountFeature('free canvas', arrangeFeature.mount),
       // After Edit text (it reads the picked part) and the free canvas (its board gaps show when no part is picked).
       mountFeature('measure', measure.mount),
-      // After the free canvas: the notes' changes leave through its one pipeline, and its Add button sits next to Tidy up.
-      mountFeature('notes', notesFeature.mount),
-      // After the notes: link cards are notes, and their entry joins the Add menu.
+      // Link cards are notes, and their entry is in the row's + menu.
       mountFeature('link cards', linkCardsFeature.mount),
+      // After the free canvas (the notes the row adds leave through its one pipeline), the ask bar (the row has its button) and Edit text (one undo slot).
+      mountFeature('drawing', drawFeature.mount),
       // After the free canvas: its Move to wall button joins the arrange bar, and the edit notices share the one undo slot.
       mountFeature('walls', wallsFeature.mount),
       // After the free canvas (its width and height edits leave through the one pipeline) and the screens feature (its ⋯ menu opens ours).

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { BoardItem } from '../../../src/shared/board/schema.ts';
 import { itemLabel, labelContext, mirrorIds, readingOrder, stepOrder, A11Y_NODES_MAX, textOf } from '../../../src/ui/whiteboard/a11y-model.ts';
 import { formatControls, formatOps, formatValues, hasFormatControls, selectionActions, selectionLabel } from '../../../src/ui/whiteboard/chrome/format-model.ts';
-import { agentClashSentence, clashWhat, noticeView, noticesMax, otherViewSentence, runNoticeAction, saveText, shortText, visibleNotices, NOTICES_VISIBLE_MAX, PRUNED_SENTENCE, REMOVED_GROUP_ID, type BandNotice } from '../../../src/ui/whiteboard/chrome/notice-model.ts';
+import { agentClashSentence, clashWhat, DRAWINGS_WORDS, noticeView, noticesMax, otherViewSentence, runNoticeAction, saveText, shortText, visibleNotices, NOTICES_VISIBLE_MAX, PRUNED_SENTENCE, REMOVED_GROUP_ID, type BandNotice } from '../../../src/ui/whiteboard/chrome/notice-model.ts';
 import { LAST_PAGE_SENTENCE, checkPageName, pageMenuState, tabLabel } from '../../../src/ui/whiteboard/chrome/page-model.ts';
 import type { ChromeActions, ChromeNotice, PageEntry, PinHost } from '../../../src/ui/whiteboard/chrome/port.ts';
 import { boardAnchorOf, boardPinGlyph, boardPinNumbers, foldPins, planPins } from '../../../src/ui/whiteboard/chrome/pins-model.ts';
@@ -568,4 +568,18 @@ test('every notice button does what its label says: no Redo, Undo, Show or Disca
     }
   }
   assert.ok(seen >= 15, `every kind of button was pressed (${seen})`);
+});
+
+test('on a design canvas the notices say drawings and wall, never board', () => {
+  const broken = { kind: 'broken-file', id: 'b', reason: 'two items share an id', line: 4, canRestore: false } as const;
+  const said = [
+    noticeView({ kind: 'agent-change', id: 'n', count: 2, pageId: 'main', pageTitle: '', clashes: [], undoable: true, prunedUndo: false }, undefined, DRAWINGS_WORDS),
+    noticeView({ kind: 'save-failed', id: 's', reason: '' }, undefined, DRAWINGS_WORDS),
+    noticeView({ ...broken, hasLastGood: true }, undefined, DRAWINGS_WORDS),
+    noticeView({ ...broken, hasLastGood: false }, undefined, DRAWINGS_WORDS),
+    noticeView({ ...broken, reason: "board.json isn't valid JSON (line 2).", hasLastGood: true }, undefined, DRAWINGS_WORDS),
+    noticeView({ ...broken, reason: "board.json isn't valid JSON (line 2).", hasLastGood: false }, undefined, DRAWINGS_WORDS),
+    noticeView({ kind: 'newer-schema', id: 'z' }, undefined, DRAWINGS_WORDS),
+  ];
+  for (const view of said) assert.doesNotMatch(`${view.text} ${view.detail ?? ''}`, /board/i);
 });

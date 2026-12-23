@@ -16,6 +16,9 @@
 //
 // Unknown keys and unknown item types travel through `parseBoard`, `applyOps` and `serializeBoard` unchanged.
 // Nothing here logs board content: log lines carry the slug, counts and codes only.
+//
+// The same store keeps a canvas's `drawings.json` (src/service/drawings/store.ts): `BoardFileRules` says which file,
+// what a missing one means, which changes a save may make and the sentences. Without it everything is a whiteboard's.
 
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, lstat, mkdir, open, readdir } from 'node:fs/promises';
@@ -65,6 +68,47 @@ export const BOARD_NOT_WRITABLE_MESSAGE = "Design Chamber can't write to this fo
 export const BOARD_SEQ_REUSED_MESSAGE = 'That save was already made with other changes. Reload the board and try again.';
 export const BOARD_CHUNK_STALE_MESSAGE = 'The board changed while it was being read. Read it again.';
 
+/** What differs between the files this store can keep: a whiteboard's board.json, or a canvas's drawings.json. */
+export type BoardFileRules = {
+  /** The file, directly inside the item's folder. */
+  file: string;
+  /** `null`: a missing file is the `missing` state and is never made. Else the text a missing one reads as; the first save makes the file. */
+  empty: string | null;
+  /** Whether the folder's `assets/` and `.chamber/board-facts.json` belong to this file. */
+  ownsFolder: boolean;
+  /**
+   * The changes a save may make, asked after the file was found to be the one they were made on and before they are
+   * applied; `now` is that file. Throws the refusal. Absent: any change `parseOps` takes.
+   */
+  check?: (board: BoardTarget, ops: readonly BoardOp[], now: BoardFile) => Promise<void>;
+  /** Told of every good file that is read for a view, so `check` can know what the file held. */
+  seen?: (board: BoardTarget, now: BoardFile) => void;
+  /** The refusal of a save the caps cut short. `null`: what fits is saved, as a whiteboard does. */
+  fullMessage: string | null;
+  /** The refusal of a save that would leave the item too large to keep a version. Absent: not asked. */
+  pastVersions?: (over: 'bytes' | 'files') => string;
+  words: { missing: string; link: string; tooLarge: string; unreadable: string; newer: string; stale: string; saveRefused: string; saveTooLarge: string; seqReused: string; chunkStale: string };
+};
+
+export const WHITEBOARD_FILE_RULES: BoardFileRules = {
+  file: BOARD_FILE,
+  empty: null,
+  ownsFolder: true,
+  fullMessage: null,
+  words: {
+    missing: BOARD_MISSING_MESSAGE,
+    link: BOARD_LINK_MESSAGE,
+    tooLarge: BOARD_TOO_LARGE_MESSAGE,
+    unreadable: BOARD_UNREADABLE_MESSAGE,
+    newer: BOARD_NEWER_MESSAGE,
+    stale: BOARD_STALE_MESSAGE,
+    saveRefused: BOARD_SAVE_REFUSED_MESSAGE,
+    saveTooLarge: BOARD_SAVE_TOO_LARGE_MESSAGE,
+    seqReused: BOARD_SEQ_REUSED_MESSAGE,
+    chunkStale: BOARD_CHUNK_STALE_MESSAGE,
+  },
+};
+
 /** `<board>/.chamber/board-facts.json` (AD-3, AD-21): counts of a board too large for a summary read. */
 export const BOARD_FACTS_SEGMENTS: readonly string[] = ['.chamber', 'board-facts.json'];
 const BOARD_FACTS_MAX_BYTES = 4096;
@@ -81,7 +125,7 @@ const MEDIA_SCAN_ENTRIES_MAX = BOARD_MEDIA_FILES_MAX * 3;
 const MEDIA_SCAN_DEPTH_MAX = 4;
 const PROBLEMS_MAX = 50;
 
-const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+export const sha256Of = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException | null)?.code;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -99,10 +143,10 @@ export type BoardFileRead =
  * board.json's bytes, at most `maxBytes`, with their sha256. The size is checked on the open handle before a byte is
  * read and the read itself stops one byte past the cap. No link is followed and nothing here throws for a bad file.
  */
-export const readBoardFile = async (dir: string, maxBytes: number = BOARD_FILE_BYTES_MAX): Promise<BoardFileRead> => {
+export const readBoardFile = async (dir: string, maxBytes: number = BOARD_FILE_BYTES_MAX, name: string = BOARD_FILE): Promise<BoardFileRead> => {
   let file: string;
   try {
-    file = await resolvePlainTarget(dir, [BOARD_FILE]);
+    file = await resolvePlainTarget(dir, [name]);
   } catch (error) {
     const code = codeOf(error);
     if (code === 'ENOENT' || code === 'ENOTDIR') return { kind: 'missing' };
@@ -292,9 +336,12 @@ export type BoardStoreDeps = {
   now?: () => number;
   memoMs?: number;
   replaceFile?: typeof replaceFileIfHashUnchanged;
+  /** Which file this store keeps and how; a whiteboard's by default. */
+  rules?: BoardFileRules;
 };
 
-type PatchPlan = { file: string; bytes: Buffer; sha: string; before: BoardFile; after: BoardFile; unchanged: boolean };
+/** `was`: the sha256 the file must still have when it is replaced; null when it must still be missing. */
+type PatchPlan = { file: string; was: string | null; bytes: Buffer; sha: string; before: BoardFile; after: BoardFile; unchanged: boolean };
 type Memo = { at: number; digest: string; answer: Promise<BoardPatchResponse> };
 
 /** A write failure as the sentence the editor shows (§11); anything else is rethrown as it is. */
@@ -310,6 +357,8 @@ const stateOf = (read: Exclude<BoardFileRead, { kind: 'ok' }>): Exclude<BoardRea
 
 export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
   const { versions, selfWrites, hub, uploads, log } = deps;
+  const rules = deps.rules ?? WHITEBOARD_FILE_RULES;
+  const { words, pastVersions } = rules;
   const ledger = deps.ledger ?? createBoardLedger({ log });
   const now = deps.now ?? Date.now;
   const memoMs = deps.memoMs ?? BOARD_PATCH_MEMO_MS;
@@ -326,7 +375,22 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
     }
   };
 
+  /** The file as it is, or the empty one it stands for when it may be missing (`fresh`). */
+  const readFileNow = async (dir: string): Promise<BoardFileRead & { fresh?: true }> => {
+    const found = await readBoardFile(dir, BOARD_FILE_BYTES_MAX, rules.file);
+    if (found.kind !== 'missing' || rules.empty === null) return found;
+    const bytes = Buffer.from(rules.empty, 'utf8');
+    return { kind: 'ok', bytes, sha: sha256Of(bytes), mtimeMs: 0, fresh: true };
+  };
+
+  /** The parser names the file it was written for; a problem of another file names that one. */
+  const problemsHere = (parsed: ParseBoardResult): ApiBoardProblem[] => {
+    const problems = problemsOf(parsed);
+    return rules.file === BOARD_FILE ? problems : problems.map((problem) => ({ ...problem, message: problem.message.replaceAll(BOARD_FILE, rules.file) }));
+  };
+
   const keepFacts = async (board: BoardTarget, facts: Omit<BoardFacts, 'media'>): Promise<void> => {
+    if (!rules.ownsFolder) return;
     if (facts.size <= ARTIFACT_SUMMARY_READ_BYTES) return; // a summary reads such a board itself
     try {
       const known = await readBoardFacts(board.dir);
@@ -337,14 +401,14 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
     }
   };
 
-  /** The newest version whose board.json parses, at most `LAST_GOOD_VERSIONS_MAX` read. */
+  /** The newest version whose file parses, at most `LAST_GOOD_VERSIONS_MAX` read. */
   const lastGoodOf = async (board: BoardTarget): Promise<BoardReadResponse['lastGood']> => {
     try {
       const list = await versions.list(board.slug);
       const newestFirst = [...list.versions].sort((a, b) => b.n - a.n).slice(0, LAST_GOOD_VERSIONS_MAX);
       for (const version of newestFirst) {
         const { source } = await versions.readTree(board.slug, version.id);
-        const file = await source.read(BOARD_FILE);
+        const file = await source.read(rules.file);
         if (file === null || file.bytes.byteLength > BOARD_FILE_BYTES_MAX) continue;
         const text = boardTextOf(Buffer.from(file.bytes));
         if (text !== null && parseBoard(text).ok) return { versionId: version.id, n: version.n, created: version.created };
@@ -356,7 +420,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
   };
 
   const load: BoardStore['load'] = async (board) => {
-    const read = await readBoardFile(board.dir);
+    const read = await readFileNow(board.dir);
     if (read.kind !== 'ok') return { ok: false, state: stateOf(read) };
     const text = boardTextOf(read.bytes);
     const parsed = text === null ? null : parseBoard(text);
@@ -365,11 +429,11 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
   };
 
   const read: BoardStore['read'] = async (board, options = {}) => {
-    const media = await mediaTotals(board.dir);
-    const file = await readBoardFile(board.dir);
+    const media = rules.ownsFolder ? await mediaTotals(board.dir) : { bytes: 0, files: 0 };
+    const file = await readFileNow(board.dir);
     const lastGood = async (): Promise<BoardReadResponse['lastGood']> => (options.lastGood === true ? lastGoodOf(board) : null);
     if (file.kind !== 'ok') {
-      const message = file.kind === 'missing' ? BOARD_MISSING_MESSAGE : file.kind === 'link' ? BOARD_LINK_MESSAGE : file.kind === 'too-large' ? BOARD_TOO_LARGE_MESSAGE : BOARD_UNREADABLE_MESSAGE;
+      const message = file.kind === 'missing' ? words.missing : file.kind === 'link' ? words.link : file.kind === 'too-large' ? words.tooLarge : words.unreadable;
       const code = file.kind === 'too-large' ? 'board-too-big' : file.kind === 'link' ? 'board-link-file' : file.kind === 'missing' ? 'board-missing' : 'board-unreadable';
       return {
         state: stateOf(file),
@@ -385,11 +449,12 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
     const bytes = file.bytes.byteLength;
     const text = boardTextOf(file.bytes);
     if (text === null) {
-      const problem: ApiBoardProblem = { level: 'error', code: 'board-not-json', message: 'board.json is not UTF-8 text.', id: null, line: null };
+      const problem: ApiBoardProblem = { level: 'error', code: 'board-not-json', message: `${rules.file} is not UTF-8 text.`, id: null, line: null };
       return { state: 'invalid', sha: file.sha, bytes, text: null, chunk: null, problems: [problem], lastGood: await lastGood(), media };
     }
     const parsed = parseBoard(text);
-    if (!parsed.ok) return { state: 'invalid', sha: file.sha, bytes, text: null, chunk: null, problems: problemsOf(parsed), lastGood: await lastGood(), media };
+    if (!parsed.ok) return { state: 'invalid', sha: file.sha, bytes, text: null, chunk: null, problems: problemsHere(parsed), lastGood: await lastGood(), media };
+    rules.seen?.(board, parsed.board);
     void keepFacts(board, { sha: file.sha, size: bytes, mtimeMs: file.mtimeMs, pages: parsed.counts.pages, items: parsed.counts.items + parsed.counts.topics });
     let chunk: BoardReadResponse['chunk'] = null;
     if (bytes > BOARD_READ_INLINE_BYTES_MAX) {
@@ -409,7 +474,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
       bytes,
       text: chunk === null ? text : null,
       chunk,
-      problems: problemsOf(parsed),
+      problems: problemsHere(parsed),
       // A newer board shows read only as it is: there is nothing to fall back to.
       lastGood: null,
       media,
@@ -419,7 +484,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
   const chunk: BoardStore['chunk'] = (board, key, n) => {
     const held = chunks.get(board.slug);
     const part = held !== undefined && held.key === key ? held.parts[n] : undefined;
-    if (part === undefined) throw new ApiError('stale', BOARD_CHUNK_STALE_MESSAGE);
+    if (part === undefined) throw new ApiError('stale', words.chunkStale);
     return part;
   };
 
@@ -428,60 +493,63 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
     // A link, a folder or a step out is refused here with its sentence, before anything is read.
     let file: string;
     try {
-      file = await resolvePlainTarget(board.dir, [BOARD_FILE]);
+      file = await resolvePlainTarget(board.dir, [rules.file], { allowAbsent: rules.empty !== null });
     } catch (error) {
-      if (error instanceof ApiError) throw new ApiError('invalid', BOARD_LINK_MESSAGE);
-      if (codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR') throw new ApiError('stale', BOARD_STALE_MESSAGE);
+      if (error instanceof ApiError) throw new ApiError('invalid', words.link);
+      if (codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR') throw new ApiError('stale', words.stale);
       throw error;
     }
-    const current = await readBoardFile(board.dir);
-    if (current.kind === 'link') throw new ApiError('invalid', BOARD_LINK_MESSAGE);
-    if (current.kind === 'too-large') throw new ApiError('invalid', BOARD_TOO_LARGE_MESSAGE);
+    const current = await readFileNow(board.dir);
+    if (current.kind === 'link') throw new ApiError('invalid', words.link);
+    if (current.kind === 'too-large') throw new ApiError('invalid', words.tooLarge);
     // Missing, unreadable, or not the bytes the change was made on: the editor must fetch what is there.
-    if (current.kind !== 'ok' || current.sha !== base) throw new ApiError('stale', BOARD_STALE_MESSAGE);
+    if (current.kind !== 'ok' || current.sha !== base) throw new ApiError('stale', words.stale);
     const text = boardTextOf(current.bytes);
     const parsed = text === null ? null : parseBoard(text);
     // A file that breaks the rules (an agent mid-write) is never written over: the editor shows its broken state.
-    if (parsed === null || !parsed.ok) throw new ApiError('stale', BOARD_STALE_MESSAGE);
-    if (parsed.readOnly) throw new ApiError('conflict', BOARD_NEWER_MESSAGE);
-    const after = applyOps(parsed.board, ops).board;
+    if (parsed === null || !parsed.ok) throw new ApiError('stale', words.stale);
+    if (parsed.readOnly) throw new ApiError('conflict', words.newer);
+    await rules.check?.(board, ops, parsed.board);
+    const { board: after, skipped } = applyOps(parsed.board, ops);
+    if (rules.fullMessage !== null && skipped.some((entry) => entry.reason === 'cap')) throw new ApiError('invalid', rules.fullMessage);
     const nextText = serializeBoard(after);
     const bytes = Buffer.from(nextText, 'utf8');
-    if (bytes.byteLength > BOARD_FILE_BYTES_MAX) throw new ApiError('invalid', BOARD_SAVE_TOO_LARGE_MESSAGE);
+    if (bytes.byteLength > BOARD_FILE_BYTES_MAX) throw new ApiError('invalid', words.saveTooLarge);
     // The result is read back by the same rules as any board file: a fatal problem and nothing is saved.
     const check = parseBoard(nextText);
     if (!check.ok) {
       log.warn('board.patch-result-invalid', { slug: board.slug, code: check.fatal.code, ops: ops.length });
-      throw new ApiError('invalid', BOARD_SAVE_REFUSED_MESSAGE);
+      throw new ApiError('invalid', words.saveRefused);
     }
-    return { file, bytes, sha: sha256Of(bytes), before: parsed.board, after: check.board, unchanged: bytes.equals(current.bytes) };
+    return { file, was: current.fresh === true ? null : current.sha, bytes, sha: sha256Of(bytes), before: parsed.board, after: check.board, unchanged: bytes.equals(current.bytes) };
   };
 
   const runPatch = async (board: BoardTarget, input: { base: string; writer: string }, ops: readonly BoardOp[]): Promise<BoardPatchResponse> => {
     const result = await versions.userEdit<PatchPlan, { plan: PatchPlan }>(board.slug, 'user-edit', {
-      staleMessage: BOARD_STALE_MESSAGE,
+      staleMessage: words.stale,
       precheck: () => precheck(board, input.base, ops),
+      ...(pastVersions === undefined ? {} : { grows: (plan: PatchPlan) => ({ files: plan.unchanged ? [] : [[rules.file, plan.bytes] as const], refusal: pastVersions }) }),
       // Runs after the version is taken, so the file as it was is already kept.
       apply: async (plan) => {
         if (plan.unchanged) return { response: { plan }, written: [] };
         // Recorded BEFORE the write: the watcher may see the new bytes the moment the rename lands, and must find
         // them already known as the service's own (no "the agent changed" event for the user's own save).
-        recordOwnWrite(selfWrites, board.slug, BOARD_FILE, plan.bytes);
+        recordOwnWrite(selfWrites, board.slug, rules.file, plan.bytes);
         try {
           for (let attempt = 0; ; attempt += 1) {
-            const outcome = await replaceFile(plan.file, input.base, plan.bytes);
+            const outcome = await replaceFile(plan.file, plan.was, plan.bytes);
             if (outcome === 'replaced') break;
-            if (outcome === 'changed') throw new ApiError('stale', BOARD_STALE_MESSAGE);
+            if (outcome === 'changed') throw new ApiError('stale', words.stale);
             const pause = BUSY_RETRY_MS[attempt];
             if (pause === undefined) throw new ApiError('conflict', BOARD_BUSY_MESSAGE);
             await sleep(pause);
           }
         } catch (error) {
           // Nothing of ours is at that path: whatever is there now is someone else's and must raise its event.
-          selfWrites.forget(board.slug, BOARD_FILE);
+          selfWrites.forget(board.slug, rules.file);
           throw writeFailure(error);
         }
-        return { response: { plan }, written: [[BOARD_FILE, plan.bytes]] };
+        return { response: { plan }, written: [[rules.file, plan.bytes]] };
       },
     }).catch((error: unknown) => {
       // The "Before your edits" version is a write too: a full disk or a folder that can't be written says so in
@@ -505,7 +573,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
       const info = await lstat(plan.file).catch(() => null);
       if (info !== null) await keepFacts(board, { sha: plan.sha, size: plan.bytes.byteLength, mtimeMs: info.mtimeMs, pages: counts.counts.pages, items: counts.counts.items + counts.counts.topics });
     }
-    hub.emit({ slug: board.slug, kind: 'files', files: [BOARD_FILE], origin: 'user', writer: input.writer, sha: plan.sha });
+    hub.emit({ slug: board.slug, kind: 'files', files: [rules.file], origin: 'user', writer: input.writer, sha: plan.sha });
     return { sha: plan.sha, version: version === null ? null : toSummary(version) };
   };
 
@@ -517,7 +585,7 @@ export const createBoardStore = (deps: BoardStoreDeps): BoardStore => {
     const known = memo.get(key);
     if (known !== undefined) {
       // A retry of the same save answers what the first answered; the same number with other changes is a bug upstream.
-      if (known.digest !== digest) throw new ApiError('bad-request', BOARD_SEQ_REUSED_MESSAGE);
+      if (known.digest !== digest) throw new ApiError('bad-request', words.seqReused);
       return known.answer;
     }
     let raw: unknown = input.ops;

@@ -57,6 +57,8 @@ import { clampRect, sanitizeExportProbe } from './probe-sanitize.ts';
 import { buildPptxEntries, slideSize, type PptxDeck, type PptxSlide } from './pptx-writer.ts';
 import { composeWallHtml, planWallExport, wallPictureSrc, wallScaleNote } from './wall-compose.ts';
 import { arrangedWallOf, placeWall, readLayoutFrom } from '../wall-geometry.ts';
+import { drawingFonts } from '../drawings/raster.ts';
+import { readDrawingsFrom } from '../drawings/read.ts';
 import { resolveWalls, type WallsResolution } from '../../shared/walls.ts';
 
 const WORK_PREFIX = 'dc-export-';
@@ -810,7 +812,10 @@ const runPdf = async (deps: PictureKindsDeps, prep: PicturePrep, job: JobRun): P
 
 // ---- Whole wall ----
 
-type WallPrep = { src: DesignSource; response: ExportPlanResponse; wall: ReturnType<typeof planWallExport> };
+type WallPrep = { src: DesignSource; response: ExportPlanResponse; wall: ReturnType<typeof planWallExport>; drawingsUnread: boolean };
+
+/** The export's note when the drawings file is damaged: the picture is made, without them. */
+export const WALL_DRAWINGS_UNREAD_SENTENCE = "The drawings file can't be read, so this picture has no drawings.";
 
 /**
  * The user's Show at choices (the route checked their shape) as the row planner asks for them. An id
@@ -833,7 +838,10 @@ const prepareWall = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody,
   const choices = viewChoicesOf(body.showAt);
   const rows = wallRowPlans(src.design.screens, planWall(src.design.screens, src.design.viewports, choices));
   // Phase 4 AD-C2: a wall the user arranged (or with notes) is pictured as placed, from the same version's layout.json.
-  const arranged = src.design.kind === 'canvas' ? arrangedWallOf(placeWall(src.design, await readLayoutFrom(src.source), null, choices), src.design.viewports) : undefined;
+  const drawings = src.design.kind === 'canvas' ? await readDrawingsFrom(src.source) : { state: 'none' as const };
+  const arranged = src.design.kind === 'canvas'
+    ? arrangedWallOf(placeWall(src.design, await readLayoutFrom(src.source), null, choices, drawings.state === 'ok' ? drawings.file : null), src.design.viewports)
+    : undefined;
   const wall = planWallExport({ title: src.design.title, rows, viewports: src.design.viewports, ...(arranged === undefined ? {} : { arranged }) });
   const boards = 'error' in wall ? 0 : wall.boards.filter((board) => src.exists(screenFileOf(board.screen))).length;
   const refusal: ExportPlanResponse['refusal'] =
@@ -858,7 +866,7 @@ const prepareWall = async (deps: PictureKindsDeps, body: Extract<ExportPlanBody,
     skipped: { unwritten, missingSize: [] },
     ...('error' in wall ? {} : { wallScale: wall.scale }),
   };
-  return { src, response, wall };
+  return { src, response, wall, drawingsUnread: drawings.state === 'unreadable' };
 };
 
 /** A thumbnail is `THUMB_WIDTH` wide: anything far past that is not one, and is never handed to the browser. */
@@ -930,11 +938,13 @@ const runWall = async (deps: PictureKindsDeps, prep: WallPrep, job: JobRun): Pro
     // The cards' pictures are numbered after the boards', so neither takes the other's address.
     const cards = await linkFills(deps, wall.input.arranged?.links ?? [], wall.boards.length, resources);
     const composed: Viewport = { id: 'wall', label: 'Wall', width: wall.width, height: wall.height };
+    const fonts = wall.input.arranged?.drawings === undefined ? new Map<string, string>() : await drawingFonts();
     items.push({
       art: { file: '.dc/wall.html', screen: null, viewport: composed, scale: 1 },
       trusted: true,
       html: () =>
         composeWallHtml(wall, {
+          fonts,
           link: (target) => cards.get(target) ?? { title: target },
           fill: (board, index) => {
             const item = boardItem.get(index);
@@ -977,6 +987,7 @@ const runWall = async (deps: PictureKindsDeps, prep: WallPrep, job: JobRun): Pro
     const notes: string[] = [];
     const scaleNote = wallScaleNote(wall.scale);
     if (scaleNote !== null) notes.push(scaleNote);
+    if (prep.drawingsUnread) notes.push(WALL_DRAWINGS_UNREAD_SENTENCE);
     notes.push(...commonNotes(run, delivery, failed.length, 'screens'));
     const bytes = (await stat(picture.staged)).size;
     const target = await delivery.place(picture.staged, exportFileName('wall', { slug: src.record.slug, version: src.versionNumber }));

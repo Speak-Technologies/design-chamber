@@ -449,13 +449,8 @@
   outline: none;
 }
 
-.dc-notes-add {
-  flex: none;
-}
-
 /* Fingers get 44 px targets. */
-[data-dc-pointer='coarse'] .dc-notes-bar .oc-sdk-btn,
-[data-dc-pointer='coarse'] .dc-notes-add {
+[data-dc-pointer='coarse'] .dc-notes-bar .oc-sdk-btn {
   min-height: var(--dc-touch);
   min-width: var(--dc-touch);
 }

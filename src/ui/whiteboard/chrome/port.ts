@@ -20,8 +20,8 @@ export type BoardLayout = 'page' | 'rail' | 'phone';
 /** `edit`: everything. `view`: the type registry's view mode, no control that changes the board. */
 export type ChromeMode = 'edit' | 'view';
 
-/** The tools the toolbar can pick. */
-export type ToolId = 'select' | 'hand' | 'text' | 'sticky' | 'section' | 'shape' | 'connector' | 'mindmap' | 'table' | 'comment' | 'draw' | 'eraser' | 'stickers';
+/** The tools the toolbar can pick. `note` is the design canvas's (its row, `ToolSet`); the whiteboard has no such tool. */
+export type ToolId = 'select' | 'hand' | 'text' | 'sticky' | 'section' | 'shape' | 'connector' | 'mindmap' | 'table' | 'comment' | 'draw' | 'eraser' | 'stickers' | 'note';
 
 /** What the Shapes tool draws: any shape of the menu (a kind, or a circle). */
 export type ShapeChoice = MenuShape;

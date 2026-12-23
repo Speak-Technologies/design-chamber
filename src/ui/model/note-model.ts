@@ -12,7 +12,11 @@ import { contrastRatio, parseCssColor, type Rgba } from '../../shared/color.ts';
 import { LAYOUT_ID_PATTERN, type LayoutBox, type LayoutJson, type LayoutNote, type LayoutNoteEdit } from '../../shared/layout-json.ts';
 import { ARROW_LABEL_MAX, NOTE_TEXT_MAX, SECTION_TITLE_MAX, STICKY_TEXT_MAX, WORLD_HALF } from '../../shared/limits.ts';
 import type { PlaceBox, PlacedNote } from '../../shared/wall-place.ts';
+import { NOTE_SIZE_PX } from '../../shared/note-text.ts';
 import type { NoteSize, StickyColor } from '../../shared/types.ts';
+
+/** A sticky's text is a share of its width, so the square keeps its look when it is resized. */
+export { STICKY_TEXT_SHARE, stickyTextPx } from '../../shared/note-text.ts';
 import { type Rect } from './arrange-model.ts';
 
 export type NoteKind = 'note' | 'sticky' | 'section';
@@ -44,12 +48,9 @@ export const COLOR_LABEL: Record<StickyColor, string> = { yellow: 'Yellow', oran
 export const NOTE_SIZES: readonly NoteSize[] = ['h1', 'h2', 'h3', 'body'];
 export const SIZE_LABEL: Record<NoteSize, string> = { h1: 'Title', h2: 'Heading', h3: 'Subheading', body: 'Body' };
 /** A note's text size in wall px (a board is 1280 wide, so these read at the zoom Fit gives). */
-export const SIZE_PX: Record<NoteSize, number> = { h1: 64, h2: 48, h3: 36, body: 28 };
+export const SIZE_PX = NOTE_SIZE_PX;
 export const DEFAULT_SIZE: NoteSize = 'body';
 export const NEW_NOTE_SIZE: NoteSize = 'h2';
-/** A sticky's text is a share of its width, so the square keeps its look when it is resized. */
-export const STICKY_TEXT_SHARE = 0.09;
-export const stickyTextPx = (width: number): number => Math.max(12, Math.round(width * STICKY_TEXT_SHARE));
 
 export const MIN_BOX: Record<NoteKind | 'link', { w: number; h: number }> = { note: { w: 160, h: 64 }, sticky: { w: 160, h: 160 }, section: { w: 320, h: 240 }, link: { w: 240, h: 160 } };
 const NEW_BOX: Record<NoteKind, { w: number; h: number; screen: number }> = {

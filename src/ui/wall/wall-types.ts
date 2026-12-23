@@ -131,6 +131,8 @@ export type Board = {
   root: HTMLElement;
   placeholder: HTMLElement;
   overlay: HTMLElement;
+  /** Where the board's pins go: a box of its size over the drawings on a wall, else `overlay`. */
+  pinHost: HTMLElement;
   hover: HTMLElement;
   hoverTag: HTMLElement;
   selected: HTMLElement;

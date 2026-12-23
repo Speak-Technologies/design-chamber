@@ -13,8 +13,10 @@
 
 import { stripDisplayControls } from '../../shared/display-text.ts';
 import { ARTBOARD_LABEL_HEIGHT, WALL_EXPORT_PIXELS_MAX, WALL_EXPORT_SIDE_MAX, WALL_GAP } from '../../shared/limits.ts';
-import type { Screen, Viewport } from '../../shared/types.ts';
-import type { ArrangedWallInput, CssRect, WallBoardFill, WallBoardSlot, WallExportPlan, WallLayoutInput, WallLinkFill } from './contracts.ts';
+import { notePlainText } from '../../shared/note-text.ts';
+import type { Screen, StickyColor, Viewport } from '../../shared/types.ts';
+import { drawingsSvg, type WallDrawings } from '../drawings/picture.ts';
+import type { ArrangedWallInput, CssRect, WallBoardFill, WallBoardSlot, WallExportPlan, WallLayoutInput, WallLinkFill, WallNote } from './contracts.ts';
 
 /** The scale is at most 1 (a board never larger than its viewport) and at least this. */
 export const WALL_EXPORT_SCALE_MIN = 0.01;
@@ -36,6 +38,11 @@ const CHEVRON = 14;
 const PALETTE = { ground: '#f4f4f5', text: '#18181b', muted: '#71717a', rule: '#d4d4d8', board: '#ffffff', placeholder: '#e4e4e7' } as const;
 const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","Helvetica Neue",Arial,sans-serif';
 
+/** A sticky's colours on this picture's light ground (the wall mixes them from the theme: `stickyBackgroundCss`). */
+const STICKY_FILL: Readonly<Record<StickyColor, string>> = { yellow: '#f5e2a8', orange: '#f7cfae', pink: '#f3c4d2', green: '#c6e3c4', blue: '#bfd8f4', purple: '#d8caf0', gray: '#dcdce0' };
+/** Text on a wall saved very small is never smaller than this, px. */
+const NOTE_TEXT_MIN = 13;
+
 /** A misuse by the caller (a picture source that is not ours, a plan that does not match its input): a bug in the job. */
 export class WallComposeError extends Error {
   constructor(message: string) {
@@ -51,11 +58,14 @@ const escapeHtml = (text: string): string =>
 /** One line of untrusted display text: no controls, no bidi marks, whitespace collapsed, at most `WALL_TEXT_MAX` code points. */
 export const wallText = (text: string): string => [...stripDisplayControls(text.replace(/\s+/g, ' ')).trim()].slice(0, WALL_TEXT_MAX).join('');
 
+/** A note's words, line by line: each line as untrusted as any other (`wallText`), at most as many as a note can hold. */
+const noteWords = (text: string): string => notePlainText(text).split('\n').map((line) => [...stripDisplayControls(line)].join('')).join('\n');
+
 const sizeText = (viewport: Viewport): string => `${viewport.label} ${viewport.width}×${viewport.height}`;
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
 
 type Caption = { box: CssRect; name: string; detail: string };
-type Layout = { width: number; height: number; boards: WallBoardSlot[]; heads: Caption[]; labels: Caption[]; chevrons: { x: number; y: number }[]; notes: { box: CssRect; text: string }[]; links: ArrangedWallInput['links'] };
+type Layout = { width: number; height: number; boards: WallBoardSlot[]; heads: Caption[]; labels: Caption[]; chevrons: { x: number; y: number }[]; notes: WallNote[]; links: ArrangedWallInput['links']; drawings: { box: CssRect; drawn: WallDrawings } | null };
 
 const boardSize = (viewport: Viewport, scale: number): { width: number; height: number } => ({
   width: Math.max(1, Math.round(viewport.width * scale)),
@@ -151,7 +161,7 @@ const layoutAt = (input: WallLayoutInput, scale: number): Layout => {
   // The last row's trailing gap becomes the bottom margin; the title band is at least a readable width.
   const height = boards.length === 0 ? MARGIN * 2 + TITLE_BAND : y - gap + MARGIN;
   for (const caption of heads) right = Math.max(right, caption.box.x + caption.box.width);
-  return { width: Math.max(right, MARGIN + 320) + MARGIN, height, boards, heads, labels, chevrons, notes: [], links: [] };
+  return { width: Math.max(right, MARGIN + 320) + MARGIN, height, boards, heads, labels, chevrons, notes: [], links: [], drawings: null };
 };
 
 /**
@@ -175,7 +185,7 @@ const arrangedAt = (wall: ArrangedWallInput, scale: number): Layout => {
     labels.push({ box: { x: frame.x, y: frame.y - LABEL_BAND, width: frame.width, height: LABEL_BAND }, name: board.title, detail: sizeText(board.viewport) });
   }
   const heads = wall.heads.map((head) => ({ box: { ...to(head.box), height: HEAD_BAND }, name: head.name, detail: head.detail }));
-  const notes = wall.notes.map((note) => ({ box: to(note.box), text: note.text }));
+  const notes = wall.notes.map((note) => ({ ...note, box: to(note.box), px: Math.max(NOTE_TEXT_MIN, Math.round(note.px * scale)) }));
   const links = wall.links.map((card) => ({ box: to(card.box), target: card.target }));
   return {
     width: Math.max(2 * MARGIN + Math.max(1, Math.round(wall.bounds.width * scale)), 2 * MARGIN + 320),
@@ -186,6 +196,7 @@ const arrangedAt = (wall: ArrangedWallInput, scale: number): Layout => {
     chevrons: [],
     notes,
     links,
+    drawings: wall.drawings === undefined ? null : { box: to(wall.drawings.bounds), drawn: wall.drawings },
   };
 };
 
@@ -231,7 +242,8 @@ const STYLE = [
   '*{box-sizing:border-box;margin:0;padding:0}',
   `html,body{background:${PALETTE.ground};color:${PALETTE.text};overflow:hidden}`,
   `body{position:relative;font-family:${FONT}}`,
-  'h1,.l,.h,.b,.p,.c,.n,.k{position:absolute}',
+  'h1,.l,.h,.b,.p,.c,.n,.k,.d{position:absolute}',
+  '.d{overflow:hidden}.d>svg{display:block}',
   `h1{font-size:22px;line-height:32px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}`,
   `.l,.h{display:flex;align-items:center;gap:6px;white-space:nowrap;overflow:hidden}`,
   `.l{font-size:13px;line-height:${LABEL_BAND}px}`,
@@ -243,7 +255,10 @@ const STYLE = [
   `.b{display:block;background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule}}`,
   `.p{display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;background:${PALETTE.placeholder};box-shadow:0 0 0 1px ${PALETTE.rule};color:${PALETTE.muted};font-size:13px;line-height:18px;overflow:hidden;overflow-wrap:anywhere}`,
   `.c{width:${CHEVRON}px;height:${CHEVRON}px}`,
-  `.n{padding:8px;background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule};color:${PALETTE.text};font-size:13px;line-height:18px;overflow:hidden;overflow-wrap:anywhere}`,
+  `.n{padding:.45em .6em;color:${PALETTE.text};line-height:1.3;white-space:pre-wrap;overflow:hidden;overflow-wrap:anywhere}`,
+  `.note{background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule}}`,
+  '.sticky{box-shadow:0 1px 4px rgba(0,0,0,.25)}',
+  `.section{border:2px dashed ${PALETTE.rule};font-weight:600}`,
   `.k{display:flex;flex-direction:column;background:${PALETTE.board};box-shadow:0 0 0 1px ${PALETTE.rule};font-size:13px;line-height:18px;overflow:hidden}`,
   '.k b{flex:none;padding:6px 8px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
   '.k img{flex:1 1 0;min-height:0;width:100%;object-fit:cover;object-position:top}',
@@ -256,7 +271,10 @@ const STYLE = [
  * placeholder. `link` says what each link card shows (absent: its folder name alone). The layout is recomputed from
  * `plan.input` at `plan.scale`, so it is exactly the planned one.
  */
-export const composeWallHtml = (plan: WallExportPlan, labels: { fill: (board: WallBoardSlot, index: number) => WallBoardFill; link?: (target: string) => WallLinkFill }): string => {
+export const composeWallHtml = (
+  plan: WallExportPlan,
+  labels: { fill: (board: WallBoardSlot, index: number) => WallBoardFill; link?: (target: string) => WallLinkFill; fonts?: ReadonlyMap<string, string> },
+): string => {
   const layout = layoutAt(plan.input, plan.scale);
   if (layout.boards.length !== plan.boards.length || layout.width !== plan.width || layout.height !== plan.height) {
     throw new WallComposeError('The wall plan does not match its input.');
@@ -265,16 +283,19 @@ export const composeWallHtml = (plan: WallExportPlan, labels: { fill: (board: Wa
   const parts: string[] = [
     '<!doctype html>',
     '<html lang="en"><head><meta charset="utf-8">',
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://design.invalid; style-src 'unsafe-inline'">`,
+    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://design.invalid; style-src 'unsafe-inline'${layout.drawings === null ? '' : '; font-src data:'}">`,
     `<meta name="viewport" content="width=${plan.width}">`,
     `<title>${title}</title>`,
     `<style>${STYLE}body{width:${plan.width}px;height:${plan.height}px}h1{left:${MARGIN}px;top:${MARGIN}px;width:${plan.width - 2 * MARGIN}px}</style>`,
     '</head><body>',
     `<h1>${title}</h1>`,
   ];
-  for (const note of layout.notes) parts.push(`<div class="n" style="${at(note.box)}">${escapeHtml(wallText(note.text))}</div>`);
-  for (const caption of layout.heads) parts.push(captionHtml('h', caption));
-  for (const caption of layout.labels) parts.push(captionHtml('l', caption));
+  const noteHtml = (note: WallNote): string => {
+    const fill = note.kind === 'sticky' ? `;background:${STICKY_FILL[note.color ?? 'yellow']}` : '';
+    return `<div class="n ${note.kind}" style="${at(note.box)};font-size:${px(note.px)}${fill}">${escapeHtml(noteWords(note.text))}</div>`;
+  };
+  // Sections lie under the screens, as on the wall; every other note over them.
+  for (const note of layout.notes) if (note.kind === 'section') parts.push(noteHtml(note));
   for (const chevron of layout.chevrons) {
     parts.push(
       `<svg class="c" style="left:${px(chevron.x - CHEVRON / 2)};top:${px(chevron.y - CHEVRON / 2)}" viewBox="0 0 14 14" aria-hidden="true">` +
@@ -290,6 +311,7 @@ export const composeWallHtml = (plan: WallExportPlan, labels: { fill: (board: Wa
       parts.push(`<div class="p" style="${at(board.box)}">${escapeHtml(wallText(fill.text))}</div>`);
     }
   });
+  for (const note of layout.notes) if (note.kind !== 'section') parts.push(noteHtml(note));
   // Link cards lie over the boards, as on the wall.
   for (const card of layout.links) {
     const fill = labels.link?.(card.target) ?? { title: card.target };
@@ -297,6 +319,14 @@ export const composeWallHtml = (plan: WallExportPlan, labels: { fill: (board: Wa
     const picture = fill.picture === undefined ? '' : `<img src="${escapeHtml(fill.picture)}" alt="">`;
     const say = fill.say === undefined ? '' : `<span>${escapeHtml(wallText(fill.say))}</span>`;
     parts.push(`<div class="k" style="${at(card.box)}"><b>${escapeHtml(wallText(fill.title))}</b>${picture}${say}</div>`);
+  }
+  // The names of the screens and rows are never covered by a note.
+  for (const caption of layout.heads) parts.push(captionHtml('h', caption));
+  for (const caption of layout.labels) parts.push(captionHtml('l', caption));
+  // The user's drawings lie over everything, as on the wall. The SVG writer escapes every word in them.
+  if (layout.drawings !== null) {
+    const { box, drawn } = layout.drawings;
+    parts.push(`<div class="d" style="${at(box)}">${drawingsSvg(drawn, labels.fonts ?? new Map(), { scale: plan.scale })}</div>`);
   }
   parts.push('</body></html>');
   return parts.join('\n');

@@ -179,7 +179,7 @@ const PAGE_ACTIONS: [action: string, file: string, inTheRail: RegExp][] = [
   ['Tweaks', 'wall/feature-tweaks.ts', /compactActions\.insertBefore\(railButton/],
   ['Checks', 'wall/feature-checks.ts', /ctx\.slots\.compactActions/],
   ['Design system', 'wall/feature-system.ts', /ctx\.slots\.railTools/],
-  ['Add note, sticky, section, arrow or link card', 'wall/feature-notes.ts', /ctx\.slots\.railTools\.append/],
+  ['The bottom row: note, sticky, section, arrow, drawings and link card', 'wall/feature-draw.ts', /surface: ctx\.surface[\s\S]*ctx\.slots\.overlay\.append\(bar\.el\)/],
   ['Layers', 'wall/feature-layers.ts', /ctx\.slots\.railRowSlot/],
   ['Find and replace', 'wall/feature-find.ts', /ctx\.slots\.railRowSlot/],
   ['Tidy up', 'wall/feature-arrange.ts', /ctx\.slots\.railRowSlot/],

@@ -31,6 +31,8 @@ export type EditBox = {
   valign: VAlign;
   /** The colour the scene draws this text in (a board colour: content, not host chrome). */
   ink: Paint;
+  /** The edge round the letters while they have nothing of their own behind them (`SceneLook.halo`). */
+  halo?: Paint;
   /** A sticky's fill and padding: painted behind the editor so a sticky that grows while typing looks grown. */
   backing: { fill: Paint; pad: number } | null;
   /** How the box follows the text: down (taller as lines are added), right (wider, a text with auto width), none. */
@@ -65,6 +67,8 @@ const shapeInk = (item: BoardItem, look: SceneLook): Paint => {
   return filled ? look.inkOn(look.paint(str(item.color), 'shape')) : look.paint(undefined, 'text');
 };
 
+const haloFor = (look: SceneLook, ink: Paint): { halo?: Paint } => (look.halo === undefined ? {} : { halo: look.halo(ink) });
+
 /**
  * The editor's box for an item, or null for an item with no text to edit. `frame` is what the view draws; `text` is
  * the value being typed (a sticky's fit and a text's width follow it). Connectors: see `labelBox`.
@@ -89,10 +93,10 @@ export const editBoxFor = (item: BoardItem, frame: Frame, look: SceneLook, text?
     case 'text': {
       const fixed = item.width === 'fixed';
       const w = fixed ? frame.w : Math.max(laid.layout.width, laid.layout.size);
-      return { ...base, kind: 'text', box: { x: frame.x, y: frame.y, w, h: Math.max(laid.layout.height, laid.layout.size * LINE_HEIGHT) }, font: fontOf(item.font), align: alignOf(item.align, 'left'), valign: 'top', ink: look.paint(str(item.color), 'text'), grow: fixed ? 'down' : 'right', multiline: true, rich: true, max: BOARD_TEXT_MAX };
+      return { ...base, kind: 'text', box: { x: frame.x, y: frame.y, w, h: Math.max(laid.layout.height, laid.layout.size * LINE_HEIGHT) }, font: fontOf(item.font), align: alignOf(item.align, 'left'), valign: 'top', ink: look.paint(str(item.color), 'text'), ...haloFor(look, look.paint(str(item.color), 'text')), grow: fixed ? 'down' : 'right', multiline: true, rich: true, max: BOARD_TEXT_MAX };
     }
     case 'shape':
-      return { ...base, kind: 'shape', box: laid.clip, font: 'sans', align: alignOf(item.align, 'center'), valign: valignOf(item.valign, 'middle'), ink: shapeInk(item, look), grow: 'none', multiline: true, rich: true, max: BOARD_TEXT_MAX };
+      return { ...base, kind: 'shape', box: laid.clip, font: 'sans', align: alignOf(item.align, 'center'), valign: valignOf(item.valign, 'middle'), ink: shapeInk(item, look), ...(item.fill === 'hollow' ? haloFor(look, shapeInk(item, look)) : {}), grow: 'none', multiline: true, rich: true, max: BOARD_TEXT_MAX };
     default:
       // A section's title: one line in the strip at its top, not turned with it (sections do not turn in W1).
       return { ...base, rotation: 0, kind: 'section', box: { ...laid.clip, h: Math.max(laid.clip.h, laid.layout.size * LINE_HEIGHT) }, font: 'sans', bold: true, align: 'left', valign: 'middle', ink: look.paint(str(item.color), 'section-title'), grow: 'none', multiline: false, rich: false, max: BOARD_TITLE_MAX };
@@ -153,6 +157,10 @@ export const keyboardLift = (bottom: number, viewport: number, keyboard: number,
 /** The board as the user can see it: its size and what the bars floating over it cover on each side, px. */
 export type RevealArea = { w: number; h: number; top: number; right: number; bottom: number; left: number };
 
+/** The zoom typing starts at or above: the surface's own least, and close enough that text of `size` (world px) shows at `minTextPx`, never past 100%. */
+export const readableScale = (ask: { minScale: number; minTextPx?: number }, size: number): number =>
+  Math.max(ask.minScale, ask.minTextPx === undefined || size <= 0 ? 0 : Math.min(1, ask.minTextPx / size));
+
 /** How far a revealed field stays from the edge of the clear area, px. */
 const REVEAL_MARGIN = 8;
 
@@ -182,6 +190,19 @@ export const revealCamera = (camera: Camera, box: Box, area: RevealArea, minScal
 };
 
 /**
+ * What `revealCamera` brings into the clear at `scale` for a field that starts typing: the whole item it is in, with
+ * `edge` px round it for the handles and dots beside it, or the field alone when the item is too big for the clear area.
+ */
+export const revealTarget = (field: Box, item: Box | null, area: RevealArea, scale: number, room: number, edge: number): Box => {
+  if (item === null || edge <= 0) return field;
+  const wide = item.w * scale + 2 * (edge + REVEAL_MARGIN);
+  const high = item.h * scale + room + edge + 2 * REVEAL_MARGIN;
+  if (wide > area.w - area.left - area.right || high > area.h - area.top - area.bottom) return field;
+  const side = edge / scale;
+  return { x: item.x - side, y: item.y, w: item.w + side * 2, h: item.h + side };
+};
+
+/**
  * The keyboard's height: what the host reports (`ready.device.keyboard`), or what the visual viewport lost to it,
  * whichever is larger. Never negative.
  */
@@ -191,12 +212,14 @@ export const keyboardHeight = (host: number, innerHeight: number, visual: { heig
 };
 
 /**
- * Where the formatting bar goes, px in the layer: above the item (clear of its rotate handle), else below it, held
- * inside the layer. `item` is the item's box on screen, px in the layer.
+ * Where the formatting bar goes, px in the layer: above the item (clear of its rotate handle), else below it, else
+ * close above it (a low rail has no room for more), held inside the layer. `item` is the item's box on screen, px in the layer.
  */
 export const barPlace = (item: { top: number; bottom: number; left: number }, bar: { w: number; h: number }, layer: { w: number; h: number }, clearance: number): { x: number; y: number } => {
   const above = item.top - clearance - bar.h;
-  const y = above >= 4 ? above : Math.min(layer.h - bar.h - 4, item.bottom + 8);
+  const close = item.top - 8 - bar.h;
+  const lowest = layer.h - bar.h - 4;
+  const y = above >= 4 ? above : item.bottom + 8 > lowest && close >= 4 ? close : Math.min(lowest, item.bottom + 8);
   const x = Math.max(4, Math.min(layer.w - bar.w - 4, item.left));
   return { x: Math.round(x), y: Math.round(Math.max(4, y)) };
 };

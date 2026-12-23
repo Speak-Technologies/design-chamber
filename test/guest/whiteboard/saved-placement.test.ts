@@ -138,7 +138,7 @@ describe('saved positions and undo', () => {
     const rig = createRig(UNPLACED);
     const doc = await rig.open();
     doc.apply([addTopic('n_1')], 'Add topic');
-    assert.deepEqual(doc.lastStep(), { label: 'Add topic', ops: [addTopic('n_1')] });
+    assert.deepEqual(doc.lastStep(), { label: 'Add topic', ops: [addTopic('n_1')], order: 1 });
     // Mutation: put the placement ops in the user's transaction: this Undo takes the positions away too.
     assert.equal(doc.undo(), true);
     assert.deepEqual([doc.state().canUndo, doc.undo()], [false, false]);

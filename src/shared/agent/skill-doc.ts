@@ -22,8 +22,8 @@ export const BUNDLED_SKILL_TEXT_MAX = 20_000;
 /** The folder beside SKILL.md that holds the reference docs. */
 export const SKILL_REFERENCE_FOLDER = 'reference';
 
-/** One reference doc's cap, and all of them together. */
-export const SKILL_REFERENCE_DOC_MAX = 12_000;
+/** One reference doc's cap, and all of them together. Raised because canvas.md was full once drawings were added. */
+export const SKILL_REFERENCE_DOC_MAX = 13_000;
 /** Raised for the per-type docs (Phase 4 playbook B.5), then for the social, flow and motion guides, then for the motion code and video docs. An agent opens a few docs, never all, so the cap that protects it is the one per doc. */
 export const SKILL_REFERENCE_TOTAL_MAX = 145_000;
 

@@ -270,6 +270,7 @@ describe('hand-edit block: the Phase 4 kinds (library and canvas §K)', () => {
   test('a link removed, and a Replace all that changed only notes (WP-C6)', () => {
     assert.deepEqual(lines({ kind: 'goto', screen: 'Cart', element: 'Continue', target: null }), ['- Removed the link from "Continue" on Cart']);
     assert.deepEqual(lines({ kind: 'replace-text', find: 'Sign in', replace: 'Log in', count: 2, screens: 0 }), ['- Replaced "Sign in" with "Log in" in 2 places in notes on the wall']);
+    assert.deepEqual(lines({ kind: 'replace-text', find: 'Sign in', replace: 'Log in', count: 5, screens: 0, drawings: 2 }), ['- Replaced "Sign in" with "Log in" in 5 places in notes on the wall and in drawings over the screens (drawings.json)']);
   });
 
   test('a style value that is not a number with a shared unit is quoted: it came from the design\'s own CSS', () => {

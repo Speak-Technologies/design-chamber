@@ -106,6 +106,24 @@ export type BoardViewOptions = BoardViewCallbacks & {
   media?: PictureSource;
   /** The height the bars floating over the board take at its top and foot (px), so Fit shows nothing under them. */
   clearance?: () => { top: number; bottom: number };
+  /** A clear layer over other content: no background and no grid (default: the board paints both). */
+  transparent?: boolean;
+  /** Share another surface's input instead of owning it (default: the board owns every press, wheel and its camera). */
+  input?: SharedBoardInput;
+};
+
+/**
+ * The board as a layer over a surface that has its own presses, wheel and camera (the design canvas's wall). The board
+ * listens on that surface and takes a press only when `wants` says so. Two fingers, the wheel, Ctrl+wheel, the middle
+ * button and Space always stay the surface's, and so does the camera: the board follows `setCamera` and never fits.
+ */
+export type SharedBoardInput = {
+  /** The surface; the board's host must be inside it. */
+  target: HTMLElement;
+  /** Whether the board takes the press, double click, menu or hover here. `at`: surface px, for `BoardView.catches`. */
+  wants: (at: Point, event: PointerEvent | MouseEvent) => boolean;
+  /** The board would like to bring something into view (a new shape, the text being typed): move the surface's camera. */
+  moveCamera?: (camera: Camera) => void;
 };
 
 export type BoardViewStats = {
@@ -131,7 +149,8 @@ export type BoardView = {
   setPage: (page: BoardPage, options?: { grid?: BoardGrid; readOnly?: boolean }) => void;
   page: () => BoardPage | null;
   camera: () => Camera;
-  setCamera: (camera: Camera, options?: { animate?: boolean }) => void;
+  /** `now`: draw in this same frame, so a layer over other content never trails it (call it from the frame that moves that content). */
+  setCamera: (camera: Camera, options?: { animate?: boolean; now?: boolean }) => void;
   zoomBy: (factor: number, at?: Point) => void;
   /** `clear`: px at the top and bottom of the view that something floats over, kept free of what is fitted. */
   fit: (what: 'page' | 'all' | 'selection', clear?: { top: number; bottom: number }) => void;
@@ -156,7 +175,11 @@ export type BoardView = {
   labelBox?: (id: string) => Box | undefined;
   /** The path a connector is drawn along. */
   linePath?: (id: string) => readonly Point[] | undefined;
+  /** The items wholly inside a box (board units), as a drag box takes them: locked and hidden ones are left out. */
+  inBox?: (box: Box) => string[];
   hitTest: (screen: Point) => HitResult | null;
+  /** Whether a press at `screen` would do something here: a tool is on, or an item, a handle or a connect dot is under it. */
+  catches?: (screen: Point, event?: PointerEvent | MouseEvent) => boolean;
   toWorld: (screen: Point) => Point;
   toScreen: (world: Point) => Point;
   /** Redraw the active layer (a tool's overlay changed). */

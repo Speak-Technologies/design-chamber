@@ -149,15 +149,20 @@ export const appendBoardEdits = (file: BoardLedgerFile, edits: readonly BoardHan
 /** Remove entries with `seq ≤ upTo` after a message carried them (the design ledger's rule, unchanged). */
 export const clearBoardLedger = (file: BoardLedgerFile, upTo: number): BoardLedgerFile => clearLedger(file, upTo);
 
-export const createBoardLedger = (deps: { log: Logger }): BoardLedgerStore =>
+/**
+ * `segments` and `goneMessage` default to a whiteboard's. A canvas's drawings keep theirs in a file of their own
+ * (src/service/drawings/store.ts): the canvas's `edits.json` holds its undo records and other hand edits, which this
+ * parser would drop.
+ */
+export const createBoardLedger = (deps: { log: Logger; segments?: readonly string[]; goneMessage?: string }): BoardLedgerStore =>
   createQueueFile<BoardLedgerFile>({
     log: deps.log,
-    segments: EDITS_FILE_SEGMENTS,
+    segments: deps.segments ?? EDITS_FILE_SEGMENTS,
     maxBytes: EDITS_FILE_MAX_BYTES,
     empty: emptyBoardLedger,
     parse: (value) => parseBoardLedger(value),
     serialize: (file) => serializeEditsFile(file),
-    goneMessage: 'That whiteboard is no longer in your Designs folder.',
+    goneMessage: deps.goneMessage ?? 'That whiteboard is no longer in your Designs folder.',
     logPrefix: 'board-ledger',
     keyField: 'slug',
   });

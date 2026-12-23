@@ -575,7 +575,7 @@ const pageScenario = async (width, theme) => {
   await p.shot(`${tag}-4-composer`);
   await p.key('Enter', { ctrl: true });
   await p.waitFor('return !doc.querySelector(".dc-composer")', 'composer to close');
-  await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-board[data-board=\\"home@laptop\\"] .dc-pin:not(.dc-temp-pin)").length')) >= 3, `${tag}: the new comment appears as a pin`);
+  await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-board-pins[data-board=\\"home@laptop\\"] .dc-pin:not(.dc-temp-pin)").length')) >= 3, `${tag}: the new comment appears as a pin`);
   await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
   await p.settle(400);
   await p.shot(`${tag}-5-pins`);
@@ -584,7 +584,7 @@ const pageScenario = async (width, theme) => {
   await p.guest('doc.querySelector(".dc-wall").focus()');
   for (let i = 0; i < 6; i += 1) await p.key('-', { focus: '.dc-wall' });
   await checkSoon(async () => (await p.guest('return doc.querySelectorAll(".dc-pin-cluster").length')) > 0, `${tag}: overlapping pins fold into a count when zoomed far out`);
-  check(await p.guest('const pins = [...doc.querySelectorAll(".dc-board-overlay[data-pins=shown] .dc-pin")].filter((n) => !n.hidden).map((n) => n.getBoundingClientRect()); return pins.every((a, i) => pins.every((b, j) => i === j || Math.hypot(a.x - b.x, a.y - b.y) >= Math.min(a.width, b.width) - 1))'), `${tag}: no two visible pins overlap`);
+  check(await p.guest('const pins = [...doc.querySelectorAll("[data-pins=shown] .dc-pin")].filter((n) => !n.hidden).map((n) => n.getBoundingClientRect()); return pins.every((a, i) => pins.every((b, j) => i === j || Math.hypot(a.x - b.x, a.y - b.y) >= Math.min(a.width, b.width) - 1))'), `${tag}: no two visible pins overlap`);
   await p.shot(`${tag}-5b-pins-clustered`);
   const zoomedOut = await scaleLabel(p);
   await p.click('.dc-pin-cluster');
@@ -592,7 +592,7 @@ const pageScenario = async (width, theme) => {
   await p.click('.dc-toolbar .oc-sdk-btn', { text: 'Fit' });
 
   // thread popover
-  await p.click('.dc-board[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin)');
+  await p.click('.dc-board-pins[data-board="home@laptop"] .dc-pin:not(.dc-temp-pin)');
   await p.waitFor('return !!doc.querySelector(".dc-thread")', 'the thread popover');
   await p.shot(`${tag}-6-thread`);
   await p.key('Escape');

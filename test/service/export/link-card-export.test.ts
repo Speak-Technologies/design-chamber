@@ -7,6 +7,7 @@ import { test, type TestContext } from 'node:test';
 
 import { planArrangedWallPicture } from '../../../src/service/check/wall-picture.ts';
 import type { InspectPage, renderArtboards } from '../../../src/service/check/render.ts';
+import { composeWallHtml, planWallExport } from '../../../src/service/export/wall-compose.ts';
 import { ensureExportJobs } from '../../../src/service/export/engine.ts';
 import { createDesignStore } from '../../../src/service/store.ts';
 import { arrangedWallOf, placeWall } from '../../../src/service/wall-geometry.ts';
@@ -24,6 +25,40 @@ test('a whole wall picture gets the link card, not only the room it takes', () =
   assert.ok(input !== undefined);
   assert.ok(input.bounds.y <= -1640, 'the picture makes room for the card');
   assert.match(JSON.stringify(input), /"gentle"/, 'and says which design is drawn there');
+});
+
+// ---- notes: the saved picture reads like the wall ----
+
+const notesHtml = (): string => {
+  const notes = [
+    { id: 's1', kind: 'sticky', wall: 'main', x: 1600, y: 0, w: 400, h: 400, text: 'Blue **words**\nSecond line', color: 'blue' },
+    { id: 's2', kind: 'sticky', wall: 'main', x: 1600, y: 500, w: 400, h: 400, text: '<b onclick=x>hi</b>\u202e' },
+    { id: 'n1', kind: 'note', wall: 'main', x: 2100, y: 0, w: 600, h: 200, text: 'Title', size: 'h1' },
+    { id: 'c1', kind: 'section', wall: 'main', x: 1500, y: -100, w: 1300, h: 1100, title: 'Ideas', members: [] },
+  ];
+  const input = arrangedWallOf(placeWall(design, { schema: LAYOUT_SCHEMA, notes } as never), [LAPTOP]);
+  assert.ok(input !== undefined);
+  const plan = planWallExport({ title: 'Shop', arranged: input } as unknown as Parameters<typeof planWallExport>[0]);
+  assert.ok(!('error' in plan));
+  return composeWallHtml(plan, { fill: () => ({ kind: 'placeholder', text: 'Home' }) });
+};
+test('screens lie over a section and under the notes, as on the wall', () => {
+  const html = notesHtml();
+  const board = html.indexOf('class="p"');
+  assert.ok(html.indexOf('class="n section"') < board, 'a section under the screens');
+  assert.ok(html.indexOf('class="n sticky"') > board && html.indexOf('class="n note"') > board, 'a sticky and a note over them');
+  assert.ok(html.indexOf('class="l"') > html.lastIndexOf('class="n sticky"'), 'a screen’s name over both');
+});
+
+const noteTags = (html: string): string[] => html.match(/<div class="n [^>]*>[^<]*/g) ?? [];
+
+test('a sticky keeps its colour, its size of text and its lines in the wall picture', () => {
+  const [section, blue, yellow, title] = noteTags(notesHtml());
+  assert.match(section ?? '', /class="n section".*font-size:14px.*>Ideas$/s, 'a section first, so it lies behind what it holds');
+  assert.match(blue ?? '', /class="n sticky".*font-size:36px.*background:#bfd8f4.*>Blue words\nSecond line$/s);
+  assert.match(yellow ?? '', /background:#f5e2a8.*>&lt;b onclick=x&gt;hi&lt;\/b&gt;$/s, 'yellow when it has no colour; its words are only words');
+  assert.match(title ?? '', /class="n note".*font-size:64px/s);
+  assert.doesNotMatch(title ?? '', /background/);
 });
 
 // ---- the job itself: the real design store and export engine, the browser replaced by a loop that keeps what it was given ----

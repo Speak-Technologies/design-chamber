@@ -22,7 +22,8 @@ import type { BoardFile, BoardFont, BoardItem, BoardOp, BoardProps, BoardRichBlo
 import type { JsonValue } from '../../../shared/types.ts';
 import type { Box, Point } from '../../model/board/geometry.ts';
 import { roundUnit } from '../../model/board/geometry.ts';
-import { barPlace, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox, revealCamera, type EditBox, type LayoutCache, type RevealArea } from '../../model/board/text/edit-box.ts';
+import { barPlace, editBoxFor, editorTransform, keyboardHeight, keyboardLift, labelBox, newTextBox, readableScale, revealCamera, revealTarget, type EditBox, type LayoutCache, type RevealArea } from '../../model/board/text/edit-box.ts';
+import { frameAabb } from '../../model/board/geometry.ts';
 import { ROTATE_OFFSET_PX } from '../../model/board/transform.ts';
 import { applyChange, blockAt, capLine, capText, diffText, endListAt, isBlank, linkAt, marksOver, type Marks } from '../../model/board/text/edit-text.ts';
 import { hasMarkers, mirrorBlocks } from '../../model/board/text/mirror.ts';
@@ -90,7 +91,7 @@ export type TextEditorDeps = {
    * What of the board can be seen past the bars floating over it (px in the view), and the least zoom to type at.
    * When typing starts the camera moves so the whole field shows there. Absent or null: the camera stays.
    */
-  reveal?: () => { area: RevealArea; minScale: number } | null;
+  reveal?: () => { area: RevealArea; minScale: number; minTextPx?: number; edge?: number } | null;
   /** Typing started (true) or ended: the chrome can step back while the field is open. */
   onTyping?: (on: boolean) => void;
 };
@@ -282,6 +283,8 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     // The scene's ink for this text (a board colour), so the words keep their colour while they are edited.
     style.color = e.ink;
     s.input.style.caretColor = e.ink;
+    // Over a screen the words keep the edge they are drawn with.
+    style.textShadow = e.halo === undefined ? '' : ['1px 1px', '-1px 1px', '1px -1px', '-1px -1px', '0 0'].map((at) => `${at} 2px ${e.halo}`).join(', ');
     // A sticky's own fill out to its edges (the shadow is the padding), the same colour as the sticky under it.
     style.background = e.backing?.fill ?? '';
     style.boxShadow = e.backing ? `0 0 0 ${e.backing.pad}px ${e.backing.fill}` : '';
@@ -370,7 +373,10 @@ export const createTextEditor = (deps: TextEditorDeps): TextEditor => {
     s.revealed = `${box.w},${box.h}`;
     // A topic's own edge and its + buttons reach past its field: they are kept off the board's sides too.
     const side = s.edit.kind === 'topic' ? TOPIC_REVEAL_SIDE_PX / view.camera().scale : 0;
-    const next = revealCamera(view.camera(), { ...box, x: box.x - side, w: box.w + side * 2 }, area, ask.minScale, room);
+    const least = readableScale(ask, s.edit.size);
+    const frame = s.id === null ? undefined : view.itemFrame(s.id);
+    const target = revealTarget({ ...box, x: box.x - side, w: box.w + side * 2 }, frame === undefined ? null : frameAabb(frame), area, Math.max(view.camera().scale, least), room, ask.edge ?? 0);
+    const next = revealCamera(view.camera(), target, area, least, room);
     if (next === null) return false;
     view.setCamera(next, { animate: keyboard <= 0 });
     place(s, true);

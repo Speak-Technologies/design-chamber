@@ -50,7 +50,7 @@ import { createWallContext, late, postMode } from './wall-context.ts';
 import { createArrangeController, type ArrangeSeam } from './arrange-controller.ts';
 import { createNotesLayer, type NotesSeam } from './notes-layer.ts';
 import { createLinkCards } from './link-card.ts';
-import { arrangeSurface } from '../model/arrange-model.ts';
+import { arrangeSurface, unionRect } from '../model/arrange-model.ts';
 import { hasFullTools } from '../model/surface-model.ts';
 import { currentDevice } from '../components/device.ts';
 import type { Rect, Board, BoardLookup, ScreenMenuPress, ScreenMove, WallOptions, WallPick, WallSelection, WallSelectionEvent } from './wall-types.ts';
@@ -88,6 +88,10 @@ export type WallHandle = {
   /** Fit again unless the user moved the camera (the covered area changed). */
   refit: () => void;
   getCamera: () => Camera;
+  /** Where the drawings are (world px), for Fit and the map. */
+  setDrawn: (boxes: () => readonly Rect[]) => void;
+  /** The drawings changed: the map draws again. */
+  drawnChanged: () => void;
   /** Walls: show a camera kept for this wall, or fit the wall when there is none (null). */
   setCamera: (camera: Camera | null) => void;
   /** Bring a comment's pin into view and open its thread. */
@@ -116,6 +120,8 @@ export type WallHandle = {
   recheckPick: (pick: WallPick) => Promise<PickCheck>;
   /** Outline the picked element, or hide the outline with `null`. */
   ringPick: (pick: WallPick | null) => void;
+  /** Let the picked part go, however it was picked (a press, a Layers row): its card when it is empty, its outline. A card with words in it keeps its part. */
+  dropPick: () => void;
   /**
    * Properties (Phase 4 AD-H3, AD-H4), read only like `onPick`: ask the pick's frame for its report on the element (it also
    * names the element a preview goes on), show a live preview on it (`null` clears it; values already checked by the
@@ -173,6 +179,12 @@ export type WallHandle = {
    */
   onScreenMenu: (listener: (press: ScreenMenuPress) => void) => () => void;
   onGhost: (listener: (anchor: HTMLElement) => void) => () => void;
+  /** The canvas's row: ask for a new screen from another button than the "+ Screen" board; the box opens at `anchor`. */
+  askForScreen: (anchor: HTMLElement) => void;
+  /** The canvas's row: the Hand tool on or off. */
+  setPanTool: (on: boolean) => void;
+  /** The canvas's drawings: called on every camera change, in the frame that moves the boards. */
+  onCamera: (listener: (camera: Camera) => void) => () => void;
   onReorder: (listener: (move: ScreenMove) => void) => () => void;
   /**
    * The free canvas (Phase 4 C-1): the boards as arranged, the selection, and the layout changes the user asks for (the
@@ -276,6 +288,7 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
   const screenMenu = createListeners<[ScreenMenuPress]>();
   const ghostPress = createListeners<[HTMLElement]>();
   const reorders = createListeners<[ScreenMove]>();
+  const cameraMoves = createListeners<[Camera]>();
   const storageBatches = createListeners<[string, StorageBatch]>();
   const docHeights = createListeners<[string, number]>();
   const pins = createPinLayer(ctx, camera, popovers, boardLookup);
@@ -296,13 +309,17 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       picks.notifyMoved();
     },
     clearHover: hit.clearHover,
-    bounds: boards.bounds,
+    bounds: () => {
+      const own = boards.bounds();
+      return unionRect([...(own.w > 0 && own.h > 0 ? [own] : []), ...ctx.drawn()]) ?? own;
+    },
     rebuildLayout: boards.rebuild,
     // Every camera change and wall resize comes through here: the labels, and the open card with its element.
     placeLabels: () => {
       boards.placeLabels();
       popovers.follow();
       arrange?.cameraMoved();
+      cameraMoves.emit(camera.get());
     },
     atFloor: () => floorHint?.show(),
     scaleChanged: pins.scaleChanged,
@@ -463,6 +480,10 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
       else if (camera.quietFit()) camera.apply();
     },
     getCamera: () => camera.get(),
+    setDrawn: (boxes) => {
+      ctx.drawn = boxes;
+    },
+    drawnChanged: () => arrange?.cameraMoved(),
     setCamera: (next) => {
       if (pageMode) return;
       if (next === null) camera.fit();
@@ -498,6 +519,13 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     pickBox: picks.box,
     recheckPick: picks.recheck,
     ringPick: picks.ring,
+    dropPick: () => {
+      const open = popovers.current();
+      if (open !== null && open.card.draft() !== null) return;
+      popovers.clearSelection();
+      picks.ring(null);
+      if (selected !== null) selection.emit({ type: 'cleared' });
+    },
     inspectPick: (pick) => inspect.inspect(pick.board, pick.framePoint),
     previewStyle: (pick, decls) => inspect.preview(pick.board, decls),
     onFrameReady: inspect.onReady,
@@ -562,6 +590,9 @@ export const createWall = (options: WallOptions, initialDetail: DesignDetailResp
     },
     onScreenMenu: screenMenu.add,
     onGhost: ghostPress.add,
+    askForScreen: ghostPress.emit,
+    setPanTool: inputController.setPanTool,
+    onCamera: cameraMoves.add,
     onReorder: reorders.add,
     arrange,
     notes,

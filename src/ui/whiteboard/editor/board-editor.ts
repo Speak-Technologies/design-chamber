@@ -137,7 +137,7 @@ const gridOf = (board: BoardFile | null): BoardGrid => {
 };
 
 /** The host's extension storage for words not saved yet: the doc's drafts and the comment cards' (the host caps a value at 64 KiB). */
-const hostDrafts = (): DocDraftStore => {
+export const hostDrafts = (): DocDraftStore => {
   const storage = guestHost.client.storage;
   return {
     get: (key) => storage.get(key),

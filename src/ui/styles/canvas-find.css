@@ -315,10 +315,6 @@
   .dc-design:has(.dc-find:not([hidden])) .dc-bottom-dock {
     display: none;
   }
-  /* So does the rail's docked drawer: it would show through the sheet. It keeps its place and is back when the card closes. */
-  .dc-design[data-docks]:has(.dc-find:not([hidden])) .dc-design-main > .dc-dock {
-    visibility: hidden;
-  }
   .dc-app .dc-design .dc-find {
     position: fixed;
     top: var(--dc-s2);

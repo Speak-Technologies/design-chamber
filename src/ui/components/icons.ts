@@ -83,6 +83,7 @@ const ICONS = {
   // Whiteboard: a board on two legs with a loose line drawn on it.
   whiteboard: ['M3 4h18v12H3z', 'M7 12c1.5-3 3-3 4.5 0s3 3 4.5 0', 'm8 21 2-5', 'm16 21-2-5'],
   // Whiteboard tools (WP-W1-E3): drawn to read at 16 px by shape alone. Text: a capital T.
+  note: ['M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M8 9h8', 'M8 13h8', 'M8 17h4'],
   text: ['M5 7V5h14v2', 'M12 5v14', 'M9 19h6'],
   // A square note with a folded corner.
   sticky: ['M4 4h16v11l-5 5H4z', 'M15 20v-5h5'],

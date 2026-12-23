@@ -32,6 +32,7 @@ import { dataKeyFilePath } from './data/key.ts';
 import { registerDataRoutes } from './routes/data.ts';
 import { registerDesignSystemRoutes } from './routes/design-system.ts';
 import { registerDesignsRoutes } from './routes/designs.ts';
+import { registerDrawingsRoutes } from './routes/drawings.ts';
 import { registerEditRoutes } from './routes/edits.ts';
 import { registerExportRoutes } from './routes/export.ts';
 import { registerExportJobRoutes } from './routes/export-jobs.ts';
@@ -372,6 +373,8 @@ export const composeService = async (options: ComposeOptions): Promise<ComposedS
     turns: turnEvents,
     drops: { onIncoming: watcher.onIncoming, ready: () => watcher.ready },
   });
+  // Drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T): drawings.json over a canvas's screens.
+  registerDrawingsRoutes(router, ctx);
 
   let disposed = false;
   return {

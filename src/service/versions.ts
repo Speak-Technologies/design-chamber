@@ -68,6 +68,7 @@ import type { ChangeHub, DesignStore, Logger, ServiceContext } from './context.t
 import { RefBlocked, type FileSource } from './bundle.ts';
 import { mediaKindByName } from '../shared/board/media-sniff.ts';
 import { setReadOnly } from './read-only.ts';
+import { DRAWINGS_FILE, holdsDrawings } from '../shared/drawings.ts';
 import { designFileClass, type DesignFileClass } from '../shared/design-files.ts';
 import { ensureArtifactStore, type ArtifactStore, type KnownItem } from './artifacts/store.ts';
 import { atomicTempPath, foldsCase, readChamberText, renameWithRetry, resolveInside, resolvePlainTarget } from './paths.ts';
@@ -408,6 +409,15 @@ const readObject = async (versionsDir: string, hash: string): Promise<Buffer> =>
   const file = await objectFile(versionsDir, hash);
   if (file === null) throw new ApiError('invalid', DAMAGED_VERSION_MESSAGE);
   return readFile(file);
+};
+
+/** A plain file's text; null when it is missing or is not a plain file (a link is never followed). */
+const readPlainText = async (file: string): Promise<string | null> => {
+  const info = await lstat(file).catch((error: unknown) => {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  });
+  return info?.isFile() === true ? readFile(file, 'utf8') : null;
 };
 
 type CappedRead = { kind: 'missing' } | { kind: 'oversize' } | { kind: 'bytes'; bytes: Buffer };
@@ -924,6 +934,11 @@ export type VersionTarget = {
    * owner's lock (systems: `withLock`) must not take that lock again from inside a chained step.
    */
   chain?<T>(key: string, fn: () => Promise<T>): Promise<T>;
+  /**
+   * A file the user made on top of the design: a restore never deletes it, and while `holds` is true for its text it does not
+   * replace it either. Absent: none.
+   */
+  keptOnRestore?: { rel: string; holds: (text: string) => boolean };
   /** Runs after a restore's chain step resolved (outside the chain); a failure is logged, never answered. */
   afterRestore?(key: string): Promise<void>;
   /**
@@ -940,6 +955,7 @@ export type VersionTarget = {
 /** The design target: today's store and hub calls, 1:1 (no behaviour change for designs). */
 export const designVersionTarget = (store: DesignStore, hub: ChangeHub): VersionTarget => ({
   kind: 'design',
+  keptOnRestore: { rel: DRAWINGS_FILE, holds: holdsDrawings },
   dir: (slug) => store.dir(slug),
   list: async () => (await store.list()).map((design) => ({ key: design.slug, sessionId: design.sessionId })),
   sessionId: async (slug) => {
@@ -1259,7 +1275,11 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     // Only the design's own files go back (AD-8): an older version's `references/` or `handoff/`
     // entries are neither written nor needed, so a missing object there does not block the restore.
     const caseFolds = foldsCase();
-    const restoring = Object.entries(wanted.files).filter(([rel]) => isRestorable(rel, caseFolds));
+    const kept = target.keptOnRestore;
+    const isKept = (rel: string): boolean => kept !== undefined && (caseFolds ? rel.toLowerCase() : rel) === kept.rel;
+    const keptText = kept === undefined ? null : await readPlainText(path.join(designDir, kept.rel));
+    const keepNow = keptText !== null && kept?.holds(keptText) === true;
+    const restoring = Object.entries(wanted.files).filter(([rel]) => isRestorable(rel, caseFolds) && !(keepNow && isKept(rel)));
     const linkMedia = await linksMedia(slug);
 
     // Every object must exist before anything is written, but media a `mediaRule: 'link'` target kept by reference
@@ -1377,6 +1397,7 @@ export const createVersionsService = (deps: VersionsDeps): VersionsService => {
     // Delete tracked files the version does not have (restore removes what was added since). The
     // current tree is tracked files only, so `references/` and `handoff/` are never deleted.
     for (const rel of relsToRemoveOnRestore(Object.keys(current.files), Object.keys(wanted.files), caseFolds)) {
+      if (isKept(rel)) continue;
       const file = await resolveInside(designDir, rel.split('/'));
       // A read-only file (one versions share) is made writable first: Windows refuses to delete it otherwise.
       if (linkMedia) await makeWritable(file, ownObject(rel)).catch(() => undefined);

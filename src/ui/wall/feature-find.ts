@@ -3,14 +3,19 @@
 // match in context, steps through them (the board pans to the screen and outlines the part), and sends the two requests the service
 // checks again: Replace one place (`at`) and Replace all (`expectCount`). Like Edit text, this is the only place these writes start, and
 // only from the user's own press or key. The service's sentences are shown as they are; a stale answer offers "Search again".
+// What the user drew over the screens is searched and replaced with them: the drawings are saved first (`drawing-seam.ts`),
+// the file is read, and a step to a drawing shows its wall and picks it.
 
 import { phaseOf } from '../../guest/build-activity.ts';
+import { readDrawingsForFind } from '../../guest/drawings/source.ts';
 import type { DesignDetailResponse } from '../../shared/api.ts';
+import { DRAWINGS_FILE } from '../../shared/drawings.ts';
+import type { DrawingMatch } from '../../shared/find-drawings.ts';
 import { createEditNotice } from '../components/edit-notice.ts';
 import { createNotices } from '../components/notices.ts';
 import { currentDevice } from '../components/device.ts';
 import { btn } from '../components/kit.ts';
-import { store } from '../guest.ts';
+import { client, store } from '../guest.ts';
 import { agentIsWorking } from '../model/edit-text-model.ts';
 import {
   countLine,
@@ -23,12 +28,14 @@ import {
   plural,
   queryProblem,
   refusalOf,
+  replacedAt,
   replaceAllRequest,
   replaceAllView,
   replaceOff,
   replaceOneRequest,
   scopeFiles,
   scopeOptions,
+  searchDrawings,
   searchFiles,
   searchNotes,
   stepIndex,
@@ -39,14 +46,17 @@ import {
   type FindQuery,
   type FindScope,
   type FindSearch,
+  type DrawingsRead,
   type ListRow,
   type Refusal,
+  type Replaced,
   type ReplaceTextRequest,
 } from '../model/find-model.ts';
 import { describeError } from '../model/layers-model.ts';
 import { createSourceReads, NOT_WRITTEN } from './source-reads.ts';
 import { HAND_STYLE_NOTICE_MS } from '../model/properties-model.ts';
 import { buildActivityFor } from './feature-build-strip.ts';
+import { drawingFindFor } from './drawing-seam.ts';
 import { undoSlotFor } from './feature-undo.ts';
 import { mountFindBar, type FindBarHandle, type FindStatus, type FindView } from './find-bar.ts';
 import { outline, rectOf, scrolled } from './frame-probe.ts';
@@ -55,6 +65,7 @@ import type { FeatureMount } from './view-context.ts';
 /** How long a step waits for a board that is not showing yet, ms. */
 const REVEAL_WAIT_MS = 2000;
 const LOCKED_SENTENCE = 'This part is locked. Unlock it to change it.';
+const LOCKED_DRAWING_SENTENCE = 'This drawing is locked. Unlock it to change it.';
 
 export const mount: FeatureMount = (ctx) => {
   const { wall, slug } = ctx;
@@ -85,7 +96,9 @@ export const mount: FeatureMount = (ctx) => {
   /** The `seq` of the search that is reading the files now (it is the one on show only while `seq` still equals it). */
   let readingSeq = -1;
   /** After Replace one: where the written text ends, so the step moves past it instead of finding it again. */
-  let afterReplace: { file: string; from: number; replace: string } | null = null;
+  let afterReplace: Replaced | null = null;
+  let drawnTimer = 0;
+  let offDrawn: (() => void) | undefined;
   let pendingReveal: { screen: string | null; selector: string | null } | null = null;
   let outlined: { screen: string | null } | null = null;
   
@@ -106,6 +119,12 @@ export const mount: FeatureMount = (ctx) => {
     viewing: () => ctx.viewing() !== null,
     onViewing: ctx.onViewing,
   });
+  /** Ctrl+Z took the last replace back: neither the strip with its Undo nor the card goes on saying it was done. */
+  const takenBack = (): void => {
+    toasts.setTransient('edit', null);
+    result = null;
+    paint();
+  };
   const agentWorking = (): boolean => {
     const watcher = buildActivityFor(wall);
     return watcher !== undefined && agentIsWorking(phaseOf(watcher.get(), Date.now()));
@@ -140,6 +159,12 @@ export const mount: FeatureMount = (ctx) => {
     });
   };
 
+  /** The drawings as the file holds them, once what is not saved yet has gone out. */
+  const readDrawings = async (): Promise<DrawingsRead> => {
+    await drawingFindFor(wall)?.flush();
+    return readDrawingsForFind(client, slug);
+  };
+
   const setSearch = (next: FindSearch | null, keep: string | null): void => {
     search = next;
     rows = next === null ? [] : listRows(next);
@@ -169,7 +194,9 @@ export const mount: FeatureMount = (ctx) => {
       return;
     }
     const files = filesNow();
-    if (files.length === 0) {
+    // What is drawn over the wall is searched too: not for "This screen", and not where no drawings show (a page, an old version).
+    const drawn = !page && scope !== 'screen' && ctx.viewing() === null;
+    if (files.length === 0 && !drawn) {
       setSearch(null, null);
       status = { kind: 'empty', text: FIND_COPY.noScreens };
       paint();
@@ -185,12 +212,13 @@ export const mount: FeatureMount = (ctx) => {
     const done = afterReplace;
     readingSeq = mine;
     if (quiet) paint();
-    const allReads = await readAll(files, mine);
+    const [allReads, drawingsRead] = await Promise.all([readAll(files, mine), drawn ? readDrawings() : null]);
     if (disposed || mine !== seq) return;
     readingSeq = -1;
     // A screen the agent has not written yet has nothing to search: it is skipped, not counted as one that failed.
     const fileReads = allReads.filter((one) => !('error' in one && one.error === NOT_WRITTEN));
-    if (fileReads.length === 0) {
+    const inDrawings = searchDrawings({ read: drawingsRead, query, scope, wall: ctx.walls.open(), walls: ctx.walls.view()?.walls ?? [] });
+    if (fileReads.length === 0 && inDrawings.drawings === null && inDrawings.failed.length === 0) {
       setSearch(null, null);
       status = { kind: 'empty', text: FIND_COPY.noScreens };
       clearOutline();
@@ -204,14 +232,24 @@ export const mount: FeatureMount = (ctx) => {
       page || scope === 'screen'
         ? []
         : searchNotes({ layout, agentNotes: detail.design.notes ?? [], query, scope, wall: ctx.walls.open(), wallIds: wallIds() });
-    const next: FindSearch = { query: { ...query }, files: hits, failed, notes, layoutSha: detail.layout?.sha ?? null };
+    const allScreensFailed = fileReads.length > 0 && failed.length === fileReads.length;
+    const next: FindSearch = { query: { ...query }, files: hits, failed: [...failed, ...inDrawings.failed], notes, layoutSha: detail.layout?.sha ?? null, drawings: inDrawings.drawings };
     setSearch(next, keep);
     if (done !== null) {
       afterReplace = null;
       current = indexAfterReplace(items, done, files.map((file) => file.file));
+      // In drawings the pick goes where the list does, so the two never point at different words.
+      if (done.drawing !== undefined) {
+        const ahead = items[current];
+        if (ahead?.kind === 'match' && ahead.drawing !== undefined) showDrawing(ahead.drawing);
+        else {
+          bar?.el.removeAttribute('data-yields');
+          drawingFindFor(wall)?.hide();
+        }
+      }
     }
     const totals = totalsOf(next);
-    if (failed.length === fileReads.length) status = { kind: 'error', text: FIND_COPY.serviceDown };
+    if (allScreensFailed && inDrawings.drawings === null) status = { kind: 'error', text: FIND_COPY.serviceDown };
     else if (totals.places === 0) status = { kind: 'none', text: FIND_COPY.none(query.find) };
     else status = { kind: 'results', rows };
     if (current < 0 && !quiet) result = null;
@@ -263,13 +301,26 @@ export const mount: FeatureMount = (ctx) => {
     }
   };
 
+  const showDrawing = (match: DrawingMatch): void => {
+    // On a narrow wall the card covers most of it: it gets shorter, and the drawing goes under it.
+    bar?.el.toggleAttribute('data-yields', true);
+    drawingFindFor(wall)?.show(match.wall, match.item, () => bar?.el.getBoundingClientRect() ?? null);
+  };
+
   const go = (index: number): void => {
     const item = items[index];
     if (item === undefined) return;
+    bar?.el.removeAttribute('data-yields');
     current = index;
     refusal = null;
-    if (item.kind === 'match') void reveal(item.file.screen, item.match.selector, selectorTag(item.match.selector));
-    else clearOutline();
+    if (item.kind === 'match' && item.drawing !== undefined) {
+      clearOutline();
+      showDrawing(item.drawing);
+    } else {
+      drawingFindFor(wall)?.hide();
+      if (item.kind === 'match') void reveal(item.file.screen, item.match.selector, selectorTag(item.match.selector));
+      else clearOutline();
+    }
     paint();
   };
 
@@ -281,16 +332,24 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- replacing
 
-  const send = async (request: ReplaceTextRequest, which: 'one' | 'all', lockedLeft: number, written: { file: string; from: number; replace: string } | null = null): Promise<void> => {
+  const send = async (request: ReplaceTextRequest, which: 'one' | 'all', lockedLeft: number, written: Replaced | null = null): Promise<void> => {
     if (busy !== null) return;
     busy = which;
     refusal = null;
     result = null;
     paint();
+    // Drawn since the search: it goes out first, so the service sees a changed file and asks to search again.
+    // When it can't go out nothing is replaced: that would run on the older words in the file, and the user's own would lose to it.
+    if (request.drawings !== undefined && (await drawingFindFor(wall)?.flush()) === false) {
+      busy = null;
+      refusal = { text: FIND_COPY.unsavedDrawings, stale: false };
+      paint();
+      return;
+    }
     try {
       const response = await store.applyEdit(slug, request);
       if (disposed) return;
-      if (response.edit.undoable) undoSlot.edited(response.edit.id);
+      if (response.edit.undoable) undoSlot.edited(response.edit.id, takenBack);
       notice.saved(response.edit, HAND_STYLE_NOTICE_MS);
       reads.clear();
       afterReplace = written;
@@ -317,7 +376,7 @@ export const mount: FeatureMount = (ctx) => {
     if (search === null) return;
     const request = replaceOneRequest(search, query, item);
     if (request === null) return;
-    void send(request, 'one', 0, item.kind === 'match' ? { file: item.file.file, from: item.match.from, replace: query.replace } : null);
+    void send(request, 'one', 0, replacedAt(item, query));
   };
 
   const replaceAll = (): void => {
@@ -335,7 +394,8 @@ export const mount: FeatureMount = (ctx) => {
     const item = items[current];
     if (item === undefined) return null;
     if (item.kind === 'note') return FIND_COPY.noteHint;
-    return item.match.locked ? LOCKED_SENTENCE : null;
+    if (!item.match.locked) return null;
+    return item.drawing === undefined ? LOCKED_SENTENCE : LOCKED_DRAWING_SENTENCE;
   };
 
   const view = (): FindView => {
@@ -347,8 +407,10 @@ export const mount: FeatureMount = (ctx) => {
     const listing = status.kind === 'results' && search !== null && totals !== null;
     const empty = { places: 0, replaceable: 0, locked: 0, screens: 0, notePlaces: 0, capped: false, unreadable: 0, failed: 0 };
     const shown = totals ?? empty;
-    const failedTitles = search === null ? [] : search.failed.map((one) => one.file.title);
-    const lines = listing ? noticeLines(shown, failedTitles) : [];
+    // The drawings file has a sentence of its own.
+    const failedTitles = search === null ? [] : search.failed.filter((one) => one.file.file !== DRAWINGS_FILE).map((one) => one.file.title);
+    // With nothing found, what couldn't be searched is still said.
+    const lines = listing || (status.kind === 'none' && search !== null) ? noticeLines(shown, failedTitles) : [];
     if (listing && search !== null && search.notes.length > 0) lines.push(FIND_COPY.noteHint);
     const note: FindView['note'] = ctx.viewing() !== null ? { text: FIND_COPY.viewing, tone: 'warning' } : phone ? { text: FIND_COPY.phone, tone: 'muted' } : agentWorking() ? { text: FIND_COPY.agentWorking, tone: 'warning' } : null;
     return {
@@ -378,10 +440,24 @@ export const mount: FeatureMount = (ctx) => {
 
   // ---------------------------------------------------------------- opening and closing
 
+  /** Something was drawn, moved or changed by the agent while the bar is open: the list is found again. */
+  const drawnChanged = (): void => {
+    window.clearTimeout(drawnTimer);
+    drawnTimer = window.setTimeout(() => {
+      if (open && query.find !== '' && scope !== 'screen' && busy === null) void runSearch(true);
+    }, FIND_TYPING_MS);
+  };
+  const stopDrawn = (): void => {
+    window.clearTimeout(drawnTimer);
+    offDrawn?.();
+    offDrawn = undefined;
+  };
+
   const ensureBar = (): FindBarHandle => {
     if (bar !== null) return bar;
     bar = mountFindBar({
       onFind: (text) => {
+        bar?.el.removeAttribute('data-yields');
         query = { ...query, find: text };
         refusal = null;
         result = null;
@@ -428,6 +504,7 @@ export const mount: FeatureMount = (ctx) => {
       handle.el.hidden = false;
       screenPick = wall.selectedScreen();
       if (!scopes().includes(scope) && !page) scope = 'wall';
+      offDrawn = drawingFindFor(wall)?.onChange(drawnChanged);
       // A word kept from last time is searched again against what the files say now.
       if (query.find !== '') void runSearch(search !== null);
       else paint();
@@ -443,6 +520,7 @@ export const mount: FeatureMount = (ctx) => {
     seq += 1;
     pending = false;
     window.clearTimeout(typingTimer);
+    stopDrawn();
     clearOutline();
     bar.el.hidden = true;
     findButton.set({ pressed: false });
@@ -506,6 +584,7 @@ export const mount: FeatureMount = (ctx) => {
     document.removeEventListener('keydown', onKey, true);
     window.clearTimeout(typingTimer);
     window.clearTimeout(revealTimer);
+    stopDrawn();
     clearOutline();
     offMenu();
     offDetail();

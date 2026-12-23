@@ -146,7 +146,8 @@ const canvas = async ({ openPage, check, checkSoon, listReady, wallReady, thumbs
   await key('+', 8);
   for (let step = 0; step < 12 && !(await marks()).some((one) => one.edge); step += 1) await key('+');
   now = await marks();
-  check(now.some((one) => one.edge) && (await total()) === 6 && now.every((one) => one.inside), `${tag}: zoomed in, the ones off screen are pinned to the edge (${JSON.stringify(now.map((one) => [one.edge, one.count]))})`);
+  check(now.some((one) => one.edge) && (await total()) === 6 && now.every((one) => one.inside), `${tag}: zoomed in, the ones off screen are pinned to the edge (${JSON.stringify(now.map((one) => [one.edge, one.count, one.inside, one.x, one.y]))})`);
+  await p.shot(`${tag}-2b-zoomed-in`);
   await p.shot(`${tag}-3-zoomed-in`);
   const pin = await nameOf((one) => one.edge);
   if (pin !== undefined) {

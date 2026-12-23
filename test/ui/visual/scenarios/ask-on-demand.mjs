@@ -75,13 +75,19 @@ const motion = async (h, p, tag, button) => {
 };
 
 /** The walk every view shares. `button` opens and shuts the box, `canvas` is what gets the room back. */
-const walk = async (h, p, tag, { button, canvas }) => {
+const walk = async (h, p, tag, { button, canvas, tip = false }) => {
   const { check, checkSoon } = h;
   check(!(await boxOpen(p)), `${tag}: the box is shut until asked for`);
   check(await shown(p, button), `${tag}: the Ask button is there`);
   check((await attr(p, button, 'aria-expanded')) === 'false', `${tag}: and says the box is shut`);
   const at = await clear(p, button);
   check(at.hit && at.inView && at.over.length === 0, `${tag}: the button is in view and over no other control (${JSON.stringify(at)})`);
+  // The one-time tip under a canvas comes by itself and takes a strip: let it come and put it away before measuring.
+  if (tip) {
+    await checkSoon(() => shown(p, '.dc-arrange-hint[data-shown="true"] .dc-iconbtn'), `${tag}: the first-run tip came`);
+    await p.click('.dc-arrange-hint[data-shown="true"] .dc-iconbtn');
+    await p.settle(400);
+  }
   const room = await height(p, canvas);
   await p.shot(`${tag}-1-shut`);
 
@@ -159,8 +165,10 @@ export const run = async (h) => {
       await p.click(rowOf(surface, slug));
       await wallReady(p, 1);
       await p.settle(700);
-      await walk(h, p, tag, { button: '.dc-ask-launch', canvas: '.dc-stage' });
-      if (film && what === 'canvas') await motion(h, p, tag, '.dc-ask-launch');
+      // A canvas has Ask in its bottom row; a page has the small button.
+      const button = what === 'canvas' ? '.dc-wb-ask' : '.dc-ask-launch';
+      await walk(h, p, tag, { button, canvas: '.dc-stage', tip: what === 'canvas' });
+      if (film && what === 'canvas') await motion(h, p, tag, button);
       await p.close();
     }
 

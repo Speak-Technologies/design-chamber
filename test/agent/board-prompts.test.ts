@@ -72,6 +72,11 @@ describe('board changes line', () => {
     );
     assert.equal(boardChangesLine(entry({ pages: { added: ['Risks'], renamed: [], deleted: [] } })), '- Added the board page "Risks".');
     assert.equal(boardChangesLine(entry()), '- On "Ideas": changed the board.');
+    // A canvas's drawings: the page of a wall comes with its first drawing, so nobody added a page, and there is no board.
+    const drawn = (over: Partial<BoardEntry>): string | undefined => buildHandEditsBlock([entry({ pageTitle: 'Mine', ...over })], 0, { drawings: true })?.text.split('\n')[1];
+    const pages = { added: ['Mine'], renamed: [], deleted: [] };
+    assert.equal(drawn({ added: [{ id: 'd_1', type: 'sticky', text: 'Bigger' }], pages }), '- On "Mine": added 1 sticky (d_1 "Bigger").');
+    assert.equal(drawn({ pages }), '- On "Mine": changed the drawings.');
     // Mixed types, or more than are listed, are "items".
     assert.match(boardChangesLine(entry({ added: [{ id: 'a', type: 'sticky', text: '' }, { id: 'b', type: 'shape', text: '' }] })), /added 2 items \(a, b\)/);
     assert.match(boardChangesLine(entry({ added: [{ id: 'a', type: 'sticky', text: '' }], addedMore: 2 })), /added 3 items \(a and 2 more\)/);

@@ -3,10 +3,16 @@
 // high-level calls: pan, pinch, wheel, a tool gesture with pointer capture, hover, double-click, long press and the
 // context menu. Two touches pinch and pan; while a pen is down or was seen in the last 500 ms a touch only pans
 // (palm rejection). Every listener and timer it adds is removed by `dispose`.
+//
+// As a layer over a surface with input of its own (`SharedBoardInput`) it takes only the presses the owner wants. It
+// decides at the document, before any listener of the surface whatever the order they were added in, and marks what it
+// takes (`defaultPrevented`): the surface's capture listeners still hear it (they count fingers for a pinch) and leave a
+// marked press alone, its other listeners never do. Everything else goes on to the surface untouched.
 
 import type { Point } from '../../model/board/geometry.ts';
 import { downRoute, LONG_PRESS_MS, LONG_PRESS_SLOP_PX, PEN_PALM_MS, pointerKindOf, wheelPixels, wheelZooms, type PointerKind } from '../../model/board/gesture.ts';
 import type { TouchPair } from '../../model/wall-input.ts';
+import type { SharedBoardInput } from '../render/board-view-types.ts';
 
 export type InputPointer = {
   id: number;
@@ -97,8 +103,15 @@ export type BoardInput = {
   dispose: () => void;
 };
 
-export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardInput => {
+export const createBoardInput = (element: HTMLElement, sink: InputSink, shared?: SharedBoardInput): BoardInput => {
   const win = element.ownerDocument.defaultView ?? window;
+  /** Where presses are heard and captured: the board itself, or the surface it is a layer of (before that surface acts). */
+  const source = shared?.target ?? element;
+  const first: AddEventListenerOptions | undefined = shared === undefined ? undefined : { capture: true };
+  /** Where a press is decided (see the top of the file). */
+  const decides = shared === undefined ? element : element.ownerDocument;
+  /** Every finger down on a shared surface, taken or not: a second one is always the surface's pinch. */
+  const fingers = new Set<number>();
   const active = new Map<number, Active>();
   let space = false;
   let penDown = false;
@@ -163,18 +176,52 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
     return a && b ? [a.last, b.last] : null;
   };
 
+  /** Whether an event is the board's to act on: on the board itself, or wanted by a layer that shares its surface. */
+  const mine = (e: PointerEvent | MouseEvent): boolean => {
+    if (shared === undefined) return onBoard(e, element);
+    return e.target instanceof Node && shared.target.contains(e.target) && !element.contains(e.target) && shared.wants(local(e.clientX, e.clientY), e);
+  };
+  /** The press just taken from a shared surface: stopped once its capture listeners had it. */
+  let taken: Event | null = null;
+  const take = (e: Event): void => {
+    e.preventDefault();
+    if (shared === undefined) return;
+    if (e.type === 'pointerdown') taken = e;
+    else e.stopPropagation();
+  };
+
   const release = (id: number): void => {
     active.delete(id);
     try {
-      if (element.hasPointerCapture(id)) element.releasePointerCapture(id);
+      if (source.hasPointerCapture(id)) source.releasePointerCapture(id);
     } catch {
       // The pointer is already gone.
     }
   };
 
-  listen(element, 'pointerdown', (e) => {
+  /** A second finger on a shared surface: what the first was doing here ends, and both are the surface's (still captured). */
+  const secondFinger = (e: PointerEvent): boolean => {
+    if (shared === undefined || pointerKindOf(e.pointerType) !== 'touch' || !(e.target instanceof Node && shared.target.contains(e.target))) return false;
+    if (e.isPrimary) fingers.clear();
+    fingers.add(e.pointerId);
+    if (fingers.size < 2) return false;
+    clearLongPress();
+    for (const a of [...active.values()]) {
+      if (a.kind !== 'touch') continue;
+      active.delete(a.id);
+      sink.toolCancel();
+    }
+    return true;
+  };
+
+  /** Whether the press under way was taken from a shared surface: its click is not the surface's either. */
+  let tookPress = false;
+
+  listen(decides, 'pointerdown', (e) => {
+    tookPress = false;
+    if (secondFinger(e)) return;
     // A press on a control in the DOM layer is the control's: no capture, no preventDefault, no tool press under it.
-    if (!onBoard(e, element)) return;
+    if (!mine(e)) return;
     const kind = pointerKindOf(e.pointerType);
     if (kind === 'pen') {
       penDown = true;
@@ -182,12 +229,13 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
     }
     const touches = [...active.values()].filter((a) => a.kind === 'touch').length;
     const route = downRoute({ kind, button: e.button, space, hand: sink.handTool(), touches, penRecent: penDown || e.timeStamp - lastPen < PEN_PALM_MS });
-    if (route === 'ignore') return;
+    if (route === 'ignore' || (shared !== undefined && route !== 'tool')) return;
     if (element.ownerDocument.activeElement !== element && !element.contains(element.ownerDocument.activeElement)) element.focus({ preventScroll: true });
-    e.preventDefault();
+    take(e);
+    tookPress = true;
     const at = local(e.clientX, e.clientY);
     try {
-      element.setPointerCapture(e.pointerId);
+      source.setPointerCapture(e.pointerId);
     } catch {
       // A synthetic or already ended pointer cannot be captured; the gesture still works while it stays over the board.
     }
@@ -222,16 +270,31 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
         sink.contextMenu({ ...p, screen: a.last });
       }, LONG_PRESS_MS);
     }
-  });
+  }, first);
 
-  listen(element, 'pointermove', (e) => {
+  if (shared !== undefined) {
+    listen(source, 'pointerdown', (e) => {
+      if (e === taken) e.stopPropagation();
+      taken = null;
+    }, first);
+  }
+
+  /** On a shared surface the board is told once that the pointer left what it wants, not on every move over the rest. */
+  let hovering: boolean | null = null;
+  const hover = (p: InputPointer | null): void => {
+    if (shared !== undefined && p === null && hovering === false) return;
+    hovering = p !== null;
+    sink.hover(p);
+  };
+
+  listen(source, 'pointermove', (e) => {
     const kind = pointerKindOf(e.pointerType);
     if (kind === 'pen') lastPen = e.timeStamp;
     const a = active.get(e.pointerId);
     const at = local(e.clientX, e.clientY);
     if (!a) {
       // Over a control the board shows no hover for the item under it.
-      if (kind !== 'touch' && e.buttons === 0) sink.hover(onBoard(e, element) ? toPointer(e, kind, e.pointerId) : null);
+      if (kind !== 'touch' && e.buttons === 0) hover(mine(e) ? toPointer(e, kind, e.pointerId) : null);
       return;
     }
     const prev = a.last;
@@ -250,7 +313,7 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
     }
     if (longPress !== null && Math.hypot(at.x - a.start.x, at.y - a.start.y) > LONG_PRESS_SLOP_PX) clearLongPress();
     sink.toolMove(toPointer(e, kind, e.pointerId));
-  });
+  }, first);
 
   const end = (e: PointerEvent, cancelled: boolean): void => {
     const kind = pointerKindOf(e.pointerType);
@@ -258,6 +321,7 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
       penDown = false;
       lastPen = e.timeStamp;
     }
+    fingers.delete(e.pointerId);
     const a = active.get(e.pointerId);
     if (!a) return;
     clearLongPress();
@@ -268,19 +332,28 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
     }
     if (![...active.values()].some((x) => x.route !== 'tool')) setGesture(false);
   };
-  listen(element, 'pointerup', (e) => end(e, false));
-  listen(element, 'pointercancel', (e) => end(e, true));
-  listen(element, 'lostpointercapture', (e) => {
+  listen(source, 'pointerup', (e) => end(e, false), first);
+  listen(source, 'pointercancel', (e) => end(e, true), first);
+  listen(source, 'lostpointercapture', (e) => {
     if (active.has(e.pointerId)) end(e, true);
-  });
-  listen(element, 'pointerleave', (e) => {
-    if (!active.has(e.pointerId) && pointerKindOf(e.pointerType) !== 'touch') sink.hover(null);
+  }, first);
+  // Never in the capture phase: that would hear the pointer leave every part inside a shared surface.
+  listen(source, 'pointerleave', (e) => {
+    if (!active.has(e.pointerId) && pointerKindOf(e.pointerType) !== 'touch') hover(null);
   });
 
+  // A shared surface keeps the wheel: only a control of the board that scrolls (a long text field) holds on to it.
+  const sharedWheel = (e: WheelEvent): void => {
+    const zooms = wheelZooms({ ctrl: e.ctrlKey, meta: e.metaKey, deltaMode: e.deltaMode });
+    const inside = zooms ? null : wheelInside(e.target, element, e.deltaX, e.deltaY);
+    if (inside === null) return;
+    if (inside === 'end') e.preventDefault();
+    e.stopPropagation();
+  };
   listen(
     element,
     'wheel',
-    (e) => {
+    shared !== undefined ? sharedWheel : (e) => {
       const zooms = wheelZooms({ ctrl: e.ctrlKey, meta: e.metaKey, deltaMode: e.deltaMode });
       // A field that scrolls this way keeps the wheel (a long text, the link field): it scrolls, and at its end the
       // wheel stops there, so the board never pans under the words. Ctrl+wheel and a trackpad pinch zoom the board
@@ -305,31 +378,43 @@ export const createBoardInput = (element: HTMLElement, sink: InputSink): BoardIn
   listen(element.ownerDocument, 'pointerdown', (e) => void (tapOnBoard = e.target === element && e.pointerType !== 'mouse'), { capture: true });
   listen(element.ownerDocument, 'click', (e) => {
     // `detail` is 0 for a click made by the keyboard or by code: never a tap's.
-    if (!tapOnBoard || e.detail === 0 || e.target === element) return;
+    if (!(shared === undefined ? tapOnBoard : tookPress) || e.detail === 0 || e.target === element) return;
     e.preventDefault();
     e.stopPropagation();
   }, { capture: true });
 
-  listen(element, 'dblclick', (e) => {
+  listen(decides, 'dblclick', (e) => {
     // A double click in the field selects a word; on a pin or a button it is that control's.
-    if (e.button !== 0 || !onBoard(e, element)) return;
+    if (e.button !== 0 || !mine(e)) return;
+    if (shared !== undefined) take(e);
     sink.doubleClick(toPointer(e, 'mouse', 1));
-  });
+  }, first);
 
-  listen(element, 'contextmenu', (e) => {
-    if (!onBoard(e, element)) {
+  listen(decides, 'contextmenu', (e) => {
+    if (!mine(e)) {
       // In a field the browser's own menu opens (spelling, paste); on another control neither menu does.
-      if (!isTyping(e.target)) e.preventDefault();
+      if (!isTyping(e.target) && (shared === undefined || active.size > 0)) take(e);
       return;
     }
-    e.preventDefault();
+    take(e);
     // A touch long press already opened it.
     if (active.size > 0) return;
     sink.contextMenu(toPointer(e, 'mouse', 1));
-  });
+  }, first);
 
+  // What the board's own controls get stays theirs on a shared surface: a press in the text field pans nothing.
+  if (shared !== undefined) {
+    listen(element, 'pointerdown', (e) => e.stopPropagation());
+    listen(element, 'dblclick', (e) => e.stopPropagation());
+    listen(element, 'contextmenu', (e) => {
+      if (!isTyping(e.target)) e.preventDefault();
+      e.stopPropagation();
+    });
+  }
+
+  // Space pans with any tool; a shared surface has that key itself.
   listen(element, 'keydown', (e) => {
-    if (e.key !== ' ' || e.repeat || !onBoard(e, element) || e.isComposing) return;
+    if (shared !== undefined || e.key !== ' ' || e.repeat || !onBoard(e, element) || e.isComposing) return;
     e.preventDefault();
     if (!space) {
       space = true;

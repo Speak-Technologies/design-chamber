@@ -21,6 +21,7 @@ import { NEWER_TYPE_MESSAGE } from '../../src/service/artifacts/registry.ts';
 import { registerArtifactsRoutes } from '../../src/service/routes/artifacts.ts';
 import { registerBoardTemplatesRoutes } from '../../src/service/routes/board-templates.ts';
 import { NOT_A_DATA_PAGE_MESSAGE, registerDataRoutes } from '../../src/service/routes/data.ts';
+import { NOT_A_CANVAS_MESSAGE, registerDrawingsRoutes } from '../../src/service/routes/drawings.ts';
 import { registerExportJobRoutes } from '../../src/service/routes/export-jobs.ts';
 import { registerSystemsRoutes } from '../../src/service/routes/systems.ts';
 import { registerVersionsRoutes } from '../../src/service/routes/versions.ts';
@@ -623,6 +624,77 @@ test('data: the data export kinds (C23, built by WP-D8) have no plan, and both r
     for (const url of ['/export-jobs', '/designs/sales/export-plan']) {
       assert.equal((await fetchAt('POST', url, body, null)).status, 401, `${url} ${body.kind} without a token`);
     }
+  }
+  assert.deepEqual(await snapshot(tmp.root), before);
+});
+
+// ---- Drawing on the canvas (documentation/specs/rail-parity-and-canvas-tools.md, Part T, Routes) ----
+// The guard of the 3 DRAW routes: the bearer check, the path parameter, then a canvas this build knows. What a route
+// does once past it is in test/service/drawings/.
+
+const DRAW = ROUTE_KEYS.filter((key) => ROUTE_OWNERS[key] === 'DRAW');
+
+const serveDrawings = async (t: TestContext) => {
+  const quiet: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined };
+  const router = createRouter({ token: TOKEN, log: quiet });
+  const tmp = await useTmpRoot(t, 'dc-draw-guard-');
+  const ctx = createFakeContext({ root: tmp.root });
+  t.after(() => ctx.dispose());
+  configureArtifactRegistry(ctx, fakeRegistry());
+  registerDrawingsRoutes(router, ctx);
+  const server = createServiceServer(router);
+  await listenLoopback(server, 0);
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as AddressInfo;
+  const call = (key: RouteKey, slug: string, token: string | null = TOKEN) => {
+    const { method, pattern } = splitRouteKey(key);
+    return fetch(`http://127.0.0.1:${port}${pattern.replace(':slug', slug)}`, {
+      method,
+      headers: token === null ? {} : { authorization: `Bearer ${token}` },
+      ...(method === 'GET' ? {} : { body: '{}' }),
+    });
+  };
+  await tmp.write('shop/design.json', { version: 1, kind: 'canvas', title: 'Shop', screens: [{ id: 'home', title: 'Home' }] });
+  await tmp.write('shop/screens/home.html', '<h1>Home</h1>');
+  await tmp.write('letter/design.json', { version: 1, kind: 'page', title: 'Letter' });
+  await tmp.write('letter/index.html', '<h1>Letter</h1>');
+  await tmp.write('ideas/artifact.json', { schema: 'design-chamber/artifact@1', type: 'whiteboard', title: 'Ideas' });
+  await tmp.write('later/artifact.json', { schema: 'design-chamber/artifact@1', type: 'hologram', title: 'Later' });
+  await tmp.write('plain/notes.txt', 'mine');
+  return { tmp, router, call };
+};
+
+test('drawings: the 3 routes are registered and refuse a missing or wrong token with 401', async (t) => {
+  const { router, call } = await serveDrawings(t);
+  assert.equal(DRAW.length, 3);
+  assert.deepEqual([...router.registered()].sort(), [...DRAW].sort());
+  for (const key of DRAW) {
+    for (const token of [null, 'wrong-token']) {
+      const answer = await call(key, 'shop', token);
+      assert.equal(answer.status, 401, `${key} ${String(token)}`);
+      assert.deepEqual(await answer.json(), { error: 'unauthorized', message: 'This request did not carry the service token.' });
+    }
+  }
+});
+
+test('drawings: a slug that steps out is refused, a missing folder is 404, and anything but a canvas is 409; nothing is written', async (t) => {
+  const { tmp, call } = await serveDrawings(t);
+  const before = await snapshot(tmp.root);
+  for (const key of DRAW) {
+    for (const hostile of ['..%2F..%2Fetc', '..%5C..%5Cwindows', 'a%00b', '.trash', 'SHOP%2F']) {
+      const answer = await call(key, hostile);
+      assert.equal(answer.status, 400, `${key} ${hostile}`);
+    }
+    assert.equal((await call(key, 'nowhere')).status, 404, key);
+    assert.equal((await call(key, 'plain')).status, 404, key);
+    for (const slug of ['letter', 'ideas']) {
+      const answer = await call(key, slug);
+      assert.equal(answer.status, 409, `${key} ${slug}`);
+      assert.deepEqual(await answer.json(), { error: 'conflict', message: NOT_A_CANVAS_MESSAGE });
+    }
+    const unknown = await call(key, 'later');
+    assert.equal(unknown.status, 409);
+    assert.deepEqual(await unknown.json(), { error: 'conflict', message: NEWER_TYPE_MESSAGE });
   }
   assert.deepEqual(await snapshot(tmp.root), before);
 });

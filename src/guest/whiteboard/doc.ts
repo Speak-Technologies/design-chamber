@@ -47,10 +47,10 @@ import {
 } from '../../shared/limits.ts';
 import type { ChangeEvent } from '../../shared/types.ts';
 import { toServiceError, type ServiceClient, type ServiceError } from '../service-client.ts';
-import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
+import { BOARD_NEWER_SENTENCE, preparePatch, readBoard, sendPatch, type BoardFileClient, type BoardLastGood, type BoardPatchRequest, type BoardRead } from './board-client.ts';
 import { BOARD_DRAFT_TXS_MAX, decodeDraft, draftWas, encodeDraft, encodeLostDraft, isOtherVersionDraft, rebuildBase, type BoardDraft, type DraftTyped, type DraftWas, type TypedWords } from './draft.ts';
 import { clashEntries, diffEntities, opsAbout, type DocNotice, type DocSaveState } from './notices.ts';
-import { createUndoStack, touchedBy } from './undo.ts';
+import { createUndoStack, touchedBy, type UndoEntry } from './undo.ts';
 import { isWriterId, newWriterId } from './writer-id.ts';
 
 // ---- ports ----
@@ -67,7 +67,44 @@ export type DocDraftStore = { get(key: string): Promise<unknown>; set(key: strin
 /** Use mine on a change that still cannot be applied (the nesting limit, a loop): nothing changes and it stays listed. */
 export const USE_MINE_STILL_BLOCKED = "That change still doesn't fit the board as it is now, so it stays listed.";
 
+/** Which file a doc keeps open: how it is read and saved, and what is said about it. A whiteboard's board.json by default. */
+export type BoardSource = BoardFileClient & {
+  /** The file a change event names (exactly as the service writes it). */
+  file: string;
+  /** What the draft keys of one item start with, before the slug: no two sources share it. */
+  draftKind: string;
+  /**
+   * Why these changes can't be made here, or null. Asked about a change before it is made (`new`), and, once the
+   * service has refused a save, about each waiting change, to find the one it meant: what it refuses would keep every
+   * later change from being saved.
+   *   - `queued`: the change was allowed when it was made; what is allowed may have changed since;
+   *   - `refused`: asked when `queued` finds nothing, judged as if nothing had been held before.
+   * On its own this never takes a waiting change away: what the view knows can be wrong for a moment (a half-written
+   * design.json shows too few walls), and the service answers `stale` then, so the change waits.
+   */
+  refuses?: (ops: readonly BoardOp[], now: BoardFile, when: 'new' | 'queued' | 'refused') => string | null;
+  /** The files `refuses` depends on: a refused save is tried again after one of them changes. */
+  rulesFrom?: readonly string[];
+  words: {
+    notOpen: string;
+    /** Read only: a newer build's file; a file that can't be read right now. */
+    newer: string;
+    broken: string;
+    /** Before the reason, with no board to show. */
+    cantRead: string;
+    /** The reason a file that grew past the cap is broken. */
+    grewTooLarge: string;
+    draftPartly: string;
+    draftTooBig: string;
+    useMineBlocked: string;
+    /** What your changes "no longer fit". */
+    afterChange: string;
+  };
+};
+
 export type BoardDocOptions = {
+  /** The file this doc keeps; a whiteboard's board.json by default. */
+  source?: BoardSource;
   /** This view's writer id; a new one by default. */
   writer?: string;
   timers?: DocTimers;
@@ -127,8 +164,15 @@ export type BoardDoc = {
   apply(ops: BoardOp[], label: string, options?: { system?: boolean; join?: boolean }): ApplyOutcome;
   undo(): boolean;
   redo(): boolean;
-  /** The newest step Undo would take back (its words and ops), without taking it; null when there is none. */
-  lastStep(): { label: string; ops: readonly BoardOp[] } | null;
+  /** The newest step Undo would take back (its words, its ops and its number), without taking it; null when there is none. */
+  lastStep(): { label: string; ops: readonly BoardOp[]; order: number } | null;
+  /**
+   * `made`: the newest number a step has had, also when that step is gone (`UndoStep.order`). `lost`: a change from
+   * somewhere else took steps off the undo list, so Undo may stop before the user's first change.
+   */
+  steps(): { made: number; lost: boolean };
+  /** The page the next Undo or Redo changes something on; null when there is no step, or its items are gone. */
+  stepPage(which: 'undo' | 'redo'): string | null;
   /** Put the user's values back for one clash of a notice, or for all of them (`itemId` null). One undo step. */
   useMine(noticeId: string, itemId: string | null): ApplyOutcome;
   /** Re-add what the agent removed under the user's edit (the removed clashes of a notice). One undo step. */
@@ -159,6 +203,8 @@ const BUSY_WAIT_MS = 400;
 /** A save or read that got no answer is tried again after 2 s, doubling to 30 s. */
 const NET_WAIT_MIN_MS = 2_000;
 const NET_WAIT_MAX_MS = 30_000;
+/** After a file `refuses` depends on changed: the time the view has to read it before a refused save is tried again. */
+const RULES_WAIT_MS = 1_000;
 /**
  * One draft value: under the host's 64 KiB a storage value may hold (SDK API.md "Extension storage"), which is less
  * than the spec's `BOARD_DRAFT_BYTES_MAX`. Bigger drafts stay in memory only.
@@ -179,8 +225,8 @@ const NOTICES_MAX = 20;
  * One key per view, so two views of a board (the rail and the page) never write over each other's unsaved changes.
  * A view that opens takes in every draft of the board it finds: a frame that died left one under its own writer id.
  */
-export const boardDraftPrefix = (slug: string): string => `board-draft:${slug}:`;
-export const boardDraftKey = (slug: string, writer: string): string => `${boardDraftPrefix(slug)}${writer}`;
+export const boardDraftPrefix = (slug: string, kind = 'board-draft'): string => `${kind}:${slug}:`;
+export const boardDraftKey = (slug: string, writer: string, kind?: string): string => `${boardDraftPrefix(slug, kind)}${writer}`;
 
 const READ_ONLY_BROKEN = 'The board is read only until its file is fixed. Your unsaved changes are kept.';
 const NOT_OPEN = "This board isn't open yet.";
@@ -189,6 +235,25 @@ const DRAFT_RESTORED = 'Changes that were not saved yet were put back and are be
 const DRAFT_PARTLY = "Some changes that were not saved yet couldn't be put back, because the board changed since.";
 // Whether that view is closed is not known here, so the line does not say it is.
 const DRAFT_TOO_BIG = 'Another view of this board had more unsaved changes than could be kept. If it is still open they are saved from there. If it was closed, they were not saved.';
+
+/** A whiteboard's board.json. */
+const WHITEBOARD_SOURCE: BoardSource = {
+  read: readBoard,
+  send: sendPatch,
+  file: BOARD_FILE,
+  draftKind: 'board-draft',
+  words: {
+    notOpen: NOT_OPEN,
+    newer: BOARD_NEWER_SENTENCE,
+    broken: READ_ONLY_BROKEN,
+    cantRead: "This board's file can't be read",
+    grewTooLarge: 'the file is now bigger than 5 MB, the most a board can hold',
+    draftPartly: DRAFT_PARTLY,
+    draftTooBig: DRAFT_TOO_BIG,
+    useMineBlocked: USE_MINE_STILL_BLOCKED,
+    afterChange: 'the board after it changed',
+  },
+};
 
 const defaultTimers: DocTimers = { now: () => Date.now(), set: (run, ms) => setTimeout(run, ms), clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>) };
 
@@ -245,12 +310,26 @@ type Flight = { request: BoardPatchRequest; txs: Set<string> };
  * timer and listener and sends one save of what is not saved yet (`closingSave`); a request still on its way is left to
  * finish and its answer is ignored.
  */
+/** The page a step changes something on: the one it names, else the one its item is on now. */
+const pageOfOps = (board: BoardFile, ops: readonly BoardOp[]): string | null => {
+  for (const op of ops) if (op.op === 'add' || op.op === 'move-to-page') return op.page;
+  for (const op of ops) {
+    const id = 'map' in op ? op.map : 'id' in op ? op.id : null;
+    const page = id === null ? undefined : board.pages.find((each) => each.id === id || each.items.some((item) => item.id === id));
+    if (page !== undefined) return page.id;
+  }
+  return null;
+};
+
 export const openBoardDoc = (service: ServiceClient, slug: string, options: BoardDocOptions = {}): BoardDoc => {
   const writer = isWriterId(options.writer) ? options.writer : newWriterId();
   const timers = options.timers ?? defaultTimers;
-  const draftKey = boardDraftKey(slug, writer);
+  const source = options.source ?? WHITEBOARD_SOURCE;
+  const { words } = source;
+  const draftKey = boardDraftKey(slug, writer, source.draftKind);
   const draft = options.draft !== undefined && options.draft !== null && draftKey.length <= STORAGE_KEY_MAX ? options.draft : null;
   const undoStack = createUndoStack();
+  let stepsLost = false;
   const listeners = new Set<BoardDocListener>();
   const waiters: (() => void)[] = [];
 
@@ -327,8 +406,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   const readOnlyReason = (): string | null => {
     if (phase !== 'ready') return null;
-    if (fileState === 'newer') return BOARD_NEWER_SENTENCE;
-    if (fileState === 'broken') return READ_ONLY_BROKEN;
+    if (fileState === 'newer') return words.newer;
+    if (fileState === 'broken') return words.broken;
     return null;
   };
 
@@ -511,7 +590,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     const found: BoardDraft[] = [];
     let late = false;
     const read = async (): Promise<void> => {
-      const prefix = boardDraftPrefix(slug);
+      const prefix = boardDraftPrefix(slug, source.draftKind);
       // In a fixed order, so which of two drafts is merged first never depends on the store.
       const keys = (await draft.keys()).filter((key) => typeof key === 'string' && key.startsWith(prefix)).sort().slice(0, DRAFT_KEYS_LOOKED_AT);
       let taken = 0;
@@ -581,7 +660,45 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const leftOutNotice = (left: number, reason: string | null): void => {
     if (left === 0) return;
     const why = reason === null ? '' : `: ${stripEnd(reason)}`;
-    info(left === 1 ? `One of your changes no longer fits the board after it changed, so it was left out${why}.` : `${left} of your changes no longer fit the board after it changed, so they were left out${why}.`, 'warning');
+    info(left === 1 ? `One of your changes no longer fits ${words.afterChange}, so it was left out${why}.` : `${left} of your changes no longer fit ${words.afterChange}, so they were left out${why}.`, 'warning');
+  };
+
+  /**
+   * After the service refused a save, and only then: takes what it meant out of the queue, so the rest can still be
+   * saved. `answer` is what the service said; a change goes only when the source refuses it in those words. Each is
+   * judged on the file plus the ones before it. Null when none is found; else the entities that changed on screen. The
+   * user is told once, the steps of what went can't be undone any more, and the caller writes the draft.
+   */
+  const sift = (when: 'queued' | 'refused', answer: string): ReadonlySet<EntityKey> | null => {
+    const { refuses } = source;
+    if (refuses === undefined || base === null || current === null) return null;
+    let at = base;
+    let left = 0;
+    let reason: string | null = null;
+    const kept: PendingTx[] = [];
+    for (const tx of pending) {
+      const why = refuses(tx.ops, at, when);
+      if (why !== null && answer.startsWith(stripEnd(why))) {
+        // Our own step (a page made ready for a drawing) is not one of the user's changes.
+        if (tx.system !== true) left += 1;
+        reason ??= why;
+        continue;
+      }
+      const next = applyOps(at, tx.ops);
+      at = next.board;
+      // What did nothing without the ones that went (a move of a drawing that is gone) must not come to life later.
+      const skipped = new Set(reason === null ? [] : next.skipped.map((entry) => entry.index));
+      const ops = skipped.size === 0 ? tx.ops : tx.ops.filter((_, index) => !skipped.has(index));
+      if (ops.length > 0) kept.push(ops === tx.ops ? tx : { ...tx, ops });
+    }
+    if (reason === null) return null;
+    const valid = keepValid(base, kept);
+    const changed = diffEntities(diffBoards(current, valid.board));
+    pending = valid.txs;
+    current = valid.board;
+    undoStack.prune(changed);
+    leftOutNotice(left + valid.left, reason);
+    return changed;
   };
 
   const afterQueueChange = (): void => {
@@ -614,7 +731,9 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     // What changed for undo: the same, less the user's own items under their new names (the steps were just renamed to them).
     const foreign = new Set(changed);
     for (const { to } of result.renamed) for (const entity of changed) if (entity === itemKey(to) || entity === pageKey(to) || (entity.startsWith('topic:') && entity.endsWith(`/${to}`))) foreign.delete(entity);
+    const had = undoStack.sizes().undo;
     const pruned = undoStack.prune(foreign);
+    if (undoStack.sizes().undo < had) stepsLost = true;
     const clashes = result.clashes;
     leftOutNotice(left, reason);
 
@@ -708,8 +827,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       // Whose change it was is not known after a reload; what is taken back here is taken back with Use mine.
       addNotice({ kind: 'agent', id: nextNoticeId(), pages, titles: new Map(), pageChanges: 0, inverse: [], clashes, mine: mine ?? file, prunedUndo: false, undoGone: true, redo: [] });
     }
-    if (tooBig) info(DRAFT_TOO_BIG, 'warning');
-    if (left > 0 || !whole || clashes.length > 0) info(DRAFT_PARTLY, 'warning');
+    if (tooBig) info(words.draftTooBig, 'warning');
+    if (left > 0 || !whole || clashes.length > 0) info(words.draftPartly, 'warning');
     else if (pending.length > 0) info(DRAFT_RESTORED, 'info');
   };
 
@@ -729,7 +848,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const showBroken = (reason: string, line: number | null): void => {
     if (base === null) {
       phase = 'invalid';
-      message = `This board's file can't be read: ${stripEnd(reason)}.`;
+      message = `${words.cantRead}: ${stripEnd(reason)}.`;
       current = null;
     } else {
       fileState = 'broken';
@@ -746,7 +865,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         dropNotices(isKind('broken-file'));
       } else {
         // The file was a board a moment ago: the last good one stays on show, read only, with the reason.
-        showBroken(read.state === 'missing' ? 'the file is gone' : read.state === 'link' ? 'the file is now a link' : 'the file is now bigger than 5 MB, the most a board can hold', null);
+        showBroken(read.state === 'missing' ? 'the file is gone' : read.state === 'link' ? 'the file is now a link' : words.grewTooLarge, null);
       }
       return null;
     }
@@ -802,7 +921,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     needRead = false;
     let read: BoardRead;
     try {
-      read = await readBoard(service, slug);
+      read = await source.read(service, slug);
     } catch (error) {
       if (disposed) return;
       const failure = toServiceError(error);
@@ -954,6 +1073,14 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
         return;
       }
       refusedRuns = 0;
+    } else if (failure.code === 'invalid') {
+      // One change the source no longer takes must not hold up the others: it goes, and the rest is sent.
+      const gone = sift('queued', failure.message) ?? sift('refused', failure.message);
+      if (gone !== null) {
+        afterQueueChange();
+        emit(gone);
+        return;
+      }
     }
     setSave({ kind: 'failed', reason: failure.message });
     holdSave(null);
@@ -1004,7 +1131,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
     let sha: string;
     try {
-      sha = await sendPatch(service, slug, sent.request);
+      sha = await source.send(service, slug, sent.request);
     } catch (error) {
       if (disposed) return;
       failSave(toServiceError(error), sent, resend);
@@ -1022,7 +1149,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
    */
   const closingSave = async (): Promise<void> => {
     const sent = flight ?? (await nextSave());
-    await sendPatch(service, slug, sent.request);
+    await source.send(service, slug, sent.request);
     if (pending.every((tx) => sent.txs.has(tx.id))) clearOwnDraft();
   };
 
@@ -1047,12 +1174,14 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
 
   // ---- changes from the user ----
 
-  const commit = (ops: BoardOp[], record: { label: string; join?: boolean } | null, system: boolean): (ApplyOutcome & { inverse?: BoardOp[] }) => {
-    if (current === null || phase !== 'ready') return { ok: false, message: message ?? NOT_OPEN };
+  const commit = (ops: BoardOp[], record: { label: string; join?: boolean } | null, system: boolean): (ApplyOutcome & { inverse?: BoardOp[]; refused?: true }) => {
+    if (current === null || phase !== 'ready') return { ok: false, message: message ?? words.notOpen };
     const reason = readOnlyReason();
     if (reason !== null) return { ok: false, message: reason };
     const checked = parseOps(ops);
     if (!checked.ok) return { ok: false, message: checked.message };
+    const refusal = source.refuses?.(checked.ops, current, 'new') ?? null;
+    if (refusal !== null) return { ok: false, message: refusal, refused: true };
     // Worked out on the page as it is before the edit, which is what the user sees.
     const placing = system ? [] : placementFor(current, checked.ops);
     const placed = applyOps(current, placing);
@@ -1072,13 +1201,15 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     if (record !== null) undoStack[record.join === true ? 'join' : 'push']({ label: record.label, forward: done, inverse: result.inverse, touched: touchedBy(done, result.inverse) });
     lastCommitAt = timers.now();
     if (save.kind === 'saved') setSave({ kind: 'saving' });
+    // A save that was refused is tried again with this change: what the source takes may be known better by now.
+    if (source.refuses !== undefined && save.kind === 'failed' && saveWaitTimer === null) releaseSave();
     armSave();
     writeDraft();
     emit(new Set([...placed.effects, ...result.effects].map((effect) => effect.entity)));
     return { ok: true, changed: true, inverse: result.inverse };
   };
 
-  const step = (take: () => ReturnType<typeof undoStack.takeUndo>, which: 'undo' | 'redo'): boolean => {
+  const step = (take: () => UndoEntry | null, which: 'undo' | 'redo'): boolean => {
     if (!editable()) return false;
     for (;;) {
       const entry = take();
@@ -1088,6 +1219,13 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       }
       const ops = which === 'undo' ? entry.inverse : entry.forward;
       const done = commit(ops, null, false);
+      // A step that is not allowed any more stops here: the one before it is not what the user asked to take back.
+      if (!done.ok && done.refused === true) {
+        undoStack.prune(entry.touched);
+        info(`That step can't be ${which === 'undo' ? 'undone' : 'redone'}: ${stripEnd(done.message)}.`, 'warning');
+        emit();
+        return false;
+      }
       // A step that can no longer change anything (its items are gone) is dropped and the one before it is tried.
       if (!done.ok || !done.changed || done.inverse === undefined) continue;
       const back = { label: entry.label, forward: which === 'undo' ? done.inverse : ops, inverse: which === 'undo' ? ops : done.inverse, touched: touchedBy(ops, done.inverse) };
@@ -1098,7 +1236,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     }
   };
 
-  const plain = (outcome: ApplyOutcome): ApplyOutcome => (outcome.ok ? { ok: true, changed: outcome.changed } : outcome);
+  const plain = (outcome: ApplyOutcome): ApplyOutcome => (outcome.ok ? { ok: true, changed: outcome.changed } : { ok: false, message: outcome.message });
 
   const clashRecord = (noticeId: string): AgentRecord | OtherRecord | null => {
     const record = records.find((entry) => recordId(entry) === noticeId);
@@ -1121,7 +1259,7 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       else trial = tried.board;
     }
     const taken = chosen.filter((clash) => !stuck.includes(clash));
-    if (taken.length === 0) return { ok: false, message: USE_MINE_STILL_BLOCKED };
+    if (taken.length === 0) return { ok: false, message: words.useMineBlocked };
     const outcome = commit(useMineOps(taken), { label }, false);
     if (!outcome.ok) return outcome;
     record.clashes = record.clashes.filter((clash) => !taken.includes(clash));
@@ -1135,9 +1273,11 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
   const onChanges = (batch: { reset: boolean; events: readonly ChangeEvent[] }): void => {
     if (disposed) return;
     let foreign = batch.reset;
+    let rules = false;
     for (const event of batch.events) {
+      if (event.slug === slug && event.files !== undefined && source.rulesFrom?.some((file) => event.files?.includes(file)) === true) rules = true;
       if (event.slug !== slug || event.kind !== 'files') continue;
-      if (event.files !== undefined && !event.files.includes(BOARD_FILE)) continue;
+      if (event.files !== undefined && !event.files.includes(source.file)) continue;
       // Our own save coming back: the answer to the save already told us everything.
       if (event.writer === writer) continue;
       if (typeof event.sha === 'string' && event.sha === baseSha) continue;
@@ -1152,6 +1292,8 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
       lastEventAt = timers.now();
       foreign = true;
     }
+    // A little later, when the view has read that file too.
+    if (rules && save.kind === 'failed' && saveWait && saveWaitTimer === null) holdSave(RULES_WAIT_MS);
     if (!foreign) return;
     needRead = true;
     // A save that was waiting for the file to settle, or failed, gets its next try now. One whose answer was lost is
@@ -1176,7 +1318,12 @@ export const openBoardDoc = (service: ServiceClient, slug: string, options: Boar
     redo: () => step(() => undoStack.takeRedo(), 'redo'),
     lastStep: () => {
       const entry = editable() ? undoStack.peekUndo() : null;
-      return entry === null ? null : { label: entry.label, ops: entry.forward };
+      return entry === null ? null : { label: entry.label, ops: entry.forward, order: entry.order };
+    },
+    steps: () => ({ made: undoStack.made(), lost: stepsLost }),
+    stepPage: (which) => {
+      const entry = !editable() ? null : which === 'undo' ? undoStack.peekUndo() : undoStack.peekRedo();
+      return entry === null || current === null ? null : pageOfOps(current, [...entry.forward, ...entry.inverse]);
     },
     useMine: (noticeId, itemId) => useClashes(noticeId, (clash) => itemId === null || clash.id === itemId, 'Use mine'),
     putBack: (noticeId) => useClashes(noticeId, (clash) => clash.kind === 'removed' || clash.kind === 'page-removed', 'Put back'),
