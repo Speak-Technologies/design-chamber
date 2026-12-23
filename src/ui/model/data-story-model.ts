@@ -4,10 +4,12 @@
 // and Present (`data-present.ts`) ask here and act.
 //
 // The steps are read from `data.json` as the plan reads them (`planDataView`: the first `DATA_STORY_STEPS_MAX` entries that
-// are objects), so "step 3" here is "step 3" there. A step's own filters are not used yet: every step draws the page's
-// numbers, under the filters the user set.
+// are objects), so "step 3" here is "step 3" there. A step's own filters apply on that step only, on top of the ones the
+// user set; a filter that asks the source is left out, since a step can't reload the rows.
 
+import type { FilterValue } from '../../shared/data/types.ts';
 import { DATA_ID_PATTERN, DATA_STORY_STEPS_MAX } from '../../shared/limits.ts';
+import { readStoredFilters, type FilterDef } from './data-filters-model.ts';
 
 /** The most a story's reading column is drawn wide, in CSS px: a short text and one or two parts read best narrow. */
 export const STORY_WIDTH_MAX = 960;
@@ -23,6 +25,8 @@ export type StoryStepRef = {
   id: string | null;
   /** The text holds a `{{formula}}` placeholder, so its words need the engine to be said with numbers in them. */
   hasValues: boolean;
+  /** The step's own filter values, as written (`stepOwnFilters` keeps the ones the page declares). */
+  filters: Record<string, FilterValue>;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -34,10 +38,14 @@ export const storyStepsOf = (definition: unknown): StoryStepRef[] => {
   for (const raw of list.slice(0, DATA_STORY_STEPS_MAX)) {
     if (!isObject(raw)) continue;
     const text = typeof raw.text === 'string' ? raw.text : '';
-    out.push({ index: out.length, id: typeof raw.id === 'string' && DATA_ID_PATTERN.test(raw.id) ? raw.id : null, hasValues: text.includes('{{') });
+    out.push({ index: out.length, id: typeof raw.id === 'string' && DATA_ID_PATTERN.test(raw.id) ? raw.id : null, hasValues: text.includes('{{'), filters: readStoredFilters(raw) });
   }
   return out;
 };
+
+/** A step's own filters that the page declares and can apply to the rows it has. */
+export const stepOwnFilters = (defs: readonly FilterDef[], written: Readonly<Record<string, FilterValue>>): Record<string, FilterValue> =>
+  Object.fromEntries(Object.entries(written).filter(([id]) => defs.some((def) => def.id === id && def.asks === null)));
 
 /** "3 of 6". */
 export const stepCounter = (index: number, total: number): string => `${Math.min(Math.max(0, index), Math.max(0, total - 1)) + 1} of ${total}`;

@@ -13,13 +13,13 @@ import { h } from '../components/dom.ts';
 import { commitDigits, escapeAction, missedNumber, movedIndex, presentKeyAction, pushDigit, type DigitBuffer, type PresentKeyAction } from '../model/present-keys.ts';
 import { barHides, counterText } from '../model/present-model.ts';
 import { PRESENT_WORDS, presentSlidesOf, reconcileSlide, type PresentSlide } from '../model/data-present-model.ts';
-import { stepCounter } from '../model/data-story-model.ts';
+import { stepCounter, storyStepsOf, type StoryStepRef } from '../model/data-story-model.ts';
 import type { ScriptItem } from '../model/read-aloud-model.ts';
 import { createLaser } from '../present/laser.ts';
 import { currentDevice } from '../components/device.ts';
 import { createPresentBar } from '../present/present-bar.ts';
 import type { PartCardDeps } from './part-card.ts';
-import { createStepSlide, type StepSlide, type StepText } from './story-view.ts';
+import { createStepSlide, failedResults, type SlideChip, type StepSlide, type StepText } from './story-view.ts';
 
 /** Present fades in and out over this long (styles.css says the same), not at all under reduced motion. */
 const PRESENT_FADE_MS = 120;
@@ -42,6 +42,10 @@ export type DataPresentOptions = {
   cardDeps: PartCardDeps;
   /** The service's read-aloud script for one step (cached by the page); its first line holds the step's words. */
   stepScript: (stepId: string) => Promise<readonly ScriptItem[]>;
+  /** A filtered step's numbers, worked out with its filters on top of the page's. */
+  stepResults: (stepId: string) => Promise<readonly PartResult[]>;
+  /** Whether a step has filters of its own, and every filter the slide is drawn under (null step: a layout row). */
+  slideFilters: (step: StoryStepRef | null) => { filtered: boolean; chips: readonly SlideChip[] };
   /** Start on this slide (the Story view's current step), or null for the first. */
   startAt: number | null;
   /** Said once, outside the bar (a toast): "Nothing to present yet." */
@@ -76,6 +80,25 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
   /** The words of steps that hold numbers, by step id, as the service said them. */
   const words = new Map<string, StepText>();
   let wordsRun = 0;
+  /** A filtered step's numbers, by step id, and the steps already asked for since the page changed. */
+  const numbers = new Map<string, readonly PartResult[]>();
+  const askedNumbers = new Set<string>();
+  const stepRef = (current: PresentSlide): StoryStepRef | null => (current.kind === 'step' ? (storyStepsOf(options.definition())[current.step - 1] ?? null) : null);
+
+  const fetchNumbers = (current: PresentSlide): void => {
+    if (current.kind !== 'step' || current.id === null || askedNumbers.has(current.id) || !options.slideFilters(stepRef(current)).filtered) return;
+    const { id, step } = current;
+    const mine = wordsRun;
+    askedNumbers.add(id);
+    options
+      .stepResults(id)
+      .catch(() => failedResults(options.definition(), step - 1))
+      .then((results) => {
+        if (mine !== wordsRun || disposed) return;
+        numbers.set(id, results);
+        paintSlide(false);
+      });
+  };
 
   // ---------------------------------------------------------------- live region
   const live = h('p', { class: 'dc-sr-only', 'aria-live': 'polite', role: 'status' });
@@ -134,8 +157,11 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
       frame.replaceChildren(slide.el);
       frame.scrollTop = 0;
     }
-    const results = options.results();
+    const own = options.slideFilters(stepRef(current));
+    const results = own.filtered ? (current.kind === 'step' && current.id !== null ? (numbers.get(current.id) ?? null) : null) : options.results();
     slide.update({
+      chips: own.chips,
+      filtered: own.filtered,
       slug: options.slug,
       title: options.title(),
       definition: options.definition(),
@@ -155,6 +181,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
     // The numbers are for looking at: a mark that does nothing is not a stop for Tab either.
     for (const part of slide.parts()) for (const mark of slide.marks(part.id)) mark.tabIndex = -1;
     fetchWords(current);
+    fetchNumbers(current);
   };
 
   // ---------------------------------------------------------------- the bar
@@ -335,6 +362,7 @@ export const mountDataPresent = (options: DataPresentOptions): DataPresent | nul
     // New numbers or a new story: the words asked again.
     wordsRun += 1;
     words.clear();
+    askedNumbers.clear();
     const same = next.length === slides.length && next.every((entry, i) => entry.kind === slides[i]?.kind && entry.name === slides[i]?.name);
     slides = next;
     const moved = place !== index;

@@ -25,6 +25,7 @@ import { open, readFile, rm, stat } from 'node:fs/promises';
 import type { DataExportKind, ExportJobBody } from '../../shared/api.ts';
 import { CSV_BOM, csvHeader, csvRow } from '../../shared/data/csv-write.ts';
 import { loadedLines } from '../../shared/data/loaded-with.ts';
+import type { FilterValue } from '../../shared/data/types.ts';
 import type { DrawnView } from '../../shared/data/view-html.ts';
 import { dashboardIsEmpty, NOTHING_LAID_OUT_SENTENCE, type ViewPlanView } from '../../shared/data/view-plan.ts';
 import { cleanFileStem } from '../../shared/export-names.ts';
@@ -227,12 +228,12 @@ const viewStem = (view: ViewPlanView): string | null => (view.kind === 'step' ? 
 
 type Drawn = { view: ViewPlanView; html: string; title: string };
 
-const drawViews = async (source: DataExportSource, page: PageFiles, views: readonly ViewPlanView[], width: number, look: ExportLook, job: JobRun): Promise<{ drawn: DrawnView[]; loaded: string[] }> => {
+const drawViews = async (source: DataExportSource, page: PageFiles, views: readonly ViewPlanView[], width: number, look: ExportLook, job: JobRun, filters: Record<string, FilterValue>): Promise<{ drawn: DrawnView[]; loaded: string[] }> => {
   const input = await source.input(page);
   const out: DrawnView[] = [];
   for (const view of views) {
     stopIfAborted(job);
-    out.push(await planView(source, page, input, view, width, look));
+    out.push(await planView(source, page, input, view, width, look, filters));
   }
   return { drawn: out, loaded: loadedLines(page.definition, input.datasets) };
 };
@@ -276,7 +277,7 @@ const runPng = async (deps: DataExportKindsDeps, slug: string, options: PictureB
   const views = viewsOf(page, options.view);
   if (views.length === 0) throw new JobFailed('no-story', NO_STORY_SENTENCE);
   const look = await exportLook(source, page, deps.timeZone);
-  const { drawn, loaded } = await drawViews(source, page, views, options.width, look, job);
+  const { drawn, loaded } = await drawViews(source, page, views, options.width, look, job, options.filters);
   const docs: Drawn[] = drawn.map((one, index) => ({ view: views[index] ?? { kind: 'dashboard' }, html: viewDocument(one, look), title: viewName(views[index] ?? { kind: 'dashboard' }) }));
   const viewport = viewportOf(options.width);
   const delivery = await deps.openDelivery();
@@ -319,7 +320,7 @@ const runPdf = async (deps: DataExportKindsDeps, slug: string, options: PdfBody[
   const views = viewsOf(page, options.view);
   if (views.length === 0) throw new JobFailed('no-story', NO_STORY_SENTENCE);
   const look = await exportLook(source, page, deps.timeZone);
-  const { drawn, loaded } = await drawViews(source, page, views, DATA_PDF_WIDTH, look, job);
+  const { drawn, loaded } = await drawViews(source, page, views, DATA_PDF_WIDTH, look, job, options.filters);
   // The dashboard cut into pages at row boundaries; a story step is one page.
   const docs: Drawn[] = [];
   drawn.forEach((one, index) => {
@@ -369,7 +370,7 @@ const runPdf = async (deps: DataExportKindsDeps, slug: string, options: PdfBody[
 
 // ---- the snapshot ----
 
-const runSnapshot = async (deps: DataExportKindsDeps, slug: string, job: JobRun): Promise<JobOutcome> => {
+const runSnapshot = async (deps: DataExportKindsDeps, slug: string, filters: Record<string, FilterValue>, job: JobRun): Promise<JobOutcome> => {
   const source = sourceOf(deps);
   const page = await loadDrawnPage(source, slug);
   const look = await exportLook(source, page, deps.timeZone);
@@ -379,7 +380,7 @@ const runSnapshot = async (deps: DataExportKindsDeps, slug: string, job: JobRun)
   for (const [index, view] of views.entries()) {
     stopIfAborted(job);
     job.progress(index, views.length, `Drawing ${index + 1} of ${views.length} ${views.length === 1 ? 'view' : 'views'}`);
-    drawn.push(await planView(source, page, input, view, DATA_PDF_WIDTH, look));
+    drawn.push(await planView(source, page, input, view, DATA_PDF_WIDTH, look, filters));
   }
   const line = snapshotLine((deps.now ?? (() => new Date()))(), look);
   const capMb = Math.round(DATA_SNAPSHOT_BYTES_MAX / (1024 * 1024));
@@ -444,7 +445,8 @@ export const createDataExportKinds = (deps: DataExportKindsDeps): Record<DataExp
     lane: 'export',
     prepare: async (body) => {
       const page = await preparePage(deps, body, 'data-html');
-      return prepared(page.title, 1 + viewsOf(page, 'story').length, 'Waiting to make the snapshot', (job) => runSnapshot(deps, page.slug, job));
+      const filters = body.kind === 'data-html' ? (body.filters ?? {}) : {};
+      return prepared(page.title, 1 + viewsOf(page, 'story').length, 'Waiting to make the snapshot', (job) => runSnapshot(deps, page.slug, filters, job));
     },
   },
   'data-csv': {

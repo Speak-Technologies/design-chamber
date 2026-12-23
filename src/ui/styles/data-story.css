@@ -93,6 +93,11 @@
   line-height: 1.25;
   text-wrap: balance;
 }
+/* The filters a step is drawn under, said quietly under its title. */
+.dc-story-chips {
+  padding: 0;
+  border-bottom: 0;
+}
 .dc-story-words {
   display: flex;
   flex-direction: column;

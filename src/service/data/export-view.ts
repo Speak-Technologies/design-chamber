@@ -1,6 +1,6 @@
 // The views a data export draws (documentation/specs/phase-4-data-technical.md AD-D19, AD-D16): the dashboard or each
-// story step of a page, worked out by the data engine as the window asks for them (no filters chosen: a filter's
-// default and a story step's own filters apply, as they do on the page), laid out by `planDataView` at the export's
+// story step of a page, worked out by the data engine as the window asks for them (the filters the user chose to
+// carry, else each filter's default; a story step's own filters on top), laid out by `planDataView` at the export's
 // width, and drawn by `view-html.ts` as script-free trusted HTML with the page's palette (its design system copy when
 // it holds one, else the window's last theme, else the stand-in theme).
 //
@@ -8,6 +8,7 @@
 // (bounded, own file only). Every document passes `assertTrustedDataDocument` before it is handed on.
 
 import type { PartResult } from '../../shared/api.ts';
+import type { DataJson, FilterValue } from '../../shared/data/types.ts';
 import { resolveChromeTokens, type ChromeTokens } from '../../shared/data/chrome-tokens.ts';
 import { systemTokensOfCss, type PaletteScheme, type PaletteSystemToken } from '../../shared/data/scene/palette.ts';
 import { snapshotHtml, viewPlanHtml, type DrawnView } from '../../shared/data/view-html.ts';
@@ -81,15 +82,27 @@ export const storySteps = (page: PageFiles): number => Math.min((page.definition
 export const viewsOf = (page: PageFiles, view: 'dashboard' | 'story'): ViewPlanView[] =>
   view === 'dashboard' ? [{ kind: 'dashboard' }] : Array.from({ length: storySteps(page) }, (_, i): ViewPlanView => ({ kind: 'step', step: i + 1 }));
 
-/** One view worked out and laid out at `width`: the query the window sends for it, with no filter chosen. */
-export const planView = async (source: Pick<DataExportSource, 'engine'>, page: PageFiles, input: Omit<EngineQuery, 'body'>, view: ViewPlanView, width: number, look: ExportLook): Promise<DrawnView> => {
+/** A step's own filters that the page declares and can apply to the rows it has (not one that asks the source). */
+const stepOwn = (definition: DataJson, written: Readonly<Record<string, FilterValue>>): Record<string, FilterValue> =>
+  Object.fromEntries(Object.entries(written).filter(([id]) => (definition.filters ?? []).some((filter) => filter.id === id && filter.asksSource === undefined)));
+
+/** The definition with the values used in place of the defaults, so the header's chips say what the numbers are. */
+const saying = (definition: DataJson, used: Readonly<Record<string, FilterValue>>): DataJson => ({
+  ...definition,
+  ...(definition.filters === undefined ? {} : { filters: definition.filters.map((filter) => (Object.hasOwn(used, filter.id) ? { ...filter, default: used[filter.id] } : filter)) }),
+});
+
+/** One view worked out and laid out at `width`: the query the window sends for it, under `filters`. */
+export const planView = async (source: Pick<DataExportSource, 'engine'>, page: PageFiles, input: Omit<EngineQuery, 'body'>, view: ViewPlanView, width: number, look: ExportLook, filters: Record<string, FilterValue> = {}): Promise<DrawnView> => {
+  const step = view.kind === 'step' ? (page.definition.story ?? [])[view.step - 1] : undefined;
+  const used: Record<string, FilterValue> = { ...filters, ...stepOwn(page.definition, step?.filters ?? {}) };
   let results: PartResult[] = [];
-  if (view.kind === 'dashboard') results = (await source.engine().query({ ...input, body: { filters: {}, view: 'dashboard' } })).results;
-  else if (view.kind === 'step') {
-    const step = (page.definition.story ?? [])[view.step - 1];
-    if (step !== undefined) results = (await source.engine().query({ ...input, body: { filters: {}, view: 'story', step: step.id } })).results;
-  }
-  const plan = planDataView({ slug: page.slug, title: page.title, definition: page.definition, results, datasets: input.datasets, width, view, locale: look.locale, timeZone: look.timeZone });
+  let rejected: { filter: string }[] = [];
+  if (view.kind === 'dashboard') ({ results, rejected } = await source.engine().query({ ...input, body: { filters: used, view: 'dashboard' } }));
+  else if (step !== undefined) ({ results, rejected } = await source.engine().query({ ...input, body: { filters: used, view: 'story', step: step.id } }));
+  // A value the data no longer takes fell back to the default, so the chips do too.
+  for (const one of rejected) delete used[one.filter];
+  const plan = planDataView({ slug: page.slug, title: page.title, definition: saying(page.definition, used), results, datasets: input.datasets, width, view, locale: look.locale, timeZone: look.timeZone });
   return { plan, results };
 };
 

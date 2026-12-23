@@ -181,7 +181,7 @@ const messageOf = (json: unknown): string => (json as { message?: string } | nul
 
 // ---- the route's body checks ----
 
-test('every data kind is checked to the last field; a filter is refused with its sentence; board-import stays not built', async (t) => {
+test('every data kind is checked to the last field; a CSV takes no filter; board-import stays not built', async (t) => {
   const r = await rig(t);
   const bad = [
     { kind: 'data-png', slug: SLUG, options: { view: 'dashboard', width: 1000, scale: 1 } },
@@ -195,15 +195,16 @@ test('every data kind is checked to the last field; a filter is refused with its
     { kind: 'data-csv', slug: '../escape', options: { dataset: 'orders' } },
   ];
   for (const body of bad) assert.equal((await r.call('POST', '/export-jobs', body)).status, 400, JSON.stringify(body));
+  // A CSV holds the whole table, so a part's CSV takes no filters.
+  const refused = await r.call('POST', '/export-jobs', { kind: 'data-csv', slug: SLUG, options: { part: 'rows', filters: { region: 'EU' } } });
+  assert.equal(refused.status, 400);
+  assert.equal(messageOf(refused.json), DATA_FILTERS_LATER_SENTENCE);
+  // A filter value of the wrong shape is refused on the drawn kinds too.
   for (const body of [
-    { kind: 'data-png', slug: SLUG, options: { view: 'dashboard', width: 1280, scale: 1, filters: { region: 'EU' } } },
-    { kind: 'data-pdf', slug: SLUG, options: { view: 'dashboard', filters: { region: ['EU'] } } },
-    { kind: 'data-csv', slug: SLUG, options: { part: 'rows', filters: { region: 'EU' } } },
-  ]) {
-    const answer = await r.call('POST', '/export-jobs', body);
-    assert.equal(answer.status, 400);
-    assert.equal(messageOf(answer.json), DATA_FILTERS_LATER_SENTENCE);
-  }
+    { kind: 'data-png', slug: SLUG, options: { view: 'dashboard', width: 1280, scale: 1, filters: { region: 5 } } },
+    { kind: 'data-pdf', slug: SLUG, options: { view: 'dashboard', filters: { 'Region!': 'EU' } } },
+    { kind: 'data-html', slug: SLUG, filters: ['EU'] },
+  ]) assert.equal((await r.call('POST', '/export-jobs', body)).status, 400, JSON.stringify(body));
   // Empty filters are fine.
   assert.equal((await r.run({ kind: 'data-csv', slug: SLUG, options: { part: 'rows', filters: {} } })).state, 'done');
   const board = await r.call('POST', '/export-jobs', { kind: 'board-import', slug: SLUG });
@@ -345,6 +346,40 @@ for (const { name, body, file, isExport } of TEXT_EXPORTS) {
     assert.deepEqual(await outFiles(r.out), [], 'no half file and no staging folder');
   });
 }
+
+// ---- the filters an export carries ----
+
+const FILTERED = definition({
+  filters: [{ id: 'region', label: 'Region', kind: 'select', target: [{ dataset: 'orders', column: 'region' }], rule: { values: 'column' } }],
+  story: [
+    { id: 'one', title: 'First', text: 'Total {{total}}', parts: ['revenue'] },
+    { id: 'two', title: 'Second', text: 'The US alone: {{total}}', parts: ['revenue'], filters: { region: 'US' } },
+  ],
+});
+
+test('a snapshot says the filters it was made with, a step keeps its own, and the whole page has none', async (t) => {
+  const snapshot = async (filters?: Record<string, string>): Promise<string> => {
+    const r = await rig(t, { definition: FILTERED });
+    const job = await r.run({ kind: 'data-html', slug: SLUG, ...(filters === undefined ? {} : { filters }) });
+    assert.equal(job.state, 'done', JSON.stringify(job));
+    return readFile(path.join(r.out, 'sales-snapshot.html'), 'utf8');
+  };
+  const chips = (html: string): string[] => [...html.matchAll(/<li class="dc-data-filter">([^<]*)<\/li>/g)].map((match) => match[1] ?? '');
+  assert.deepEqual(chips(await snapshot()), ['Region: All', 'Region: All', 'Region: US'], 'dashboard, step one, step two');
+  assert.deepEqual(chips(await snapshot({ region: 'EU' })), ['Region: EU', 'Region: EU', 'Region: US']);
+  assert.deepEqual(chips(await snapshot({ region: 'Atlantis' })), ['Region: All', 'Region: All', 'Region: US'], 'a value the data lacks is not claimed');
+});
+
+test('a filtered picture draws other numbers than the whole page', async (t) => {
+  const picture = async (filters: Record<string, string>): Promise<string> => {
+    const r = await rig(t, { definition: FILTERED });
+    assert.equal((await r.run({ kind: 'data-png', slug: SLUG, options: { view: 'dashboard', width: 1280, scale: 1, filters } })).state, 'done');
+    return [...r.ours.values()].join('');
+  };
+  const eu = await picture({ region: 'EU' });
+  assert.match(eu, /Region: EU/);
+  assert.notEqual(eu, await picture({}));
+});
 
 // ---- the snapshot ----
 

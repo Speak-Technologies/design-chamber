@@ -125,7 +125,7 @@ const label = (value: unknown): value is string => typeof value === 'string' && 
 const isoDay = (value: unknown): boolean => value === undefined || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value));
 
 /** Filter values by shape (the engine checks each against its filter's rule and answers `rejected`). */
-const filtersOf = (value: unknown): Record<DataId, FilterValue> => {
+export const filtersOf = (value: unknown): Record<DataId, FilterValue> => {
   if (value === undefined) return {};
   if (!isRec(value)) throw new ApiError('bad-request', 'The filters are an object of filter values.');
   const keys = Object.keys(value);
